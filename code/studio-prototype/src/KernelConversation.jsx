@@ -12,6 +12,7 @@ import {
   FileText,
   Paperclip,
   Selection,
+  SquaresFour,
   X,
   WarningCircle,
   ArrowsClockwise,
@@ -1027,7 +1028,8 @@ export function KernelConversation({
   }, [p.sync, error, p.failed?.owner, owner])
   useEffect(() => {
     const completed = turns.find((turn) => turn.requestId === p.sync)
-    if (!pending && !error && !resume && !draft.text && reference && reference.kind !== 'ui' && completed?.status !== 'blocked' &&
+    if (!pending && !error && !resume && !draft.text && reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' &&
+        Boolean(reference.binding) && completed?.status !== 'blocked' &&
         completed?.reference?.binding === reference.binding) clearReference()
   }, [p.sync, pending, turns, error, resume, draft.text, reference, clearReference])
   function submit() {
@@ -1315,9 +1317,9 @@ export function KernelConversation({
           >
             {reference && (
               <div
-                className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : '')}
+                className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : reference.kind === 'blueprint' ? ' is-ui is-blueprint' : '')}
                 title={reference.uiElement?.cssPath || undefined}
-                data-testid={reference.kind === 'ui' ? 'ui-element-reference' : 'record-reference'}
+                data-testid={reference.kind === 'ui' ? 'ui-element-reference' : reference.kind === 'blueprint' ? 'blueprint-reference' : 'record-reference'}
               >
                 {reference.previewDataUrl && (
                   <button
@@ -1329,7 +1331,7 @@ export function KernelConversation({
                     <img src={reference.previewDataUrl} alt="" />
                   </button>
                 )}
-                {reference.kind === 'ui' ? <Crosshair size={14} /> : <Selection size={14} />}
+                {reference.kind === 'ui' ? <Crosshair size={14} /> : reference.kind === 'blueprint' ? <SquaresFour size={14} weight="duotone" /> : <Selection size={14} />}
                 <span>{reference.quote}</span>
                 {referenceStale && <small>{t('请重新选择或移除引用', 'Reselect or remove this reference')}</small>}
                 <IconButton
@@ -1337,7 +1339,7 @@ export function KernelConversation({
                   size={13}
                   label={t('取消引用', 'Remove reference')}
                   onClick={() => {
-                    if (resume?.reference && reference.kind !== 'ui') saveDraft({ removedBinding: resume.reference.binding })
+                    if (resume?.reference && reference.kind !== 'ui' && reference.kind !== 'blueprint') saveDraft({ removedBinding: resume.reference.binding })
                     clearReference()
                   }}
                 />

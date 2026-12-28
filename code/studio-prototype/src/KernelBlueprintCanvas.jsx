@@ -116,7 +116,7 @@ function SystemMapView({
       const idx = pairIndex.get(pk) || 0
       pairIndex.set(pk, idx + 1)
       const total = pairCount.get(pk) || 1
-      const spread = (idx - (total - 1) / 2) * 34
+      const spread = (idx - (total - 1) / 2) * 42
 
       const acx = a.x + a.w / 2
       const acy = a.y + a.h / 2
@@ -198,8 +198,8 @@ function SystemMapView({
           className="kbp-subsystems-grid"
           style={{
             gridTemplateColumns: model.subsystems.length >= 2
-              ? `repeat(${Math.min(2, model.subsystems.length)}, minmax(320px, 1fr))`
-              : 'minmax(360px, 760px)',
+              ? `repeat(${Math.min(2, model.subsystems.length)}, minmax(240px, 1fr))`
+              : 'minmax(320px, 720px)',
           }}
         >
           {model.subsystems.map((sub) => {
@@ -357,13 +357,21 @@ function SystemMapView({
                     markerEnd={rel.kind === 'rule' ? 'url(#kbp-arrow-rule)' : 'url(#kbp-arrow-ref)'}
                   />
                   <g transform={`translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`} className="kbp-edge-badge">
-                    <rect
-                      x={-((rel.label.length * 6.5 + 18) / 2)}
-                      y={-11}
-                      width={Math.max(54, rel.label.length * 6.5 + 18)}
-                      height={22}
-                      rx={11}
-                    />
+                    {(() => {
+                      const text = rel.label || ''
+                      const cjk = (text.match(/[\u3000-\u9fff\uff00-\uffef]/gu) || []).length
+                      const other = text.length - cjk
+                      const pillW = Math.max(56, Math.round(cjk * 11.2 + other * 6.8 + 20))
+                      return (
+                        <rect
+                          x={-pillW / 2}
+                          y={-11}
+                          width={pillW}
+                          height={22}
+                          rx={11}
+                        />
+                      )
+                    })()}
                     <text textAnchor="middle" dy="3.5">{rel.label}</text>
                   </g>
                 </g>
@@ -752,10 +760,20 @@ export function KernelBlueprintCanvas({
             </button>
           </div>
 
-          <span className={`kbp-ver-pill ${isHistory ? 'is-history' : isPreview ? 'is-preview' : ''}`}>
-            {isPreview && <GitBranch size={12} />}
-            {versionTag}
-          </span>
+          {(isPreview || isHistory) ? (
+            <span className={`kbp-ver-pill ${isHistory ? 'is-history' : 'is-preview'}`}>
+              {isPreview && <GitBranch size={12} />}
+              {versionTag}
+            </span>
+          ) : (
+            <span className="kbp-ver-pill is-summary">
+              {model.summary.subsystemCount > 1
+                ? t(`${model.summary.subsystemCount} 子系统 · ${model.summary.entityCount} 对象 · ${model.summary.roleCount} 角色`,
+                    `${model.summary.subsystemCount} subsystems · ${model.summary.entityCount} entities · ${model.summary.roleCount} roles`)
+                : t(`${model.summary.entityCount} 对象 · ${model.summary.roleCount} 角色 · ${model.summary.commandCount} 动作`,
+                    `${model.summary.entityCount} entities · ${model.summary.roleCount} roles · ${model.summary.commandCount} actions`)}
+            </span>
+          )}
 
           {model.summary.verificationText && (
             <span className="kbp-verify-pill" data-ok={model.summary.verificationOk ? 'true' : 'false'}>

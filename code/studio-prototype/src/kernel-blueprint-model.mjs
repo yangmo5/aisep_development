@@ -113,6 +113,73 @@ function quotesFor(sourceIds, sourcesMap) {
   return [...new Set(list(sourceIds).map((id) => sourcesMap.get(id)).filter(Boolean))]
 }
 
+function collectFieldLabelsFromPresentation(presentation, queryToEntity, commandToEntity) {
+  const scoped = new Map() // `${entityId}.${fieldId}` -> label
+  const global = new Map() // `${fieldId}` -> label
+  const record = (entityId, fieldId, lbl) => {
+    if (typeof fieldId !== 'string' || !fieldId || typeof lbl !== 'string') return
+    const clean = lbl.trim()
+    if (!clean || clean === fieldId) return
+    if (entityId && !scoped.has(`${entityId}.${fieldId}`)) scoped.set(`${entityId}.${fieldId}`, clean)
+    if (!global.has(fieldId)) global.set(fieldId, clean)
+  }
+  const walk = (node, ctxEntity) => {
+    if (!node || typeof node !== 'object') return
+    let ent = ctxEntity
+    if (typeof node.query === 'string' && queryToEntity.has(node.query)) ent = queryToEntity.get(node.query)
+    if (typeof node.command === 'string' && commandToEntity.has(node.command)) ent = commandToEntity.get(node.command)
+    if (Array.isArray(node.columns)) {
+      for (const col of node.columns) record(ent, col?.field, col?.label)
+    }
+    if (Array.isArray(node.fields)) {
+      for (const f of node.fields) record(ent, f?.name || f?.id || f?.field, f?.label)
+    }
+    if (node.type === 'metric' && node.field && node.label && !node.aggregate) {
+      record(ent, node.field, node.label)
+    }
+    for (const k of ['children', 'headerActions', 'rowActions']) {
+      if (Array.isArray(node[k])) node[k].forEach((c) => walk(c, ent))
+    }
+    if (node.content) walk(node.content, ent)
+    if (node.item) walk(node.item, ent)
+    if (Array.isArray(node.items)) node.items.forEach((t) => walk(t?.content, ent))
+    if (Array.isArray(node.steps)) node.steps.forEach((s) => walk(s?.content, ent))
+  }
+  for (const v of list(presentation?.views)) walk(v?.root, null)
+  return { scoped, global }
+}
+
+function describeInvariant(inv, fieldLabelFor, entityLabelFor, rawLabel, zh) {
+  // Prefer explicit localized caption from labels.invariants when available
+  if (zh && /[\u4e00-\u9fff]/u.test(rawLabel)) return rawLabel
+  const check = inv?.check
+  if (Array.isArray(check) && check[0] === 'not' && Array.isArray(check[1]) && check[1][0] === 'exists') {
+    const [, entId, cond] = check[1]
+    if (Array.isArray(cond)) {
+      const cmpNeg = { lt: '≥', lte: '>', gt: '≤', gte: '<' }
+      if (Object.hasOwn(cmpNeg, cond[0]) && Array.isArray(cond[1]) && cond[1][0] === 'row' && typeof cond[1][1] === 'string' && (typeof cond[2] === 'number' || typeof cond[2] === 'string')) {
+        const fLabel = fieldLabelFor(entId, cond[1][1])
+        return `${fLabel} ${cmpNeg[cond[0]]} ${cond[2]}`
+      }
+      // FK validity: ["and", ["ne", ["row", fk], null], ["not", ["exists", targetEnt, ...]]]
+      if (cond[0] === 'and' && cond.length >= 3) {
+        const nePart = cond.find((c) => Array.isArray(c) && c[0] === 'ne' && Array.isArray(c[1]) && c[1][0] === 'row')
+        const notExPart = cond.find((c) => Array.isArray(c) && c[0] === 'not' && Array.isArray(c[1]) && c[1][0] === 'exists')
+        if (nePart && notExPart) {
+          const fLabel = fieldLabelFor(entId, nePart[1][1])
+          const tgtLabel = entityLabelFor(notExPart[1][1])
+          return zh ? `${fLabel}须指向有效${tgtLabel}` : `${fLabel} must reference valid ${tgtLabel}`
+        }
+      }
+      if (cond[0] === 'not' && Array.isArray(cond[1]) && cond[1][0] === 'exists') {
+        const tgtLabel = entityLabelFor(cond[1][1])
+        return zh ? `必须关联有效${tgtLabel}` : `Must reference valid ${tgtLabel}`
+      }
+    }
+  }
+  return rawLabel
+}
+
 function collectQueriesInNode(node, out = new Set()) {
   if (!node || typeof node !== 'object') return out
   if (typeof node.query === 'string') out.add(node.query)
@@ -207,6 +274,24 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
 
   // Map each entity -> subsystemId using Presentation (P) subsystems + views
   const queryToEntity = new Map(queriesRaw.map((q) => [q.id, q.entity]))
+  const commandToEntity = new Map(commandsRaw.map((c) => [c.id, commandEntity(c, entitiesRaw)]))
+  const presFieldLabels = collectFieldLabelsFromPresentation(spec.presentation, queryToEntity, commandToEntity)
+
+  const fieldLabelFor = (entityId, fieldId, refTarget = null) => {
+    const fromScoped = term(spec.labels, 'fields', `${entityId}.${fieldId}`, zh, '')
+    if (fromScoped) return fromScoped
+    const fromLabels = term(spec.labels, 'fields', fieldId, zh, '')
+    if (fromLabels) return fromLabels
+    if (zh) {
+      const fromPresScoped = presFieldLabels.scoped.get(`${entityId}.${fieldId}`)
+      if (fromPresScoped) return fromPresScoped
+      const fromPresGlobal = presFieldLabels.global.get(fieldId)
+      if (fromPresGlobal) return fromPresGlobal
+      if (refTarget) return `关联${labelFor('entities', refTarget)}`
+    }
+    return fallbackLabel(fieldId, zh)
+  }
+
   const entityToSubsystem = new Map()
   const presSubsystems = list(spec.presentation?.subsystems)
   const presViews = list(spec.presentation?.views)
@@ -268,7 +353,7 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
       const fDiff = !prevContract ? 'frozen' : !prevEnt || !prevField ? 'added' : sameDef(prevField, f) ? 'frozen' : 'changed'
       return {
         id: f.id,
-        label: labelFor('fields', f.id),
+        label: fieldLabelFor(ent.id, f.id, refTarget),
         type: f.type,
         required: Boolean(f.required),
         refTarget,
@@ -300,7 +385,7 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
       roles: participatingRoles.map((r) => ({ id: r, label: labelFor('roles', r) })),
       invariants: entInvs.map((inv) => ({
         id: inv.id,
-        label: labelFor('invariants', inv.id),
+        label: describeInvariant(inv, fieldLabelFor, (eid) => labelFor('entities', eid), labelFor('invariants', inv.id), zh),
         diff: !prevContract ? 'frozen' : !prevInvariants.has(inv.id) ? 'added' : sameDef(prevInvariants.get(inv.id), inv) ? 'frozen' : 'changed',
         quotes: quotesFor(inv.sources, sourcesMap),
       })),
@@ -438,7 +523,7 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
             kind,
             diff,
             guards: summarizeGuardChips(c, ent.id, labelFor, zh),
-            inputs: list(c.input).map((f) => ({ id: f.id, label: labelFor('fields', f.id), required: Boolean(f.required) })),
+            inputs: list(c.input).map((f) => ({ id: f.id, label: fieldLabelFor(ent.id, f.id, parseRefTarget(f.type)), required: Boolean(f.required) })),
             quotes: quotesFor(c.sources, sourcesMap),
           }
         })

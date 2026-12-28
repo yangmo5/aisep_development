@@ -66,6 +66,9 @@ const nextSpec = {
       ...prevSpec.contract.queries,
       { id: 'listBudgets', sources: ['s2'], roles: ['gm', 'buyer'], entity: 'budget', where: true, fields: ['_id', 'name', 'limit', 'frozen'] },
     ],
+    invariants: [
+      { id: 'budgetLimitPositive', sources: ['s2'], check: ['not', ['exists', 'budget', ['lte', ['row', 'limit'], 0]]] },
+    ],
     sources: [...prevSpec.contract.sources, { id: 's2', text: 'V2 parent budget control' }],
   },
   presentation: {
@@ -75,9 +78,9 @@ const nextSpec = {
       { id: 'group', title: '集团经营平台' },
     ],
     views: [
-      { id: 'v_mat', group: 'supply', root: { id: 't1', type: 'table', query: 'listMaterials' } },
-      { id: 'v_po', group: 'supply', root: { id: 't2', type: 'table', query: 'listPOs' } },
-      { id: 'v_bud', group: 'group', root: { id: 't3', type: 'table', query: 'listBudgets' } },
+      { id: 'v_mat', group: 'supply', root: { id: 't1', type: 'table', query: 'listMaterials', columns: [{ field: 'sku', label: '物料编码' }] } },
+      { id: 'v_po', group: 'supply', root: { id: 't2', type: 'table', query: 'listPOs', columns: [{ field: 'po_code', label: '采购单号' }] } },
+      { id: 'v_bud', group: 'group', root: { id: 't3', type: 'table', query: 'listBudgets', columns: [{ field: 'limit', label: '预算总额' }] } },
     ],
   },
   labels: {
@@ -106,4 +109,10 @@ test('buildBlueprintModel derives 4A x C4 subsystems, FK + cross-entity quota ed
   const buyerLane = poLaneData.lanes.find((l) => l.id === 'buyer')
   assert.ok(buyerLane)
   assert.ok(buyerLane.actions[0].guards.some((g) => g.kind === 'quota'))
+
+  // Presentation column labels & symbolic invariant descriptions are mined deterministically
+  const poEnt = model.entities.find((e) => e.id === 'purchase_order')
+  assert.equal(poEnt.fields.find((f) => f.id === 'po_code').label, '采购单号')
+  const budEnt = model.entities.find((e) => e.id === 'budget')
+  assert.equal(budEnt.invariants[0].label, '预算总额 > 0')
 })

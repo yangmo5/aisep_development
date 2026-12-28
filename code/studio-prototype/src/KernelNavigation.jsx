@@ -68,10 +68,11 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
   )
   const inTrial = kernel?.current && activeGroup === 'prototype' && (developer || rightMode === 'prototype')
   const version = kernel?.current && `V${kernel.current.number}`
+  const hasModeSwitch = Boolean(kernel?.current && onChangeRightMode)
   if (!developer) return (
     <header className="bar stage-bar k-toolbar">
-      <div className="bar-title" style={{ gap: 6 }}>
-        {kernel?.current && onChangeRightMode ? (
+      <div className={`bar-title${hasModeSwitch ? ' has-mode-switch' : ''}`} style={{ gap: 6 }}>
+        {hasModeSwitch ? (
           <div className="kbp-header-seg" role="tablist" aria-label={t('切换工作区视角', 'Switch workspace canvas')}>
             <button
               type="button"

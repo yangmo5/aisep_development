@@ -84,7 +84,8 @@ export function App() {
     [settings, setSettings] = useState(loadSettings),
     [settingsOpen, setSettingsOpen] = useState(false),
     [settingsSection, setSettingsSection] = useState('profile'),
-    [providers, setProviders] = useState(FALLBACK_PROVIDERS)
+    [providers, setProviders] = useState(FALLBACK_PROVIDERS),
+    [drawerOpen, setDrawerOpen] = useState(false)
   const inputRef = useRef(),
     timer = useRef(),
     persistTimer = useRef(),
@@ -223,6 +224,7 @@ export function App() {
     cancelProjectLink()
     close()
     expand(false)
+    setDrawerOpen(false)
     setToast('')
     setState((s) => {
       const nextProjects = s.projects.filter(
@@ -427,6 +429,7 @@ export function App() {
       if (e.key === 'Escape' && !modal && !settingsOpen) {
         menuSet('')
         expand(false)
+        setDrawerOpen(false)
       }
       if ((e.ctrlKey || e.metaKey) && e.key === ',') {
         e.preventDefault()
@@ -452,13 +455,31 @@ export function App() {
   )
   const currentTitle = projectTitle(p, t)
 
+  const toggleProjectSidebar = React.useCallback(() => {
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1140
+    if (isNarrow) {
+      setDrawerOpen((open) => !open)
+    } else {
+      update({ collapsed: false })
+    }
+  }, [])
+
+  const collapseProjectSidebar = React.useCallback(() => {
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1140
+    if (isNarrow) {
+      setDrawerOpen(false)
+    } else {
+      update({ collapsed: true })
+    }
+  }, [])
+
   const header = (
     <header className="bar chat-bar">
       <IconButton
         className="open-sidebar"
         label={t('项目列表', 'Project list')}
         as={SidebarSimple}
-        onClick={() => update({ collapsed: false })}
+        onClick={toggleProjectSidebar}
       />
       <button
         className="title-btn"
@@ -508,9 +529,16 @@ export function App() {
 
   return (
     <div
-      className={`shell ${collapsed ? 'collapsed' : ''} ${expanded ? 'expanded' : ''}`}
+      className={`shell ${collapsed ? 'collapsed' : ''} ${expanded ? 'expanded' : ''} ${drawerOpen ? 'sidebar-drawer-open' : ''}`}
       style={width ? { '--chat': width + 'px' } : {}}
     >
+      {drawerOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
       <aside className="sidebar" ref={sidebar}>
         <header>
           <div className="wordmark">
@@ -521,7 +549,7 @@ export function App() {
             as={SidebarSimple}
             size={19}
             label={t('收起侧栏', 'Collapse sidebar')}
-            onClick={() => update({ collapsed: true })}
+            onClick={collapseProjectSidebar}
           />
         </header>
         <nav className="actions">

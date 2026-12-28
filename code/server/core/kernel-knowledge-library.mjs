@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { practiceDisplay } from '../knowledge/practices.mjs';
+import {
+  computePracticeDiff,
+  extractCandidateSuggestions,
+  readCuratedLibraryState,
+  readProjectAdaptations,
+} from '../knowledge/practice-adaptation.mjs';
 import { fileHash } from '../../kernel/export/release-record.mjs';
 import { items, libraryState } from './kernel-library-state.mjs';
 
@@ -142,7 +148,7 @@ function recommendations(owner, turn) {
   });
 }
 
-export function readKernelKnowledge(directory) {
+export function readKernelKnowledge(directory, { dataRoot = null, projectId = '', activeSpec = null, deliveryWorkflow = null } = {}) {
   const { turns, snapshots, current, previews, interrupted } = libraryState(directory);
   const versions = [...snapshots, ...previews];
   const ruleLinks = new Map();
@@ -187,5 +193,19 @@ export function readKernelKnowledge(directory) {
   });
   if (interrupted && !rounds.some(r => r.requestId === interrupted))
     rounds.push({ requestId: interrupted, interrupted: true, trace: [], questions: [], unmatchedAnswers: [], visual: [], rules: [] });
-  return { catalog, rounds };
+  const spec = activeSpec ?? current ?? null;
+  const projectAdaptations = readProjectAdaptations(directory);
+  const liveDiff = spec?.contract ? computePracticeDiff(spec, deliveryWorkflow) : null;
+  const liveSuggestions = spec?.contract ? extractCandidateSuggestions(spec, projectId || '', deliveryWorkflow) : [];
+  const evolution = dataRoot ? readCuratedLibraryState(dataRoot) : null;
+  return {
+    catalog,
+    rounds,
+    adaptation: {
+      ...projectAdaptations,
+      liveDiff,
+      liveSuggestions,
+    },
+    evolution,
+  };
 }

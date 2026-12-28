@@ -339,6 +339,162 @@ function SkillsManager({ t }) {
   )
 }
 
+function PracticeEvolutionPanel({ projectId, adaptation, evolution, onRefresh, t }) {
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const diff = adaptation?.current?.diff || adaptation?.liveDiff
+  const suggestions = adaptation?.current?.candidateSuggestions?.length
+    ? adaptation.current.candidateSuggestions
+    : (adaptation?.liveSuggestions || [])
+  const candidates = evolution?.candidates || []
+  const promoted = evolution?.promoted || []
+
+  async function runAction(body, tag, okText) {
+    if (!projectId || busy) return
+    setBusy(tag)
+    setNotice('')
+    try {
+      await api(`${base(projectId)}/knowledge`, { method: 'POST', body })
+      setNotice(okText)
+      if (tag === 'adapt') setNote('')
+      onRefresh?.()
+    } catch (err) {
+      setNotice(err.message || t('操作失败', 'Action failed'))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <div data-testid="practice-evolution-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 12.5 }}>
+      {notice && <p className="kl-result-count" role="status">{notice}</p>}
+
+      {/* Section 1: Project-Local Multi-Round Adaptation T_p^(r+1) */}
+      <section className="kl-block" style={{ margin: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <strong>{t(`项目级实践适配 T_p (第 ${adaptation?.round ?? 0} 轮)`, `Project-Local Adaptation T_p (Round ${adaptation?.round ?? 0})`)}</strong>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {diff?.summary && <>
+              <Pill tone="good">{t(`已覆盖 ${diff.summary.covered}`, `Covered ${diff.summary.covered}`)}</Pill>
+              <Pill tone={diff.summary.missing ? 'warn' : ''}>{t(`待补充 ${diff.summary.missing}`, `Missing ${diff.summary.missing}`)}</Pill>
+              <Pill tone={diff.summary.conflict ? 'warn' : ''}>{t(`冲突 ${diff.summary.conflict}`, `Conflict ${diff.summary.conflict}`)}</Pill>
+            </>}
+          </div>
+        </div>
+        <p style={{ margin: '6px 0 8px', color: 'var(--muted, #64748b)' }}>
+          {t('项目局部适配严格隔离在当前项目内，绝不自动改变共享实践库默认值（论文 §3.2 式 2）。',
+            'Project-local adaptations remain isolated to this project and never alter shared defaults automatically (Paper §3.2 Eq. 2).')}
+        </p>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t('可选：记录本轮反馈或特化说明…', 'Optional adaptation feedback note…')}
+            style={{ flex: 1, minWidth: 200, padding: '5px 8px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border, #cbd5e1)' }}
+          />
+          <button
+            type="button"
+            className="btn primary"
+            data-testid="practice-adapt-btn"
+            disabled={!!busy}
+            onClick={() => runAction({ action: 'adapt', feedback: note }, 'adapt', t('✓ 已生成新一轮项目级实践适配记录。', '✓ Recorded new project adaptation round.'))}
+          >
+            {busy === 'adapt' ? t('适配中…', 'Adapting…') : t('执行本轮 Adapt', 'Run Adapt Round')}
+          </button>
+        </div>
+
+        {diff?.checks?.length > 0 && (
+          <ul className="kl-rows">
+            {diff.checks.map((chk) => (
+              <li key={chk.id} style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <strong>{chk.title}</strong>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted, #64748b)', marginTop: 2 }}>{chk.note}</div>
+                </div>
+                <Pill tone={chk.verdict === 'covered' ? 'good' : 'warn'}>
+                  {chk.verdict === 'covered' ? t('已覆盖', 'Covered') : chk.verdict === 'missing' ? t('待补充', 'Missing') : t('冲突', 'Conflict')}
+                </Pill>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Section 2: Extractable Reusable Candidates */}
+      {suggestions.length > 0 && (
+        <section className="kl-block" style={{ margin: 0 }}>
+          <strong>{t(`可沉淀的通用实践建议（${suggestions.length} 项）`, `Reusable Pattern Suggestions (${suggestions.length})`)}</strong>
+          <ul className="kl-rows" style={{ marginTop: 8 }}>
+            {suggestions.map((sug) => (
+              <li key={sug.key} style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <strong>{sug.title}</strong>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted, #64748b)', marginTop: 2 }}>{sug.scope}</div>
+                  <div style={{ fontSize: 11.5, marginTop: 3 }}>{sug.guidance}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={!!busy}
+                  onClick={() => runAction({ action: 'proposeCandidate', candidate: sug }, `prop-${sug.key}`, t('✓ 已提交至共享实践库待审队列。', '✓ Proposed to shared library review queue.'))}
+                  style={{ flexShrink: 0 }}
+                >
+                  {t('提交为候选', 'Propose')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Section 3: Shared Curated Library Review Queue L^(v) */}
+      <section className="kl-block" style={{ margin: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong>{t(`共享实践库评审与演进（当前版 L^v${evolution?.libraryEdition ?? 1}）`, `Shared Practice Library Evolution (L^v${evolution?.libraryEdition ?? 1})`)}</strong>
+          <Pill tone="accent">{t(`已沉淀 ${promoted.length} 条`, `${promoted.length} curated`)}</Pill>
+        </div>
+        {candidates.length === 0 ? (
+          <p className="kl-muted" style={{ marginTop: 6 }}>{t('暂无待审候选。点击上方「提交为候选」后，须经人工评审批准才会升版入库。', 'No pending candidates. Propose a verified pattern above and explicitly review before promotion.')}</p>
+        ) : (
+          <ul className="kl-rows" style={{ marginTop: 8 }}>
+            {candidates.map((cand) => (
+              <li key={cand.id} style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong>{cand.title}</strong>
+                    <Pill tone={cand.status === 'approved' ? 'good' : cand.status === 'rejected' ? 'warn' : 'accent'}>
+                      {cand.status === 'approved' ? t('已批准入库', 'Promoted') : cand.status === 'rejected' ? t('已拒绝', 'Rejected') : t('待评审', 'Pending')}
+                    </Pill>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted, #64748b)', marginTop: 2 }}>{cand.scope}</div>
+                </div>
+                {cand.status === 'pending' && (
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={!!busy}
+                      onClick={() => runAction({ action: 'reviewCandidate', candidateId: cand.id, decision: 'approved' }, `ok-${cand.id}`, t('✓ 已批准并升版入共享实践库。', '✓ Approved and promoted to next library edition.'))}
+                    >{t('批准入库', 'Approve')}</button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={!!busy}
+                      onClick={() => runAction({ action: 'reviewCandidate', candidateId: cand.id, decision: 'rejected' }, `no-${cand.id}`, t('已拒绝该候选。', 'Candidate rejected.'))}
+                    >{t('拒绝', 'Reject')}</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
 export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
   const result = useLibraryRead(projectId, { view: 'knowledge' }, modelRevision(model))
   const [tab, setTab] = useState('')
@@ -350,7 +506,7 @@ export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
     setTab(focus.requestId ? 'project' : '')
     setOpenRound(null)
   }, [focus.requestId, projectId])
-  const { catalog, rounds } = result.data ?? {}
+  const { catalog, rounds, adaptation, evolution } = result.data ?? {}
   const activeTab = tab || (rounds?.length ? 'project' : 'catalog')
   const active = openRound ?? focus.requestId ?? rounds?.at(-1)?.requestId
   function openPractice(row) {
@@ -366,11 +522,13 @@ export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
       <div className="kl-switch" role="group" aria-label={t('知识与技能视图', 'Knowledge & skills views')}>
         <button type="button" aria-pressed={activeTab === 'project'} onClick={() => setTab('project')}>{t('项目时间线', 'Project timeline')}</button>
         <button type="button" aria-pressed={activeTab === 'catalog'} onClick={() => setTab('catalog')}>{t('实践全库', 'Practice catalog')}</button>
+        <button type="button" data-testid="knowledge-evolution-tab" aria-pressed={activeTab === 'evolution'} onClick={() => setTab('evolution')}>{t('演化与候选 (Adapt)', 'Evolution (Adapt)')}</button>
         <button type="button" data-testid="knowledge-skills-tab" aria-pressed={activeTab === 'skills'} onClick={() => setTab('skills')}>{t('内置技能 (Skills)', 'Skills')}</button>
       </div>
       {activeTab === 'project' ? <ProjectRounds {...{ rounds, active, catalog, openPractice, navigate, t }} choose={setOpenRound} />
-        : activeTab === 'skills' ? <SkillsManager t={t} />
-          : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
+        : activeTab === 'evolution' ? <PracticeEvolutionPanel {...{ projectId, adaptation, evolution, onRefresh: result.retry, t }} />
+          : activeTab === 'skills' ? <SkillsManager t={t} />
+            : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
     </>}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看知识库。', 'Open a Kernel project to browse the library.')}</p>}
   </section>

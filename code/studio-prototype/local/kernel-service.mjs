@@ -6,7 +6,7 @@ import { readStudioConfig } from '../../studio-config.mjs'
 // per project and no additional port or translation of the kernel protocol.
 const routes = {
   GET: ['workbench', 'conversation', 'kernel-frame', 'kernel', 'delivery'],
-  POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact', 'delivery'],
+  POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact', 'delivery', 'knowledge'],
 }
 const matchProject =
   /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})(?:\/(title|archive|attachments(?:\/[^/]+)?|requirement-space\/([a-z-]+)))?$/

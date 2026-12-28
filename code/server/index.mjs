@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { createHarnessRegistry } from '../kernel/adapters/harness-adapter.mjs';
 import { compileDeliveryWorkflowSync } from '../kernel/orchestration/index.mjs';
 import { deriveBaselineQualityContracts } from '../kernel/runtime/quality.mjs';
+import {
+  adaptProjectPractices,
+  proposeLibraryCandidate,
+  reviewLibraryCandidate,
+} from './knowledge/practice-adaptation.mjs';
 import { resolveDeepSeekHarnessRuntime } from '../kernel/adapters/deepseek-harness-runner.mjs';
 import { createReleaseManager } from './core/release-manager.mjs';
 import { send as sendKernelPage } from '../kernel/http.mjs';
@@ -746,6 +751,49 @@ export function createApp(options = {}) {
         throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
       }
 
+      // POST /api/projects/:id/requirement-space/knowledge (Paper §3.2 Adapt & Curated Updates)
+      if (endpoint === 'knowledge') {
+        requireSameOrigin(req);
+        const project = requireProject(pid);
+        const directory = store.projectDir(project.id);
+        if (trialBackend(directory) !== 'kernel') throw new HttpError(404, 'Not found.', 'not-found');
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          const act = String(body?.action || '').trim();
+          try {
+            const trial = kernelForProject(pid);
+            const activeSpec = trial?.view?.()?.kernel?.current ?? null;
+            const deliveryWorkflow = activeSpec?.contract ? compileDeliveryWorkflowSync(activeSpec) : null;
+            if (act === 'adapt') {
+              if (!activeSpec?.contract) throw Object.assign(new Error('当前项目尚无已采用规格，无法执行实践适配。'), { code: 'NO_ACTIVE_SPEC', status: 400 });
+              const adaptation = adaptProjectPractices(directory, {
+                spec: activeSpec,
+                workflow: deliveryWorkflow,
+                feedback: body?.feedback || '',
+                projectId: project.id,
+              });
+              return sendJson(res, 200, { ok: true, adaptation });
+            }
+            if (act === 'proposeCandidate') {
+              const out = proposeLibraryCandidate(store.dataDir, body?.candidate || {});
+              return sendJson(res, 200, { ok: true, ...out });
+            }
+            if (act === 'reviewCandidate') {
+              const out = reviewLibraryCandidate(store.dataDir, body?.candidateId, {
+                decision: body?.decision,
+                note: body?.note || '',
+              });
+              return sendJson(res, 200, { ok: true, ...out });
+            }
+            throw new HttpError(400, 'Unknown knowledge action.', 'KNOWLEDGE_ACTION_INVALID');
+          } catch (error) {
+            if (error instanceof HttpError) throw error;
+            throw new HttpError(error.status || 400, error.message, error.code || 'KNOWLEDGE_ACTION_FAILED');
+          }
+        }
+        throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
+      }
+
       // GET|POST /api/projects/:id/requirement-space/delivery (Stage 4 runtime, acceptance & handoff viewer)
       if (endpoint === 'delivery') {
         requireSameOrigin(req);
@@ -837,13 +885,27 @@ export function createApp(options = {}) {
             throw new HttpError(400, 'Invalid source view parameters.', 'SOURCE_INPUT_INVALID');
           }
           try {
-            const result = view === 'knowledge'
-              ? readKernelKnowledge(directory)
-              : {
-                  ...readKernelSources(directory, { requestId, file, compare: compare === '1' }),
-                  runningReleases: releaseManager.listRunningForProject(directory),
-                  harnesses: harnessRegistry.list(),
-                };
+            let result;
+            if (view === 'knowledge') {
+              let activeSpec = null;
+              let deliveryWorkflow = null;
+              try {
+                activeSpec = kernelForProject(pid)?.view?.()?.kernel?.current ?? null;
+                if (activeSpec?.contract) deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
+              } catch { /* non-fatal */ }
+              result = readKernelKnowledge(directory, {
+                dataRoot: store.dataDir,
+                projectId: project.id,
+                activeSpec,
+                deliveryWorkflow,
+              });
+            } else {
+              result = {
+                ...readKernelSources(directory, { requestId, file, compare: compare === '1' }),
+                runningReleases: releaseManager.listRunningForProject(directory),
+                harnesses: harnessRegistry.list(),
+              };
+            }
             return sendJson(res, 200, result);
           } catch (error) {
             if (error.status === 404) throw new HttpError(404, 'Requested source is unavailable.', error.code);

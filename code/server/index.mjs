@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createHarnessRegistry } from '../kernel/adapters/harness-adapter.mjs';
+import { compileDeliveryWorkflowSync } from '../kernel/orchestration/index.mjs';
+import { deriveBaselineQualityContracts } from '../kernel/runtime/quality.mjs';
 import { resolveDeepSeekHarnessRuntime } from '../kernel/adapters/deepseek-harness-runner.mjs';
 import { createReleaseManager } from './core/release-manager.mjs';
 import { send as sendKernelPage } from '../kernel/http.mjs';
@@ -760,9 +762,24 @@ export function createApp(options = {}) {
               throw new HttpError(error.status || 400, error.message, error.code || 'HANDOFF_READ_FAILED');
             }
           }
+          let deliveryWorkflow = null;
+          let qualityContracts = [];
+          try {
+            const trial = trialFor(directory);
+            const snap = trial?.snapshot?.();
+            const activeSpec = snap?.current ?? null;
+            if (activeSpec?.contract) {
+              deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
+              qualityContracts = Array.isArray(activeSpec.contract.qualityContracts) && activeSpec.contract.qualityContracts.length
+                ? activeSpec.contract.qualityContracts
+                : deriveBaselineQualityContracts(activeSpec.contract);
+            }
+          } catch { /* non-fatal if project has no adopted spec yet */ }
           return sendJson(res, 200, {
             running: releaseManager.listRunningForProject(directory),
             harnesses: harnessRegistry.list(),
+            deliveryWorkflow,
+            qualityContracts,
           });
         }
         if (method === 'POST') {

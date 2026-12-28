@@ -1,5 +1,6 @@
 import schema from './contract.schema.json' with { type: 'json' };
 import { compileExpression, fieldType, systemFields } from './expression.mjs';
+import { isCompatibleUnit } from './quality.mjs';
 
 function requireAt(ok, path, reason = '声明不合法，请核对该路径的字段、类型和引用。') {
   if (!ok) throw Object.assign(new TypeError(`Invalid contract at ${path}`), { code: 'CONTRACT', path, diagnostic:{ path, reason } });
@@ -14,7 +15,9 @@ function shape(spec, value, path) {
     : `取值必须属于 ${spec.enum.join('、')}。`);
   if (!spec.type) return;
   const type = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isSafeInteger(value) ? 'integer' : typeof value;
-  requireAt([spec.type].flat().includes(type), path, `需要 ${spec.type}，实际为 ${type}。`);
+  const allowedTypes = [spec.type].flat();
+  const typeMatch = allowedTypes.includes(type) || (type === 'integer' && allowedTypes.includes('number'));
+  requireAt(typeMatch, path, `需要 ${spec.type}，实际为 ${type}。`);
   if (spec.pattern) requireAt(new RegExp(spec.pattern, 'u').test(value), path);
   if ('minimum' in spec) requireAt(value >= spec.minimum, path);
   if (type === 'array') {
@@ -101,8 +104,9 @@ function expression(ast, scope, path, expected) {
 export function compileContract(contract) {
   shape(schema, contract, '$');
   const { entities, roles, sources, commands, queries, invariants, scenarios, gaps } = contract;
+  const qualityContracts = Array.isArray(contract.qualityContracts) ? contract.qualityContracts : [];
   const base = { entities, roles };
-  for (const [name, items] of Object.entries({ entities, sources, commands, queries, invariants, scenarios })) unique(items, name);
+  for (const [name, items] of Object.entries({ entities, sources, commands, queries, invariants, qualityContracts, scenarios })) unique(items, name);
   requireAt(new Set(roles.map(id => id.toLowerCase())).size === roles.length, 'roles');
   const entity = (id, path) => {
     const match = entities.find(e => e.id === id);
@@ -124,12 +128,20 @@ export function compileContract(contract) {
     requireAt(!/^sqlite_/i.test(e.id), e.id);
     fields(e.fields, e.id);
   }
-  for (const r of [...commands, ...queries, ...invariants, ...scenarios, ...gaps]) {
+  for (const r of [...commands, ...queries, ...invariants, ...qualityContracts, ...scenarios, ...gaps]) {
     requireAt(r.sources.every(id => sources.some(s => s.id === id)), `${r.id ?? 'gaps'}.sources`);
     if (r.roles) requireAt(r.roles.every(id => roles.includes(id)), `${r.id}.roles`);
     if (r.input) fields(r.input, `${r.id}.input`);
   }
+  const qualityIds = new Set(qualityContracts.map(k => k.id));
+  for (const k of qualityContracts) {
+    requireAt(Number.isFinite(k.target), `${k.id}.target`, '质量契约目标值必须是有限数字。');
+    requireAt(isCompatibleUnit(k.metric, k.unit), `${k.id}.unit`, `指标 ${k.metric} 与单位 ${k.unit} 不兼容。`);
+  }
   for (const scenario of scenarios) {
+    if (scenario.qualityRefs) {
+      requireAt(scenario.qualityRefs.every(id => qualityIds.has(id)), `${scenario.id}.qualityRefs`, '场景引用的质量契约不存在。');
+    }
     for (const [id, rows] of Object.entries(scenario.initial ?? {})) {
       const path = `${scenario.id}.initial.${id}`;
       const columns = [...entity(id, path).fields, ...systemFields.map(f => ({ ...f, required: true }))];
@@ -199,5 +211,6 @@ export function compileContract(contract) {
   return {
     entities, commands: commands.map(bindCommand), queries: queries.map(bindQuery),
     invariants: invariants.map(r => ({ id: r.id, check: expression(r.check, base, `${r.id}.check`, 'boolean').read })),
+    qualityContracts,
   };
 }

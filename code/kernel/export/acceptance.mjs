@@ -4,8 +4,10 @@ import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import { start } from '../app/server.mjs';
 import { contract } from '../app/local.mjs';
+import { evaluateQualityContracts } from '../runtime/quality.mjs';
 import plan from './expectations.json' with { type:'json' };
 import { addAccount } from '../app/accounts.mjs';
 import { recordReleaseCheck, releaseCheckBasis } from '../app/release-record.mjs';
@@ -15,6 +17,18 @@ const basis = releaseCheckBasis(directory);
 using scratch = mkdtempDisposableSync(join(tmpdir(),'local-accept-'));
 let count = 0, steps = 0, independent = 0, unmeasuredQueries = 0;
 let position = {};
+const telemetry = {
+  startupMs: null,
+  allLatenciesMs: [],
+  queryLatenciesMs: [],
+  commandLatenciesMs: [],
+  totalRequests: 0,
+  unexpected5xxCount: 0,
+  authChecksTotal: 0,
+  authChecksPassed: 0,
+  scenarioStepsTotal: 0,
+  scenarioStepsPassed: 0,
+};
 const zeroCapabilityRoles = new Set(contract.roles.filter(role =>
   !contract.commands.some(op => op.roles.includes(role)) && !contract.queries.some(op => op.roles.includes(role))));
 const writeWithoutReadback = [];
@@ -38,12 +52,25 @@ function isParameterless(q) {
 async function check(scenario, expectation) {
   position = { scenario:scenario?.id ?? null, step:null, ...(expectation && {group:'expectation'}) };
   const file = join(scratch.path,`${++count}.sqlite`);
+  const bootStart = performance.now();
   const app = await start({port:0,file,scenarioId:scenario?.id,expectation});
-  const request = (path,cookie,body) => fetch(app.url+'/api/'+path,{
-    method:body===undefined?'GET':'POST',
-    headers:{'content-type':'application/json',...(cookie && {cookie})},
-    body:JSON.stringify(body),
-  });
+  const bootElapsed = performance.now() - bootStart;
+  if (telemetry.startupMs === null) telemetry.startupMs = bootElapsed;
+  const request = async (path,cookie,body) => {
+    const t0 = performance.now();
+    const res = await fetch(app.url+'/api/'+path,{
+      method:body===undefined?'GET':'POST',
+      headers:{'content-type':'application/json',...(cookie && {cookie})},
+      body:JSON.stringify(body),
+    });
+    const elapsed = performance.now() - t0;
+    telemetry.totalRequests++;
+    telemetry.allLatenciesMs.push(elapsed);
+    if (path.startsWith('q/')) telemetry.queryLatenciesMs.push(elapsed);
+    else if (path.startsWith('cmd/')) telemetry.commandLatenciesMs.push(elapsed);
+    if (res.status >= 500) telemetry.unexpected5xxCount++;
+    return res;
+  };
   const accounts = new Map();
   async function session(actor) {
     const key = JSON.stringify(actor);
@@ -73,34 +100,40 @@ async function check(scenario, expectation) {
     if (!scenario) {
       // Independent of the expected values in the authored scenarios.
       for (const path of ['me','caps', ...contract.queries.map(q=>`q/${q.id}`)]) {
-        assert.equal((await request(path)).status,401); independent++;
+        telemetry.authChecksTotal++;
+        assert.equal((await request(path)).status,401); independent++; telemetry.authChecksPassed++;
       }
       for (const op of contract.commands) {
-        assert.equal((await request(`cmd/${op.id}`, null, {})).status, 401); independent++;
+        telemetry.authChecksTotal++;
+        assert.equal((await request(`cmd/${op.id}`, null, {})).status, 401); independent++; telemetry.authChecksPassed++;
       }
       for (const role of contract.roles) {
         const actor = {id:`local-${role}`,roles:[role]};
         const cookie = await session(actor);
-        assert.deepEqual(await (await request('me',cookie)).json(),actor); independent++;
+        telemetry.authChecksTotal++;
+        assert.deepEqual(await (await request('me',cookie)).json(),actor); independent++; telemetry.authChecksPassed++;
         const caps = await (await request('caps',cookie)).json();
         for (const key of ['commands','queries']) {
           const ids = contract[key].filter(op=>op.roles.includes(role)).map(op=>op.id);
-          assert.deepEqual(caps[key].map(op=>op.id),ids); independent++;
+          telemetry.authChecksTotal++;
+          assert.deepEqual(caps[key].map(op=>op.id),ids); independent++; telemetry.authChecksPassed++;
         }
         let deniedEveryQuery = contract.queries.length > 0;
         for (const q of contract.queries) {
           if (!isParameterless(q)) { unmeasuredQueries++; deniedEveryQuery = false; continue; }
           const response = await request(`q/${q.id}`,cookie);
           const result = await response.json();
+          telemetry.authChecksTotal++;
           if (q.roles.includes(role)) {
             assert.deepEqual(result,{status:'ok',rows:[]});
             deniedEveryQuery = false;
           } else assert.equal(result.code,'ROLE');
-          independent++;
+          independent++; telemetry.authChecksPassed++;
         }
         if (deniedEveryQuery && zeroCapabilityRoles.has(role)) roleDeniedAll.add(role);
+        telemetry.authChecksTotal++;
         assert.equal((await request('logout',cookie,{})).status,200);
-        assert.equal((await request('me',cookie)).status,401); independent++;
+        assert.equal((await request('me',cookie)).status,401); independent++; telemetry.authChecksPassed++;
       }
       return;
     }
@@ -122,10 +155,12 @@ async function check(scenario, expectation) {
       const reply = step.command ? await request('cmd/'+step.command,cookie,step.input ?? {}) :
         await request(`q/${step.query}?${params}`,cookie);
       const label = `${scenario.id} #${index+1}`;
+      telemetry.scenarioStepsTotal++;
+      if (step.expect.status === 'error') telemetry.unexpected5xxCount = Math.max(0, telemetry.unexpected5xxCount - 1);
       assert.equal(reply.status,{ok:200,invalid:400,denied:403,error:500}[step.expect.status],label);
       assert.deepEqual(await reply.json(),step.expect,label);
       if (checkUnchanged) assert.deepEqual(await readSnapshot(observers), beforeRejection, `${label} unchanged`);
-      steps++;
+      steps++; telemetry.scenarioStepsPassed++;
     }
   } finally { await app.close(); }
 }
@@ -136,18 +171,26 @@ try {
   for (const scenario of plan.scenarios) await check(scenario, {now:plan.now, sources:plan.sources, scenarios:[scenario]});
   const independentCoverage = plan.scenarios.length > 0 ? 'verified' : 'untested';
   const outOfGroup = roleDeniedAll.size > 0 ? 'verified' : 'untested';
+  const qualityReport = evaluateQualityContracts(contract.qualityContracts ?? [], telemetry, contract.scenarios);
   const report = {scenarios:contract.scenarios.length, steps:authored, independent,
     independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP',
     independentCoverage, outOfGroup, unresolved:plan.unresolved,
+    qualityContracts: qualityReport,
     ...(unmeasuredQueries && {unmeasuredQueries}),
     ...(writeWithoutReadback.length && {writeWithoutReadback}),
     ...(plan.strictAligned===false && {strictAligned:false}),
     ...(plan.unresolvedScenarios && {unresolvedScenarios:plan.unresolvedScenarios}),
     ...(plan.denialDifferences && {denialDifferences:plan.denialDifferences})};
-  const checkRecord = { ...report, writeWithoutReadback: writeWithoutReadback.length };
+  const checkRecord = { ...report, writeWithoutReadback: writeWithoutReadback.length,
+    qualityTotal: qualityReport.total, qualityMeasured: qualityReport.measured, qualityFailed: qualityReport.failedCount };
   if (plan.unresolved) {
     const failure = {...report,passed:false,code:'UNRESOLVED_RULES'};
     recordReleaseCheck(directory, basis, 'acceptance', {...checkRecord,passed:false,code:'UNRESOLVED_RULES'});
+    console.error(JSON.stringify(failure));
+    process.exitCode = 1;
+  } else if (!qualityReport.passed) {
+    const failure = {...report,passed:false,code:'QUALITY_CONTRACT_FAILED'};
+    recordReleaseCheck(directory, basis, 'acceptance', {...checkRecord,passed:false,code:'QUALITY_CONTRACT_FAILED'});
     console.error(JSON.stringify(failure));
     process.exitCode = 1;
   } else {

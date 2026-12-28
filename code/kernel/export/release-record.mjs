@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 export const manifestFile = 'release-manifest.json';
 export const reusedFiles = {
   runtime: ['contract.mjs', 'contract.schema.json', 'expression.mjs', 'extern.mjs', 'extern-worker.mjs',
-    'replay.mjs', 'runtime.mjs', 'storage.mjs', 'layout.mjs'],
+    'quality.mjs', 'replay.mjs', 'runtime.mjs', 'storage.mjs', 'layout.mjs'],
   ui: ['aisep-base.css', 'aisep-client.js', 'page.mjs', 'protocol.mjs'],
   app: ['server.mjs', 'worker.mjs', 'accounts.mjs', 'local.mjs', 'cli.mjs', 'pages.mjs', 'login.html',
     'migration.mjs', 'upgrade.mjs', 'release-record.mjs'],
@@ -89,7 +89,7 @@ const migrationCodes = new Set(['ACCOUNT', 'BACKUP', 'CANDIDATE', 'DESTINATION',
   'INTEGRITY', 'INVALID', 'INVARIANT', 'JOURNAL_MODE', 'MAPPING', 'PRESERVATION', 'PROOF', 'REFERENCE',
   'SCHEMA', 'SEQUENCE', 'SIDECAR', 'SOURCE', 'STALE', 'TYPE', 'VERSION', 'ENOENT', 'ERR_SQLITE_ERROR']);
 const checkCounts = ['scenarios', 'steps', 'independent', 'independentScenarios', 'independentSteps', 'unresolved',
-  'unmeasuredQueries', 'writeWithoutReadback'];
+  'unmeasuredQueries', 'writeWithoutReadback', 'qualityTotal', 'qualityMeasured', 'qualityFailed'];
 const coverageStates = new Set(['verified', 'untested']);
 const count = value => Number.isSafeInteger(value) && value >= 0;
 function checkedReport(report) {

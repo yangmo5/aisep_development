@@ -205,6 +205,16 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
     }
   }
 
+  if (Array.isArray(delta.addQualityContracts) || Array.isArray(delta.replaceQualityContracts) || Array.isArray(delta.removeQualityContracts)) {
+    next.qualityContracts = upsertById(
+      Array.isArray(next.qualityContracts) ? next.qualityContracts : [],
+      delta.addQualityContracts,
+      delta.replaceQualityContracts,
+      delta.removeQualityContracts,
+      'qualityContracts',
+    );
+  }
+
   if (Array.isArray(delta.gaps)) next.gaps = structuredClone(delta.gaps);
   else next.gaps = [];
 

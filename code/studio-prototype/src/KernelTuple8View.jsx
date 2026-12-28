@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import {
-  CheckCircle, Code, Cube, Database, FileText, GitBranch, Layout, ShieldCheck, Trash, Users, WarningCircle,
+  CheckCircle, Code, Cube, Database, FileText, Gauge, GitBranch, Layout, ShieldCheck, Trash, Users, WarningCircle,
 } from '@phosphor-icons/react'
 import { api, base } from './kernel-client.mjs'
 import './kernel-tuple8.css'
@@ -57,6 +57,7 @@ export function KernelTuple8View({ context }) {
   const commands = Array.isArray(contract.commands) ? contract.commands : []
   const queries = Array.isArray(contract.queries) ? contract.queries : []
   const invariants = Array.isArray(contract.invariants) ? contract.invariants : []
+  const qualityContracts = Array.isArray(contract.qualityContracts) ? contract.qualityContracts : []
   const scenarios = Array.isArray(contract.scenarios) ? contract.scenarios : []
   const sources = Array.isArray(contract.sources) ? contract.sources : []
   const gaps = Array.isArray(contract.gaps) ? contract.gaps : []
@@ -93,8 +94,8 @@ export function KernelTuple8View({ context }) {
       summary: roles.slice(0, 3).join(' · ') || t('无', 'None'),
     },
     {
-      key: 'E',
-      title: t('业务实体', 'Entities'),
+      key: 'S',
+      title: t('状态模式', 'State Schema'),
       count: entities.length,
       Icon: Database,
       tone: 'blue',
@@ -125,24 +126,26 @@ export function KernelTuple8View({ context }) {
       summary: invariants.length ? invariants.map((i) => i.id).slice(0, 2).join(' · ') : t('字段约束内置于命令', 'Checked in commands'),
     },
     {
-      key: 'S',
-      title: t('场景自测', 'Scenarios'),
+      key: 'K',
+      title: t('质量契约', 'Quality Contracts'),
+      count: qualityContracts.length,
+      Icon: Gauge,
+      tone: qualityContracts.length ? 'indigo' : 'slate',
+      summary: qualityContracts.length
+        ? qualityContracts.map((k) => `${k.metric} ${k.operator} ${k.target}${k.unit}`).slice(0, 2).join(' · ')
+        : t('交付时启用基线延迟/错误率实测', 'Baseline runtime probes on delivery'),
+    },
+    {
+      key: 'A',
+      title: t('验收规范', 'Acceptance'),
       count: scenarios.length,
       Icon: CheckCircle,
       tone: 'green',
       summary: t(`${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} 步可执行验证`, `${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} executable steps`),
     },
     {
-      key: 'G',
-      title: t('溯源与缺口', 'Sources & Gaps'),
-      count: `${sources.length}/${gaps.length}`,
-      Icon: gaps.length ? WarningCircle : FileText,
-      tone: gaps.length ? 'danger' : 'slate',
-      summary: gaps.length ? t(`${gaps.length} 项未落实`, `${gaps.length} open gap(s)`) : t(`${sources.length} 条原话 · 0 缺口`, `${sources.length} sources · 0 gaps`),
-    },
-    {
       key: 'P',
-      title: t('原生界面规约', 'Presentation (P)'),
+      title: t('表现层绑定', 'Presentation (P)'),
       count: `${views.length}v`,
       Icon: Layout,
       tone: 'purple',
@@ -154,17 +157,18 @@ export function KernelTuple8View({ context }) {
 
   return (
     <div className="kt8-wrap" data-testid="tuple8-dsl-dashboard">
-      {/* Formal 8-tuple header strip */}
+      {/* Formal 8-tuple header strip (aligned with Paper §3.3 Eq. 3) */}
       <div className="kt8-formula-bar">
         <div className="kt8-formula">
-          <span className="kt8-formula-label">{t('AISEP 形式化 8 元组规约', 'AISEP Formal 8-Tuple Spec')}</span>
-          <code>Spec = ⟨ R, E, C, Q, I, S, G, P ⟩</code>
+          <span className="kt8-formula-label">{t('AISEP-RDL 形式化 8 元组规约', 'AISEP-RDL Formal 8-Tuple Model')}</span>
+          <code>M = ⟨ R, S, C, Q, I, K, A, P ⟩</code>
         </div>
         <div className="kt8-formula-meta">
           <span className="kt8-chip">Schema: {contract.version || 'rdl-k/1'}</span>
           <span className="kt8-chip">V{spec.number}</span>
+          <span className="kt8-chip">{t(`原话溯源 ${sources.length}`, `${sources.length} sources`)}</span>
           {pres?.theme?.preset && <span className="kt8-chip accent">Theme: {pres.theme.preset}</span>}
-          <span className="kt8-chip ok">{gaps.length === 0 ? t('编译通过 · 0 缺口', 'Compiled · 0 Gaps') : t(`缺口 ${gaps.length}`, `${gaps.length} Gaps`)}</span>
+          <span className="kt8-chip ok">{gaps.length === 0 ? t('编译通过 · 0 诊断阻断', 'Compiled · 0 Diagnostics') : t(`待落实诊断 ${gaps.length}`, `${gaps.length} Diagnostics`)}</span>
         </div>
       </div>
 
@@ -225,9 +229,9 @@ export function KernelTuple8View({ context }) {
           </div>
         )}
 
-        {selected === 'E' && (
+        {selected === 'S' && (
           <div className="kt8-section">
-            <h3><code>E</code> · {t(`业务实体与字段约束（${entities.length} 个实体）`, `Entities & Field Schemas (${entities.length})`)}</h3>
+            <h3><code>S</code> · {t(`类型化状态模式（${entities.length} 个业务实体）`, `Typed State Schema (${entities.length} entities)`)}</h3>
             <div className="kt8-cards-list">
               {entities.map((ent) => (
                 <article key={ent.id} className="kt8-item-card">
@@ -326,15 +330,46 @@ export function KernelTuple8View({ context }) {
           </div>
         )}
 
-        {selected === 'S' && (
+        {selected === 'K' && (
           <div className="kt8-section">
-            <h3><code>S</code> · {t(`可执行场景自测（${scenarios.length} 组）`, `Executable Scenarios (${scenarios.length})`)}</h3>
+            <h3><code>K</code> · {t(`质量契约（${qualityContracts.length} 项声明）`, `Quality Contracts (${qualityContracts.length} declared)`)}</h3>
+            {qualityContracts.length === 0 ? (
+              <p className="kt8-muted">
+                {t(
+                  '当前版本未显式声明自定义质量契约 k = ⟨m, ⋈, θ, η⟩。独立交付验收时将自动采集真实 HTTP 延迟、冷启动时间、5xx 错误率与权限隔离通过率基线。',
+                  'No custom quality contracts declared. Delivery acceptance automatically measures baseline HTTP latency, cold start, 5xx error rate, and auth isolation.',
+                )}
+              </p>
+            ) : (
+              <div className="kt8-cards-list">
+                {qualityContracts.map((k) => (
+                  <article key={k.id} className="kt8-item-card">
+                    <header>
+                      <strong>{k.label || k.id}</strong>
+                      <span className="kt8-chip accent"><code>{k.metric} {k.operator} {k.target} {k.unit}</code></span>
+                    </header>
+                    {k.conditions && (
+                      <div className="kt8-kv"><span>conditions (η):</span><code>{JSON.stringify(k.conditions)}</code></div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {selected === 'A' && (
+          <div className="kt8-section">
+            <h3><code>A</code> · {t(`验收规范与场景（${scenarios.length} 组）`, `Acceptance Specifications (${scenarios.length})`)}</h3>
             <div className="kt8-cards-list">
               {scenarios.map((sc) => (
                 <article key={sc.id} className="kt8-item-card">
                   <header>
                     <strong>{sc.id}</strong>
                     <span className="kt8-chip ok">{(sc.steps || []).length} {t('步', 'steps')}</span>
+                    {Array.isArray(sc.qualityRefs) && sc.qualityRefs.length > 0 && (
+                      <span className="kt8-chip accent">κ → {sc.qualityRefs.join(', ')}</span>
+                    )}
                   </header>
                   <ol className="kt8-steps-list">
                     {(sc.steps || []).map((st, idx) => (
@@ -349,20 +384,6 @@ export function KernelTuple8View({ context }) {
                       </li>
                     ))}
                   </ol>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {selected === 'G' && (
-          <div className="kt8-section">
-            <h3><code>G</code> · {t(`需求溯源与缺口（${sources.length} 条原话 · ${gaps.length} 个缺口）`, `Sources (${sources.length}) & Gaps (${gaps.length})`)}</h3>
-            <div className="kt8-cards-list">
-              {sources.map((src) => (
-                <article key={src.id} className="kt8-item-card">
-                  <header><code>{src.id}</code></header>
-                  <p className="kt8-quote">{src.text}</p>
                 </article>
               ))}
             </div>
@@ -453,6 +474,28 @@ export function KernelTuple8View({ context }) {
           </div>
         )}
       </section>
+
+      {/* Companion Provenance (sources) & Compiler Diagnostics */}
+      <details className="kt8-raw-json">
+        <summary>
+          {gaps.length ? <WarningCircle size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
+          {t(`伴随原话溯源（${sources.length} 条）与编译诊断（${gaps.length} 项）`, `Companion Sources (${sources.length}) & Compiler Diagnostics (${gaps.length})`)}
+        </summary>
+        <div className="kt8-cards-list" style={{ padding: '10px 12px' }}>
+          {sources.map((src) => (
+            <article key={src.id} className="kt8-item-card">
+              <header><code>{src.id}</code></header>
+              <p className="kt8-quote">{src.text}</p>
+            </article>
+          ))}
+          {gaps.map((g, idx) => (
+            <article key={idx} className="kt8-item-card">
+              <header><strong>{t('编译诊断（超出本地内核边界）', 'Compiler diagnostic')}</strong></header>
+              <p className="kt8-quote">{typeof g === 'string' ? g : g.text}</p>
+            </article>
+          ))}
+        </div>
+      </details>
 
       {/* Collapsible Full Raw 8-Tuple JSON */}
       <details className="kt8-raw-json">

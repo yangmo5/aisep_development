@@ -589,7 +589,105 @@ function ReleaseCheck({ kind, title, entry, t }) {
   </dd></div>
 }
 
-const HANDOFF_TABS = ['HANDOFF.md', 'ACCEPTANCE.md', 'handoff-manifest.json', 'presentation.json', 'harness-receipt.json']
+const HANDOFF_TABS = ['HANDOFF.md', 'compiled-workflow.json', 'quality-contracts.json', 'ACCEPTANCE.md', 'handoff-manifest.json', 'harness-receipt.json']
+
+function DeliveryOrchestrationCard({ projectId, revisionKey, t }) {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    if (!projectId) return
+    let cancelled = false
+    api(`${base(projectId)}/delivery`).then((res) => {
+      if (!cancelled) setData(res)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [projectId, revisionKey])
+
+  const wf = data?.deliveryWorkflow
+  const qcs = Array.isArray(data?.qualityContracts) ? data.qualityContracts : []
+  if (!wf) return null
+
+  const { processPlan, graph, bindings = [], summary } = wf
+  const edgeCounts = graph?.edgeFamilyCounts || {}
+  const activeFamilies = Object.entries(edgeCounts).filter(([, c]) => c > 0)
+
+  return (
+    <section className="kl-block" data-testid="module-bc-workflow-card" style={{ marginBottom: 12 }}>
+      <details open>
+        <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+          {t('Module B 过程规划 & Module C 任务契约 DAG（实时编译）', 'Module B Process Plan & Module C Task Contract DAG')}
+        </summary>
+        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <Pill tone="accent">{processPlan?.methodology?.labelZh || processPlan?.methodology?.label}</Pill>
+            <Pill>{t(`复杂度: ${summary.complexityTier}`, `Tier: ${summary.complexityTier}`)}</Pill>
+            <Pill tone={summary.riskLevel === 'high' ? 'warn' : 'good'}>{t(`风险: ${summary.riskLevel}`, `Risk: ${summary.riskLevel}`)}</Pill>
+            <Pill tone="good">{t(`Γ 需求覆盖: ${summary.coveredObjects}/${summary.totalObjects} (${Math.round(summary.requirementCoverageRatio * 100)}%)`, `Γ Coverage: ${summary.coveredObjects}/${summary.totalObjects}`)}</Pill>
+            <Pill>{t(`${summary.taskCount} 任务 · ${summary.edgeCount} 依赖边 · ${summary.waveCount} 并行波次`, `${summary.taskCount} tasks · ${summary.edgeCount} edges · ${summary.waveCount} waves`)}</Pill>
+            <Pill tone={wf.dispatchable ? 'good' : 'warn'}>{wf.dispatchable ? t('无环可派发', 'Acyclic & Dispatchable') : t('存在阻断', 'Blocked')}</Pill>
+          </div>
+
+          {activeFamilies.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, color: 'var(--muted, #64748b)' }}>
+              <span>{t('6 类依赖边分布：', 'Dependency edges: ')}</span>
+              {activeFamilies.map(([family, count]) => (
+                <code key={family} style={{ fontSize: 11 }}>{family}:{count}</code>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {(graph?.waves || []).map((wave, wIdx) => (
+              <div key={wIdx} style={{
+                padding: '7px 10px', borderRadius: 8,
+                border: '1px solid var(--border, #e2e8f0)',
+                background: 'var(--surface, #fff)',
+              }}>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted, #64748b)', marginBottom: 4 }}>
+                  {t(`第 ${wIdx + 1} 波（${wave.length > 1 ? `可并行 ${wave.length} 项` : '串行关键路径'}）`, `Wave ${wIdx + 1} (${wave.length})`)}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {wave.map((tid) => {
+                    const b = bindings.find((x) => x.task.id === tid)
+                    if (!b) return null
+                    return (
+                      <div key={tid} style={{
+                        padding: '5px 9px', borderRadius: 7,
+                        border: '1px solid #dbeafe', background: '#f8fafc',
+                        display: 'flex', flexDirection: 'column', gap: 2, minWidth: 190,
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
+                          <code style={{ fontWeight: 600, color: '#1d4ed8' }}>{b.task.id}</code>
+                          <span style={{ fontSize: 10.5, color: '#64748b' }}>{b.task.component}</span>
+                        </div>
+                        <div style={{ fontWeight: 500 }}>{t(b.task.titleZh || b.task.title, b.task.title)}</div>
+                        <div style={{ fontSize: 11, color: '#475569' }}>
+                          {t('技能：', 'Skill: ')}<code>{b.routed?.owner || '⊥'}</code>
+                          {' · '}Γ:{b.task.requirementRefs?.length ?? 0}
+                          {b.task.dependsOn?.length > 0 && <span> · {t('前置', 'Deps')}: {b.task.dependsOn.length}</span>}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {qcs.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <strong>{t('质量契约 (K)：', 'Quality Contracts (K): ')}</strong>
+              {qcs.map((k) => (
+                <span key={k.id} style={{ padding: '2px 8px', borderRadius: 999, background: '#eef2ff', color: '#3730a3', fontSize: 11 }}>
+                  {k.label || `${k.metric} ${k.operator} ${k.target}${k.unit}`}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
+    </section>
+  )
+}
 
 function HarnessStrip({ harnesses = [], t }) {
   const dsh = harnesses.find((h) => h.id === 'deepseek-harness')
@@ -885,6 +983,7 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
         </li>)}</ul>
       </div>}
       <HarnessStrip harnesses={listing.harnesses || []} t={t} />
+      <DeliveryOrchestrationCard projectId={projectId} revisionKey={listing.revision.hash} t={t} />
       <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />
       <dl className="kl-hashes">
         <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>

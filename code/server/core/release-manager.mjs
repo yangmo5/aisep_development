@@ -12,6 +12,8 @@ const ALLOWED_HANDOFF_FILES = new Set([
   'HANDOFF.md',
   'ACCEPTANCE.md',
   'handoff-manifest.json',
+  'compiled-workflow.json',
+  'quality-contracts.json',
   'contract.json',
   'presentation.json',
   'harness-receipt.json',

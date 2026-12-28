@@ -3,9 +3,14 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { digest } from '../runtime/storage.mjs';
+import { deriveBaselineQualityContracts } from '../runtime/quality.mjs';
+import { compileDeliveryWorkflowSync } from '../orchestration/index.mjs';
+
+const SKILLS_LIBRARY_ROOT = fileURLToPath(new URL('../../software_engineering_templates/', import.meta.url));
 
 export const HANDOFF_FORMAT = 'aisep-handoff/1';
 export const HANDOFF_STRATEGIES = Object.freeze({
@@ -22,7 +27,7 @@ function normalizeStrategy(raw) {
     : HANDOFF_STRATEGIES.KERNEL_BACKED;
 }
 
-function buildHandoffMarkdown({ number, contract, presentation, labels, strategy, customPrompt = '' }) {
+function buildHandoffMarkdown({ number, contract, presentation, labels, strategy, customPrompt = '', workflow = null, qualityContracts = [], injectedSkills = [] }) {
   const subsystems = Array.isArray(presentation?.subsystems) ? presentation.subsystems : [];
   const views = Array.isArray(presentation?.views) ? presentation.views : [];
   const overrides = Array.isArray(presentation?.overrides) ? presentation.overrides : [];
@@ -52,56 +57,88 @@ function buildHandoffMarkdown({ number, contract, presentation, labels, strategy
     ? overrides.map((o) => `- \`${o.target}\` (${o.targetLabel || o.id}): ${JSON.stringify(o.style)}`)
     : ['- None'];
 
+  const qualityLines = qualityContracts.length
+    ? qualityContracts.map((k) => `- \`${k.id}\`${k.label ? ` (${k.label})` : ''}: \`${k.metric} ${k.operator} ${k.target} ${k.unit}\`${k.conditions?.derivedDefault ? ' [baseline default]' : ''}`)
+    : ['- None'];
+
+  const waveLines = workflow?.graph?.waves?.length
+    ? workflow.graph.waves.map((wave, idx) => {
+        const items = wave.map((tid) => {
+          const b = workflow.bindings.find((x) => x.task.id === tid);
+          return `${tid} (${b?.task.component ?? ''}, skill: ${b?.routed?.owner ?? '⊥'})`;
+        });
+        return `- Wave ${idx + 1}: ${items.join(' · ')}`;
+      })
+    : ['- Direct single-step delivery'];
+
+  const skillLines = injectedSkills.length
+    ? injectedSkills.map((s) => `- \`${s.workspacePath}\` (${s.skillId})`)
+    : ['- None'];
+
   const gapLines = gaps.length
     ? gaps.map((g, i) => `${i + 1}. ${g.text} (sources: ${(g.sources || []).join(', ')})`)
-    : ['- None (all stated business rules are covered by the executable contract)'];
+    : ['- None (all stated business rules are covered by the executable specification)'];
 
   const boundaryRules = strategy === HANDOFF_STRATEGIES.FULL_STACK_SPEC
     ? [
-        '1. **Strategy: `full-stack-spec`** — You may author or refactor the full-stack application freely according to this 8-tuple specification.',
+        '1. **Strategy: `full-stack-spec`** — You may author or refactor the full-stack application freely according to this AISEP-RDL 8-tuple specification `M = <R, S, C, Q, I, K, A, P>`.',
         '2. You MUST preserve the HTTP API surface (`/api/login`, `/api/logout`, `/api/me`, `/api/caps`, `/api/q/:id`, `/api/cmd/:id`) and exact status/JSON shapes verified by `node tests/acceptance.mjs`.',
-        '3. Every role boundary, guard, invariant, and rejection non-mutation rule in `handoff/contract.json` is mandatory.',
+        '3. Every role boundary, guard, invariant, quality contract, and rejection non-mutation rule in `handoff/contract.json` is mandatory.',
       ]
     : [
         '1. **Strategy: `kernel-backed` (Default)** — Keep `runtime/`, `contract.json`, `app/server.mjs`, `app/accounts.mjs`, and `app/worker.mjs` intact so business rules, SQLite ACID guards, and role isolation cannot regress.',
-        '2. Focus engineering enhancements on `ui/index.html` (commercial desktop SaaS polish, custom visual workflows, responsive ergonomics) and/or approved external integrations for any listed `gaps[]`.',
+        '2. Focus engineering enhancements on `ui/index.html` (commercial desktop SaaS polish, custom visual workflows, responsive ergonomics) and/or approved external integrations for any listed compiler diagnostics.',
         '3. Preserve all `data-aisep-*` bindings, host API calls (`/api/caps`, `/api/q/:id`, `/api/cmd/:id`), zero external CDN dependencies (self-contained local assets), and all preserved user style overrides listed below.',
       ];
 
   return [
     `# AISEP Spec-Driven Handoff Bundle · V${number}`,
     '',
-    `- **Format**: \`${HANDOFF_FORMAT}\``,
+    `- **Format**: \`${HANDOFF_FORMAT}\` (AISEP-RDL \`M = <R, S, C, Q, I, K, A, P>\`)`,
     `- **Strategy**: \`${strategy}\``,
     `- **Contract SHA-256**: \`${digest(contract)}\``,
+    ...(workflow ? [
+      `- **Process Methodology (Module B)**: \`${workflow.processPlan.methodology.selectedId}\` (${workflow.processPlan.characterization.complexityTier} / risk=${workflow.processPlan.characterization.riskLevel})`,
+      `- **Compiled Task DAG (Module C)**: ${workflow.summary.taskCount} tasks · ${workflow.summary.edgeCount} edges · ${workflow.summary.waveCount} waves · Gamma coverage ${workflow.summary.coveredObjects}/${workflow.summary.totalObjects} (${Math.round(workflow.summary.requirementCoverageRatio * 100)}%)`,
+    ] : []),
     `- **Acceptance Gate (Mandatory)**: \`node tests/acceptance.mjs\``,
     '',
     '## 1. Engineering Boundaries',
     ...boundaryRules,
     '',
     '## 1.5 Commercial UI Craft & Restraint (Mandatory)',
-    '- Design a clean, generous, modern commercial desktop SaaS interface (inspired by Linear, Notion, Stripe, Feishu) tailored to the domain.',
-    '- **Strictly avoid clutter and engineering filler**: do NOT add invented English marketing subtitles (e.g., "XXX SUITE"), self-explanatory runtime/security badges ("本地安全会话", "数据来自本地业务库实时校验", "服务端实时校验"), redundant sidebar bottom info cards, unnecessary breadcrumbs, or unrequested decorative progress/health bars.',
+    '- Design a clean, generous, modern commercial desktop SaaS interface tailored to the domain.',
+    '- **Strictly avoid clutter and engineering filler**: do NOT add invented English marketing subtitles, self-explanatory runtime/security badges, redundant sidebar bottom info cards, unnecessary breadcrumbs, or unrequested decorative progress/health bars.',
     '- Keep every visible widget tied directly to real business roles, queries, commands, and preserved style overrides; zero external CDN dependencies (self-contained CSS, JS, and inline SVG icons).',
     '',
     '## 2. Roles & Authorization Matrix (R)',
     ...roleLines,
     '',
-    '## 3. Domain Entities (E)',
+    '## 3. Typed State Schema (S)',
     ...entityLines,
     '',
     '## 4. Presentation Subsystems & Views (P)',
     ...subsystemLines,
     '',
-    '## 5. Preserved Style Memory Overrides',
+    '## 5. Quality Contracts (K)',
+    ...qualityLines,
+    '',
+    '## 6. Compiled Task DAG & Injected Workspace Skills (Module B/C)',
+    'See `handoff/compiled-workflow.json` for complete task contracts, 6-family dependency edges, Gamma traceability, and lambda_t execution constraints.',
+    ...waveLines,
+    '',
+    'Injected workspace skill guides (read matching skills before implementing):',
+    ...skillLines,
+    '',
+    '## 7. Preserved Style Memory Overrides',
     ...overrideLines,
     '',
-    '## 6. Unimplemented External Gaps to Address (G)',
+    '## 8. Compiler Diagnostics (Out-of-Kernel Items)',
     ...gapLines,
-    ...(customPrompt && customPrompt.trim() ? ['', '## 7. Additional User Engineering Instructions', customPrompt.trim()] : []),
+    ...(customPrompt && customPrompt.trim() ? ['', '## 9. Additional User Engineering Instructions', customPrompt.trim()] : []),
     '',
     '## Mandatory Verification Before Completion',
-    'Run `node tests/acceptance.mjs` from the application root directory. Every scenario, role denial, unauthenticated rejection, and non-mutation check MUST pass with exit code `0`.',
+    'Run `node tests/acceptance.mjs` from the application root directory. Every scenario (A), quality contract (K), role denial, unauthenticated rejection, and non-mutation check MUST pass with exit code `0`.',
     '',
   ].join('\n');
 }
@@ -138,6 +175,37 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
   const contractRaw = jsonText(spec.contract);
   const presentationObj = spec.presentation || null;
   const presentationRaw = presentationObj ? jsonText(presentationObj) : null;
+  const compiledWorkflow = compileDeliveryWorkflowSync(spec);
+  const qualityContracts = Array.isArray(spec.contract?.qualityContracts) && spec.contract.qualityContracts.length
+    ? spec.contract.qualityContracts
+    : deriveBaselineQualityContracts(spec.contract);
+
+  // Inject routed engineering skills into <releaseDir>/handoff/skills/ (workspace injection, not system prompt bloat)
+  const injectedSkills = [];
+  const skillsDestDir = join(handoffDir, 'skills');
+  const seenSkillPaths = new Set();
+  for (const r of compiledWorkflow.routing.routedTasks) {
+    if (!r.skillPath || seenSkillPaths.has(r.skillPath)) continue;
+    seenSkillPaths.add(r.skillPath);
+    const srcPath = join(SKILLS_LIBRARY_ROOT, r.skillPath);
+    if (!existsSync(srcPath)) continue;
+    mkdirSync(skillsDestDir, { recursive: true });
+    const fileName = basename(r.skillPath);
+    const content = readFileSync(srcPath, 'utf8');
+    writeFileSync(join(skillsDestDir, fileName), content);
+    injectedSkills.push({
+      skillId: r.owner,
+      sourcePath: r.skillPath,
+      workspacePath: `handoff/skills/${fileName}`,
+      bytes: Buffer.byteLength(content),
+    });
+  }
+
+  const workflowRaw = jsonText(compiledWorkflow);
+  const qualityRaw = jsonText({
+    declared: Array.isArray(spec.contract?.qualityContracts) && spec.contract.qualityContracts.length > 0,
+    contracts: qualityContracts,
+  });
   const handoffMd = buildHandoffMarkdown({
     number: spec.number,
     contract: spec.contract,
@@ -145,6 +213,9 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     labels: spec.labels || {},
     strategy: normalizedStrategy,
     customPrompt,
+    workflow: compiledWorkflow,
+    qualityContracts,
+    injectedSkills,
   });
   const acceptanceMd = buildAcceptanceMarkdown({
     contract: spec.contract,
@@ -153,12 +224,16 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
 
   writeFileSync(join(handoffDir, 'contract.json'), contractRaw);
   if (presentationRaw) writeFileSync(join(handoffDir, 'presentation.json'), presentationRaw);
+  writeFileSync(join(handoffDir, 'compiled-workflow.json'), workflowRaw);
+  writeFileSync(join(handoffDir, 'quality-contracts.json'), qualityRaw);
   writeFileSync(join(handoffDir, 'HANDOFF.md'), handoffMd);
   writeFileSync(join(handoffDir, 'ACCEPTANCE.md'), acceptanceMd);
 
   const files = [
     { path: 'handoff/contract.json', hash: sha256(contractRaw), bytes: Buffer.byteLength(contractRaw) },
     ...(presentationRaw ? [{ path: 'handoff/presentation.json', hash: sha256(presentationRaw), bytes: Buffer.byteLength(presentationRaw) }] : []),
+    { path: 'handoff/compiled-workflow.json', hash: sha256(workflowRaw), bytes: Buffer.byteLength(workflowRaw) },
+    { path: 'handoff/quality-contracts.json', hash: sha256(qualityRaw), bytes: Buffer.byteLength(qualityRaw) },
     { path: 'handoff/HANDOFF.md', hash: sha256(handoffMd), bytes: Buffer.byteLength(handoffMd) },
     { path: 'handoff/ACCEPTANCE.md', hash: sha256(acceptanceMd), bytes: Buffer.byteLength(acceptanceMd) },
   ];
@@ -172,12 +247,15 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     roles: spec.contract.roles || [],
     entities: (spec.contract.entities || []).map((e) => e.id),
     subsystems: Array.isArray(presentationObj?.subsystems) ? presentationObj.subsystems : [],
+    qualityContractsCount: qualityContracts.length,
+    workflow: compiledWorkflow.summary,
+    injectedSkills,
     gapsCount: Array.isArray(spec.contract.gaps) ? spec.contract.gaps.length : 0,
     acceptanceCommand: 'node tests/acceptance.mjs',
     files,
   };
   writeFileSync(join(handoffDir, 'handoff-manifest.json'), jsonText(manifest));
-  return { directory: handoffDir, manifest };
+  return { directory: handoffDir, manifest, workflow: compiledWorkflow };
 }
 
 /**

@@ -4,8 +4,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { HANDOFF_STRATEGIES, runReleaseAcceptance } from '../export/handoff.mjs';
+import { getNextDispatchableTasks } from '../orchestration/workflow-compiler.mjs';
 import { resolveDeepSeekHarnessRuntime, runDeepSeekHarnessTask } from './deepseek-harness-runner.mjs';
 
 export const HARNESS_STATUS = Object.freeze({
@@ -139,17 +140,47 @@ function createKernelNativeAdapter() {
   });
 }
 
+function readCompiledWorkflow(releaseDir) {
+  try {
+    const file = join(releaseDir, 'handoff', 'compiled-workflow.json');
+    if (!existsSync(file)) return null;
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt }) {
+  const { task, routed, constraints } = binding;
+  const skillFile = routed?.skillPath ? `handoff/skills/${basename(routed.skillPath)}` : null;
+  const hasSkill = skillFile && existsSync(join(releaseDir, skillFile));
+  return [
+    `You are executing AISEP Task Node ${task.id} (${task.component} · stage=${task.stage}).`,
+    `Title: ${task.title}`,
+    `Strategy: ${strategy}`,
+    hasSkill ? `Assigned Skill Guide: read \`${skillFile}\` in this workspace and follow its methodology.` : '',
+    `Inputs: ${(task.inputs || []).join(', ') || 'none'}`,
+    `Expected Outputs: ${(task.outputs || []).join(', ') || 'none'}`,
+    `Requirement Coverage Refs: ${(task.requirementRefs || []).slice(0, 20).join(', ')}`,
+    'Acceptance Criteria:',
+    ...(task.acceptanceCriteria || []).map((c, i) => `  ${i + 1}. ${c}`),
+    `Execution Constraints (lambda_t): sandbox=${constraints.sandboxMode}, prohibitions=[${(constraints.prohibitions || []).join(', ')}]`,
+    customPrompt?.trim() ? `Additional Request: ${customPrompt.trim()}` : '',
+    'Keep edits tightly scoped to this task and verify acceptance checks before completing.',
+  ].filter(Boolean).join('\n');
+}
+
 function buildHarnessPrompt({ releaseDir, strategy, customPrompt }) {
   const handoffFile = join(releaseDir, 'handoff', 'HANDOFF.md');
   const handoffText = existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '';
   const strategyDirective = strategy === HANDOFF_STRATEGIES.FULL_STACK_SPEC
-    ? 'Strategy is `full-stack-spec`: you are free to design and write clean, commercial-grade frontend (and backend if needed) according to `handoff/contract.json` and `handoff/presentation.json`, keeping the interface restrained and uncluttered (no filler security badges, fake English subtitles, sidebar disclaimer boxes, or unrequested decorative bars) while strictly satisfying `node tests/acceptance.mjs`.'
+    ? 'Strategy is `full-stack-spec`: you are free to design and write clean, commercial-grade frontend (and backend if needed) according to `handoff/contract.json`, `handoff/presentation.json`, and `handoff/compiled-workflow.json`, keeping the interface restrained and uncluttered (no filler security badges, fake English subtitles, sidebar disclaimer boxes, or unrequested decorative bars) while strictly satisfying `node tests/acceptance.mjs`.'
     : 'Strategy is `kernel-backed`: keep `runtime/`, `contract.json`, `app/server.mjs`, `app/accounts.mjs`, and `app/worker.mjs` untouched so business rules cannot regress; apply clean, restrained commercial UI enhancements inside `ui/` or `app/login.html` with zero engineering clutter and zero external CDN dependencies.';
 
   return [
     'You are executing an AISEP Stage 4 Spec-Driven Handoff inside an exported standalone application directory.',
     strategyDirective,
-    'Read `handoff/HANDOFF.md` (included below) and perform the requested engineering delivery cleanly and concisely.',
+    'Read `handoff/HANDOFF.md`, inspect the compiled Module B/C task graph in `handoff/compiled-workflow.json`, and consult the matching injected skill guides under `handoff/skills/*.md` before making changes.',
     'Before finishing, you MUST run `node tests/acceptance.mjs` in this workspace and confirm exit code 0.',
     customPrompt?.trim() ? `\nUser Engineering Request:\n${customPrompt.trim()}` : '',
     handoffText ? `\n--- handoff/HANDOFF.md ---\n${handoffText}` : '',
@@ -211,6 +242,124 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
       const maxRepairs = Number.isInteger(task.maxRepairs) ? Math.max(0, Math.min(2, task.maxRepairs)) : 1;
       const runEnv = options.env || env;
       const homeDir = task.homeDir ? resolve(task.homeDir) : join(releaseDir, '.dsh-home');
+      const compiledWorkflow = readCompiledWorkflow(releaseDir);
+
+      // Paper §3.8 Eq. (24) Task-DAG Wave Execution Mode (when explicitly requested or with custom taskRunner)
+      if ((task.executionMode === 'workflow-dag' || typeof options.taskRunner === 'function') && compiledWorkflow?.dispatchable) {
+        const startedAt = Date.now();
+        const accepted = new Set();
+        const satisfiedGates = new Set();
+        const taskExecutions = [];
+        const allTraces = [];
+        let acceptance = null;
+        let failedTask = null;
+
+        while (accepted.size < compiledWorkflow.bindings.length && !failedTask) {
+          const allQaDone = compiledWorkflow.bindings
+            .filter((b) => b.task.stage === 'verification')
+            .every((b) => accepted.has(b.task.id));
+          if (allQaDone && !satisfiedGates.has('acceptance_verified')) {
+            acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
+            if (acceptance.passed) satisfiedGates.add('acceptance_verified');
+            else {
+              failedTask = { taskId: 'ACCEPTANCE_GATE', status: 'failed', reason: acceptance.error || 'Acceptance failed' };
+              break;
+            }
+          }
+
+          const ready = getNextDispatchableTasks(compiledWorkflow, { acceptedTasks: accepted, satisfiedGates });
+          if (!ready.length) break;
+
+          for (const binding of ready) {
+            const nodeStart = Date.now();
+            const requestPayload = {
+              taskId: binding.task.id,
+              component: binding.task.component,
+              stage: binding.task.stage,
+              title: binding.task.title,
+              owner: binding.routed?.owner ?? null,
+              skillPath: binding.routed?.skillPath ? `handoff/skills/${basename(binding.routed.skillPath)}` : null,
+              inputs: binding.task.inputs,
+              expectedOutputs: binding.task.outputs,
+              acceptanceCriteria: binding.task.acceptanceCriteria,
+              constraints: binding.constraints,
+              prompt: buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt: task.customPrompt || '' }),
+            };
+            allTraces.push({
+              seq: allTraces.length + 1,
+              at: new Date().toISOString(),
+              type: 'task/dispatch',
+              taskId: binding.task.id,
+              skillId: requestPayload.owner,
+              summary: `Dispatched ${binding.task.id} (${binding.task.component}) -> ${requestPayload.owner}`,
+            });
+            options.onEvent?.(allTraces.at(-1));
+
+            let execOut;
+            if (typeof options.taskRunner === 'function') {
+              execOut = await options.taskRunner(requestPayload, { releaseDir, workflow: compiledWorkflow });
+            } else if (binding.task.stage === 'verification' || binding.task.stage === 'requirement' || binding.task.stage === 'delivery') {
+              execOut = { status: 'completed', summary: `Deterministic kernel stage ${binding.task.id} satisfied.` };
+            } else {
+              const run = await runDeepSeekHarnessTask({
+                workspaceDir: releaseDir,
+                homeDir,
+                sessionId: `${task.sessionId || `aisep-${randomUUID().slice(0, 8)}`}-${binding.task.id.toLowerCase()}`,
+                prompt: requestPayload.prompt,
+                env: runEnv,
+                reasoningEffort: task.reasoningEffort || 'low',
+                timeoutMs: options.timeoutMs ?? 15 * 60_000,
+                signal: options.signal,
+                onEvent: (ev) => {
+                  allTraces.push({ ...ev, taskId: binding.task.id, skillId: requestPayload.owner });
+                  options.onEvent?.(allTraces.at(-1));
+                },
+              });
+              execOut = { status: 'completed', summary: (run?.finalResponse || '').slice(0, 400), usage: run?.usage ?? null };
+            }
+
+            const okNode = execOut?.status !== 'failed';
+            taskExecutions.push({
+              taskId: binding.task.id,
+              component: binding.task.component,
+              stage: binding.task.stage,
+              skillId: requestPayload.owner,
+              skillPath: requestPayload.skillPath,
+              status: okNode ? 'completed' : 'failed',
+              durationMs: Date.now() - nodeStart,
+              summary: execOut?.summary || '',
+              ...(execOut?.artifacts && { artifacts: execOut.artifacts }),
+            });
+            if (!okNode) {
+              failedTask = taskExecutions.at(-1);
+              break;
+            }
+            accepted.add(binding.task.id);
+          }
+        }
+
+        if (!acceptance && !failedTask) {
+          acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
+        }
+        const passed = !failedTask && Boolean(acceptance?.passed) && accepted.size === compiledWorkflow.bindings.length;
+        const receipt = {
+          harnessId: id,
+          track: 'B',
+          executionMode: 'workflow-dag',
+          strategy,
+          workflowSummary: compiledWorkflow.summary,
+          taskExecutions,
+          durationMs: Date.now() - startedAt,
+          completedAt: new Date().toISOString(),
+          passed,
+          traceCount: allTraces.length,
+          trace: allTraces.slice(-60),
+          acceptance,
+        };
+        writeReceipt(releaseDir, receipt);
+        return { ok: passed, ...receipt };
+      }
+
       const basePrompt = buildHarnessPrompt({ releaseDir, strategy, customPrompt: task.customPrompt || '' });
 
       let attempt = 0;
@@ -261,7 +410,9 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
       const receipt = {
         harnessId: id,
         track: 'B',
+        executionMode: 'single-guided',
         strategy,
+        ...(compiledWorkflow ? { workflowSummary: compiledWorkflow.summary } : {}),
         model: lastRun?.model || runtimeInfo.model,
         reasoningEffort: lastRun?.reasoningEffort || 'low',
         repairs: attempt,

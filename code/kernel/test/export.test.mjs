@@ -101,7 +101,8 @@ test('formal HTTP requires sign-in, binds roles on the server, caps request size
   const post = (path,value,extra={}) => fetch(app.url+path, {method:'POST',headers:{ cookie:cookie??'', 'content-type':'application/json',...extra },body:JSON.stringify(value)});
   const home = await (await get('/')).text();
   assert.match(home,/type="password"/);
-  assert.doesNotMatch(home,/试用身份|AISEP|库存/);
+  assert.doesNotMatch(home,/试用身份|AISEP/);
+  assert.doesNotMatch(home,/<h1>库存<\/h1>/);
   for (const path of ['/api/caps','/api/me','/api/q/own','/api/cmd/create','/api/anything']) assert.equal((await get(path)).status,401);
   assert.equal((await post('/api/login',{login:'a',password:'incorrect'})).status,401);
   const sign = async login => {

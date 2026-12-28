@@ -13,7 +13,7 @@ const fixturePath = /\btest(?:[\\/]+|['"`]\s*,\s*['"`])fixtures\b/iu;
 
 test('gen, export, runtime and client cannot reference the hand-written test fixtures', () => {
   const violations = [];
-  for (const dir of ['gen', 'export', 'runtime', 'client', 'dsl', 'render']) for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
+  for (const dir of ['gen', 'export', 'runtime', 'client', 'dsl', 'render', 'orchestration']) for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const source = readFileSync(path, 'utf8');
@@ -26,7 +26,7 @@ test('gen, export, runtime and client cannot reference the hand-written test fix
 test('runtime and export use only Node built-ins and relative kernel imports', () => {
   const violations = [];
   const importSpec = /(?:^|\n)\s*import\s+(?:[^'"]+\s+from\s+)?['"]([^'"]+)['"]/gu;
-  for (const dir of ['runtime', 'export', 'dsl', 'render']) {
+  for (const dir of ['runtime', 'export', 'dsl', 'render', 'orchestration']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
       const path = join(entry.parentPath, entry.name);
@@ -34,7 +34,7 @@ test('runtime and export use only Node built-ins and relative kernel imports', (
       for (const match of source.matchAll(importSpec)) {
         const spec = match[1];
         if (spec.startsWith('node:')) continue;
-        if (spec.startsWith('./') || ((dir === 'export' || dir === 'dsl' || dir === 'render') && (spec.startsWith('../runtime/') || spec.startsWith('../client/') || spec.startsWith('../dsl/') || spec.startsWith('../render/') || spec.startsWith('../ui/') || spec.startsWith('../app/')))) continue;
+        if (spec.startsWith('./') || ((dir === 'export' || dir === 'dsl' || dir === 'render' || dir === 'orchestration') && (spec.startsWith('../runtime/') || spec.startsWith('../client/') || spec.startsWith('../dsl/') || spec.startsWith('../render/') || spec.startsWith('../orchestration/') || spec.startsWith('../ui/') || spec.startsWith('../app/')))) continue;
         violations.push(`${relative(root, path)} -> ${spec}`);
       }
     }
@@ -78,7 +78,7 @@ test('development topics are forbidden in product code and every top-level ladde
 
 test('runtime, gen, client and export contain no fixture vocabulary', () => {
   const violations = [];
-  for (const dir of ['runtime', 'gen', 'client', 'export', 'dsl', 'render']) {
+  for (const dir of ['runtime', 'gen', 'client', 'export', 'dsl', 'render', 'orchestration']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);

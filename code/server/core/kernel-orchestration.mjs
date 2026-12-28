@@ -12,9 +12,9 @@ const executors = new Set(['model', 'kernel', 'tool']);
 const routes = new Set(['direct', 'delegate', 'graph', 'clarify']);
 const lanes = new Set(['lane-0-qa', 'lane-1-presentation', 'lane-2-clarify', 'lane-3-local-rule', 'lane-4-structural']);
 const agents = new Set(['coordinator', 'product-analyst', 'contract-author', 'expectation-verifier',
-  'preservation-guard', 'ui-builder', 'visual-critic']);
+  'preservation-guard', 'ui-builder', 'visual-critic', 'delivery-orchestrator', 'coding-harness']);
 const ledgerKinds = new Set(['route', 'analysis', 'clarify', 'plan', 'draft', 'verify', 'counterexample', 'peer-fix',
-  'preserve', 'ui', 'escalation', 'answer']);
+  'preserve', 'ui', 'escalation', 'answer', 'workflow-wave']);
 const ledgerStatuses = new Set(['pending', 'running', 'completed', 'failed', 'blocked', 'waiting', 'reused', 'superseded', 'escalated', 'clarifying', 'healed']);
 const workflowShapes = new Set(['direct', 'single-hop', 'clarify-gate', 'plan-gate', 'dynamic-dag']);
 const strategies = new Set(['grill-me', 'plan', 'boost']);
@@ -25,12 +25,13 @@ const stages = new Set([
   'received', 'intake', 'feedback', 'draft', 'productDraft', 'productReview', 'advice', 'clarify', 'question',
   'contract', 'semanticMap', 'expectation', 'ui', 'verify', 'render', 'inspectView', 'resumeView',
   'preview', 'install', 'preserve', 'assemble', 'package', 'checkPackage', 'deliver', 'coordinate',
-  'reviseView', 'reviseChecks', 'reviseRules',
+  'reviseView', 'reviseChecks', 'reviseRules', 'module-b-plan', 'module-c-task', 'acceptance-gate',
 ]);
 const authoringStages = new Set(['intake', 'productDraft', 'contract']);
 const artifacts = new Set([
   'contract.json', 'ui/index.html', 'tests/expectations.json', 'replay.json', 'ui-check.json', 'preservation.json',
   'comparison.json', 'ui-before-alignment/ui/index.html', 'release-manifest.json', 'version.json', 'checks/migration-preview.json',
+  'compiled-workflow.json', 'quality-contracts.json',
 ]);
 const codes = new Set([
   'MODEL_ERROR', 'MODEL_NOT_CONFIGURED', 'CONCURRENT_CALL', 'CALL_LIMIT', 'TOKEN_LIMIT', 'USAGE_UNKNOWN',
@@ -45,7 +46,7 @@ const codes = new Set([
   'TURN_PLAN_INVALID', 'PRODUCT_DRAFT_INVALID', 'PRODUCT_REVIEW_INVALID', 'UI_EDIT_BASE_REQUIRED',
   'DELIVERY_INPUT', 'DELIVERY_DESTINATION', 'DELIVERY_PACKAGE_MISMATCH', 'DELIVERY_INSTALLATION_INPUT',
   'DELIVERY_INSTALLATION_OCCUPIED', 'DELIVERY_SOURCE_RELEASE', 'DELIVERY_SOURCE_DATABASE',
-  'DELIVERY_REHEARSAL_FAILED', 'DELIVERY_REHEARSAL_EVIDENCE',
+  'DELIVERY_REHEARSAL_FAILED', 'DELIVERY_REHEARSAL_EVIDENCE', 'ACCEPTANCE_FAILED', 'QUALITY_CONTRACT_FAILED',
 ]);
 const reasons = new Set([
   'DIRECT_RESULT', 'LOCAL_CHANGE', 'INDEPENDENT_CHECK', 'OPEN_DECISION', 'DELIVERY_CONFIRMED',
@@ -548,7 +549,7 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
     }
     record('decision', { ...decision, message });
   }
-  function start({ id: taskId, stage, executor, dependsOn = [], parentId, artifact, model, effort, status } = {}) {
+  function start({ id: taskId, stage, label, executor, dependsOn = [], parentId, artifact, model, effort, status } = {}) {
     const id = `${run.id}.${++nextNode}`;
     if (!running(run.status)) return id;
     const at = now(), began = status === undefined || status === 'running';
@@ -558,7 +559,9 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
     const requested = new Set(usesInitial ? [contractNode] : dependsOn);
     const dependencies = [...requested].filter(dependency => nodes.has(dependency));
     const unknownEdge = dependencies.length !== requested.size || (parentId !== undefined && !nodes.has(parentId));
+    const cleanLabel = sanitizeSummary(label);
     const node = { id, stage: stages.has(stage) ? stage : 'coordinate',
+      ...(cleanLabel && { label: cleanLabel }),
       executor: executors.has(executor) ? executor : 'kernel',
       dependsOn: dependencies,
       ...(nodes.has(parentId) && { parentId }), status: began ? 'running' : 'pending',

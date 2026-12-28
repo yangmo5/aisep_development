@@ -14,6 +14,9 @@ const stageNames = {
   package: ['打包应用', 'Package app'],
   checkPackage: ['检查交付包', 'Check package'],
   deliver: ['准备交付', 'Prepare delivery'],
+  'module-b-plan': ['Module B/C 工作流编译', 'Module B/C Workflow Compile'],
+  'module-c-task': ['Module C 契约任务', 'Module C Contract Task'],
+  'acceptance-gate': ['黑盒与质量契约验收', 'Acceptance & Quality Gate'],
 }
 
 export function collaborationStage(stage, t) {

@@ -264,7 +264,9 @@
     const qIds = new Set();
     const cIds = new Set();
     function walk(n) {
-      if (!n || typeof n !== 'object') return;
+      if (!n) return;
+      if (typeof n === 'string') { cIds.add(n); return; }
+      if (typeof n !== 'object') return;
       if (n.query) qIds.add(n.query);
       if (n.command) cIds.add(n.command);
       for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(n[k])) n[k].forEach(walk);
@@ -360,13 +362,105 @@
     }
   }
 
+  function parseRefEntity(typeStr) {
+    const m = /^ref\(([a-zA-Z0-9_]+)\)$/u.exec(String(typeStr || '').trim());
+    return m ? m[1] : null;
+  }
+
+  function rowsForEntity(entityId) {
+    if (!entityId) return [];
+    const byId = new Map();
+    for (const qDef of contract.queries || []) {
+      if (qDef.entity !== entityId) continue;
+      for (const r of ui.rowsByQuery.get(qDef.id) || []) {
+        if (Number.isSafeInteger(r?._id)) {
+          byId.set(r._id, { ...(byId.get(r._id) || {}), ...r });
+        }
+      }
+    }
+    return [...byId.values()].sort((a, b) => a._id - b._id);
+  }
+
+  function resolveInputLabel(cmdDef, fieldId) {
+    const fromInput = labelFor('inputs', `${cmdDef?.id}.${fieldId}`, '');
+    if (fromInput) return fromInput;
+    if (cmdDef?.target?.entity) {
+      const fromTarget = labelFor('fields', `${cmdDef.target.entity}.${fieldId}`, '');
+      if (fromTarget) return fromTarget;
+    }
+    for (const eff of cmdDef?.effects || []) {
+      if (eff?.entity) {
+        const fromEff = labelFor('fields', `${eff.entity}.${fieldId}`, '');
+        if (fromEff) return fromEff;
+      }
+    }
+    for (const ent of contract.entities || []) {
+      const fromEnt = labelFor('fields', `${ent.id}.${fieldId}`, '');
+      if (fromEnt) return fromEnt;
+    }
+    return labelFor('fields', fieldId, fieldId);
+  }
+
+  function resolveEnumLabel(value, { entityId = null, cmdId = null, fieldId = null } = {}) {
+    const val = String(value);
+    if (entityId && fieldId) {
+      const exact = labelFor('values', `${entityId}.${fieldId}.${val}`, '');
+      if (exact) return exact;
+    }
+    if (cmdId && fieldId) {
+      const fromCmd = labelFor('values', `${cmdId}.${fieldId}.${val}`, '');
+      if (fromCmd) return fromCmd;
+    }
+    if (fieldId) {
+      for (const ent of contract.entities || []) {
+        const hit = labelFor('values', `${ent.id}.${fieldId}.${val}`, '');
+        if (hit) return hit;
+      }
+    }
+    return labelFor('values', val, val);
+  }
+
+  function summarizeEntityRow(entityId, row) {
+    if (!row || typeof row !== 'object') return '';
+    const ent = (contract.entities || []).find((e) => e.id === entityId);
+    const orderedKeys = ent?.fields?.length
+      ? ent.fields.map((f) => f.id)
+      : Object.keys(row).filter((k) => !k.startsWith('_'));
+    const parts = [];
+    for (const k of orderedKeys) {
+      const v = row[k];
+      if (v === null || v === undefined || v === '') continue;
+      const fSpec = ent?.fields?.find((f) => f.id === k);
+      if (fSpec?.type === 'text' && String(v).length > 48 && parts.length > 0) continue;
+      const text = fSpec?.type === 'enum'
+        ? resolveEnumLabel(v, { entityId, fieldId: k })
+        : String(v);
+      parts.push(text.length > 36 ? `${text.slice(0, 34)}…` : text);
+      if (parts.length >= 2) break;
+    }
+    return parts.length ? parts.join(' · ') : `#${row._id}`;
+  }
+
   function formatCellValue(entityId, fieldName, value) {
     if (value === null || value === undefined || value === '') return '—';
     if (typeof value === 'boolean') return value ? (isEn ? 'Yes' : '是') : (isEn ? 'No' : '否');
     const entity = (contract.entities || []).find((e) => e.id === entityId);
     const fieldSpec = entity?.fields?.find((f) => f.id === fieldName);
     if (fieldSpec?.type === 'enum') {
-      return labelFor('values', `${entityId}.${fieldName}.${value}`, labelFor('values', String(value), String(value)));
+      return resolveEnumLabel(value, { entityId, fieldId: fieldName });
+    }
+    const refEntity = parseRefEntity(fieldSpec?.type);
+    if (refEntity && Number.isSafeInteger(Number(value))) {
+      const targetRow = rowsForEntity(refEntity).find((r) => r._id === Number(value));
+      if (targetRow) return `#${value} · ${summarizeEntityRow(refEntity, targetRow)}`;
+      return `#${value}`;
+    }
+    if (fieldSpec?.type === 'time' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(value)) {
+      const dt = new Date(value);
+      if (Number.isFinite(dt.getTime())) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      }
     }
     return String(value);
   }
@@ -533,8 +627,8 @@
     return vals.length ? vals.join(' · ') : `#${row._id}`;
   }
 
-  function renderFormControl(node, cmdDef, row) {
-    const formKey = `${node.id}:${row?._id ?? 'root'}`;
+  function renderFormControl(node, cmdDef, row, entityCtx = null) {
+    const formKey = `${node.id}:${row?._id ?? 'root'}:r${row?._rev ?? 0}`;
     const targetBy = cmdDef?.target?.by;
     const hideTargetInput = Boolean(row && targetBy);
     if (!ui.formState.has(formKey)) {
@@ -544,20 +638,40 @@
           if (f.id === targetBy) continue;
           if (Object.prototype.hasOwnProperty.call(row, f.id) && row[f.id] !== null && row[f.id] !== undefined) {
             seeded[f.id] = row[f.id];
+          } else if (entityCtx && parseRefEntity(f.type) === entityCtx && Number.isSafeInteger(row._id)) {
+            seeded[f.id] = row._id;
           }
         }
       }
       ui.formState.set(formKey, seeded);
     }
     const draft = ui.formState.get(formKey);
+    const cmdInputsById = new Map((cmdDef?.input || []).map((inp) => [inp.id, inp]));
     const rawDefs = (node.fields && node.fields.length)
       ? node.fields
       : (cmdDef?.input || []).filter((f) => f.id !== targetBy).map((f) => ({
           name: f.id,
-          label: labelFor('fields', `${cmdDef.id}.${f.id}`, f.id),
-          widget: f.type === 'integer' ? 'number' : f.type === 'boolean' ? 'checkbox' : f.type === 'enum' ? 'select' : f.type === 'time' ? 'datetime-local' : 'text',
+          label: resolveInputLabel(cmdDef, f.id),
+          widget: parseRefEntity(f.type)
+            ? 'select'
+            : f.type === 'integer'
+              ? 'number'
+              : f.type === 'boolean'
+                ? 'checkbox'
+                : f.type === 'enum'
+                  ? 'select'
+                  : f.type === 'time'
+                    ? 'datetime-local'
+                    : (f.type === 'text' && (!f.maxLength || f.maxLength > 120))
+                      ? 'textarea'
+                      : 'text',
           required: Boolean(f.required),
-          options: Array.isArray(f.values) ? f.values.map((v) => ({ value: v, label: labelFor('values', v, v) })) : undefined,
+          options: Array.isArray(f.values)
+            ? f.values.map((v) => ({
+                value: v,
+                label: resolveEnumLabel(v, { entityId: cmdDef?.target?.entity || entityCtx, cmdId: cmdDef?.id, fieldId: f.id }),
+              }))
+            : undefined,
         }));
     const defs = hideTargetInput ? rawDefs.filter((f) => f.name !== targetBy) : rawDefs;
 
@@ -573,36 +687,60 @@
     }, [
       ...defs.map((f) => {
         const currentVal = draft[f.name] ?? '';
+        const inputSpec = cmdInputsById.get(f.name);
+        const refEntity = parseRefEntity(inputSpec?.type);
+        const refRows = refEntity ? rowsForEntity(refEntity) : [];
+        let resolvedOptions = Array.isArray(f.options) && f.options.length
+          ? f.options.map((opt) => ({
+              value: opt.value,
+              label: (!opt.label || opt.label === opt.value)
+                ? resolveEnumLabel(opt.value, { entityId: cmdDef?.target?.entity || entityCtx, cmdId: cmdDef?.id, fieldId: f.name })
+                : opt.label,
+            }))
+          : null;
+        if (!resolvedOptions && refEntity && refRows.length > 0) {
+          resolvedOptions = refRows.map((rr) => ({
+            value: String(rr._id),
+            label: `#${rr._id} · ${summarizeEntityRow(refEntity, rr)}`,
+          }));
+        } else if (!resolvedOptions && inputSpec?.type === 'enum' && Array.isArray(inputSpec.values)) {
+          resolvedOptions = inputSpec.values.map((v) => ({
+            value: v,
+            label: resolveEnumLabel(v, { entityId: cmdDef?.target?.entity || entityCtx, cmdId: cmdDef?.id, fieldId: f.name }),
+          }));
+        }
+
         let inputEl;
-        if (f.widget === 'textarea') {
+        if (resolvedOptions && resolvedOptions.length > 0) {
+          inputEl = el('select', {
+            name: f.name, 'data-aisep-input': f.name, required: f.required,
+            onChange: (e) => { draft[f.name] = e.target.value; },
+          }, [
+            !f.required && el('option', { value: '' }, '—'),
+            ...resolvedOptions.map((opt) => el('option', { value: opt.value, selected: String(currentVal) === String(opt.value) }, opt.label || opt.value)),
+          ]);
+          if (currentVal === '' && f.required && resolvedOptions[0]) {
+            draft[f.name] = resolvedOptions[0].value;
+            inputEl.value = resolvedOptions[0].value;
+          }
+        } else if (f.widget === 'textarea') {
           inputEl = el('textarea', {
             name: f.name, 'data-aisep-input': f.name, required: f.required,
             placeholder: f.placeholder || '',
             onInput: (e) => { draft[f.name] = e.target.value; },
           });
           inputEl.value = String(currentVal);
-        } else if (f.widget === 'select' && Array.isArray(f.options)) {
-          inputEl = el('select', {
-            name: f.name, 'data-aisep-input': f.name, required: f.required,
-            onChange: (e) => { draft[f.name] = e.target.value; },
-          }, [
-            !f.required && el('option', { value: '' }, '—'),
-            ...f.options.map((opt) => el('option', { value: opt.value, selected: String(currentVal) === String(opt.value) }, opt.label || opt.value)),
-          ]);
-          if (currentVal === '' && f.required && f.options[0]) {
-            draft[f.name] = f.options[0].value;
-            inputEl.value = f.options[0].value;
-          }
         } else if (f.widget === 'checkbox') {
           inputEl = el('input', {
             type: 'checkbox', name: f.name, 'data-aisep-input': f.name, checked: Boolean(currentVal),
             onChange: (e) => { draft[f.name] = e.target.checked; },
           });
         } else {
+          const isNumeric = f.widget === 'number' || inputSpec?.type === 'integer' || Boolean(refEntity);
           inputEl = el('input', {
-            type: f.widget === 'number' ? 'number' : f.widget === 'datetime-local' ? 'datetime-local' : 'text',
+            type: isNumeric ? 'number' : f.widget === 'datetime-local' ? 'datetime-local' : 'text',
             name: f.name, 'data-aisep-input': f.name, required: f.required,
-            placeholder: f.placeholder || '',
+            placeholder: f.placeholder || (refEntity ? (isEn ? 'Record ID' : '请输入关联记录编号') : ''),
             value: String(currentVal),
             onInput: (e) => { draft[f.name] = e.target.value; },
           });
@@ -635,6 +773,14 @@
     if (node.type === 'stack') {
       const children = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
       if (!children.length) return null;
+      if (node.dir === 'h' && children.length >= 2 && children.every((c) => c.classList?.contains('dsl-metric'))) {
+        const cols = Math.min(4, children.length);
+        return applyOverrides(
+          el('div', { class: `dsl-grid${node.gap ? ` gap-${node.gap}` : ''}`, style: { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } }, children),
+          node.id,
+          `Metrics · ${node.id}`,
+        );
+      }
       const cls = ['dsl-stack', node.dir === 'h' ? 'dir-h' : '', node.gap ? `gap-${node.gap}` : '', node.align ? `align-${node.align}` : ''].filter(Boolean).join(' ');
       return applyOverrides(el('div', { class: cls }, children), node.id, `Stack · ${node.id}`);
     }
@@ -726,7 +872,9 @@
       const filterKey = node.filter ? `${node.filter.field}:${node.filter.op || 'eq'}:${node.filter.value}` : 'all';
       const labelEl = applyOverrides(el('span', { class: 'dsl-metric-label' }, node.label || node.id), `${node.id}::label`, `Metric Label · ${node.label || node.id}`, { query: node.query, filterKey, part: 'label' });
       const valEl = applyOverrides(el('span', { class: 'dsl-metric-val' }, `${val}${node.unit || ''}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
-      return applyOverrides(el('div', { class: 'dsl-metric' }, [labelEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
+      const metricAttrs = { class: 'dsl-metric' };
+      if (node.tone && node.tone !== 'neutral') metricAttrs['data-tone'] = node.tone;
+      return applyOverrides(el('div', metricAttrs, [labelEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
     }
 
     if (node.type === 'progress') {
@@ -876,13 +1024,35 @@
       const rows = searchQ
         ? statusFiltered.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)))
         : statusFiltered;
-      const rowActionsSpec = node.rowActions || [];
+      const rowActionsSpec = (node.rowActions || []).map((entry, idx) => {
+        if (typeof entry === 'string' && entry.trim()) {
+          const cmdId = entry.trim();
+          const cmd = findContractCommand(cmdId);
+          const isDelete = Boolean(cmd?.effects?.some((e) => e.op === 'delete'));
+          return {
+            id: `${node.id}::act.${cmdId}`,
+            type: 'button',
+            command: cmdId,
+            label: labelFor('commands', cmdId, cmdId),
+            variant: isDelete ? 'danger' : idx === 0 ? 'primary' : 'secondary',
+            size: 'sm',
+          };
+        }
+        if (entry && typeof entry === 'object' && entry.type === 'button' && !entry.size) {
+          return { ...entry, size: 'sm' };
+        }
+        return entry;
+      }).filter((a) => a && typeof a === 'object');
       const autoRowForms = qDef?.entity ? (activeAutoRowActionsByEntity.get(qDef.entity) || []) : [];
       const visibleAutoForms = autoRowForms.filter((entry) => {
         const cap = findCapCommand(entry.formNode.command);
         return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
       });
-      const hasAnyAction = rowActionsSpec.some((a) => !a.command || Boolean(findCapCommand(a.command))) || visibleAutoForms.length > 0;
+      const hasAnyAction = rowActionsSpec.some((a) => {
+        if (!a.command) return true;
+        const cap = findCapCommand(a.command);
+        return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
+      }) || visibleAutoForms.length > 0;
 
       const filterPills = statusValues.length >= 2 ? el('div', { class: 'dsl-filter-pills', role: 'group' }, [
         el('button', {
@@ -998,7 +1168,7 @@
       const capCmd = findCapCommand(node.command);
       if (!capCmd || capCmd.availability === 'unavailable' || capCmd.available === false) return null;
       const cmdDef = findContractCommand(node.command);
-      return renderFormControl(node, cmdDef, row);
+      return renderFormControl(node, cmdDef, row, entityCtx);
     }
 
     if (node.type === 'checkbox') {
@@ -1042,7 +1212,7 @@
           if (!node.command) return;
           if (extraInputs.length > 0) {
             ui.overlay = {
-              kind: 'modal',
+              kind: row ? 'drawer' : 'modal',
               title: `${labelText}${row?._id ? ` (#${row._id})` : ''}`,
               node: { id: `auto_form_${node.command}`, type: 'form', command: node.command, submitLabel: labelText },
               row,
@@ -1083,7 +1253,7 @@
     ]));
   }
 
-  function hoistViewLayout(rootNode) {
+  function hoistViewLayout(rootNode, viewTitle = '') {
     const hoistedModals = [];
     const tableEntities = new Set();
     const rowActionsByEntity = new Map();
@@ -1142,12 +1312,29 @@
       }
       const nextCard = insideCard || n.type === 'card';
       if (Array.isArray(n.children)) {
+        const hadModalChild = !insideCard && n.type === 'stack' && n.dir === 'h'
+          && n.children.some((c) => c && (c.type === 'modal' || c.type === 'drawer'));
         const filtered = n.children.map((c) => strip(c, nextCard)).filter(Boolean);
+        // If hoisting a header modal leaves only a redundant title text inside a horizontal header row, drop the empty header row
+        if (hadModalChild && filtered.length === 1 && filtered[0]?.type === 'text' && filtered[0]?.role === 'title') {
+          return null;
+        }
         return { ...n, children: filtered };
       }
       return n;
     }
-    const cleanedRoot = strip(rootNode, false);
+    let cleanedRoot = strip(rootNode, false);
+    const normTitle = String(viewTitle || '').trim().toLowerCase();
+    if (
+      normTitle
+      && cleanedRoot?.type === 'stack'
+      && Array.isArray(cleanedRoot.children)
+      && cleanedRoot.children[0]?.type === 'text'
+      && cleanedRoot.children[0]?.role === 'title'
+      && String(cleanedRoot.children[0]?.text || '').trim().toLowerCase() === normTitle
+    ) {
+      cleanedRoot = { ...cleanedRoot, children: cleanedRoot.children.slice(1) };
+    }
     return { cleanedRoot, hoisted: hoistedModals, rowActionsByEntity };
   }
 
@@ -1205,7 +1392,7 @@
       : null;
 
     const { cleanedRoot, hoisted, rowActionsByEntity } = activeView?.root
-      ? hoistViewLayout(activeView.root)
+      ? hoistViewLayout(activeView.root, activeView.title || '')
       : { cleanedRoot: null, hoisted: [], rowActionsByEntity: new Map() };
     activeAutoRowActionsByEntity = rowActionsByEntity;
     const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);

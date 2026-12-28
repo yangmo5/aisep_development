@@ -113,29 +113,41 @@ function quotesFor(sourceIds, sourcesMap) {
   return [...new Set(list(sourceIds).map((id) => sourcesMap.get(id)).filter(Boolean))]
 }
 
-function collectFieldLabelsFromPresentation(presentation, queryToEntity, commandToEntity) {
+function collectLabelsFromPresentation(presentation, queryToEntity, commandToEntity) {
   const scoped = new Map() // `${entityId}.${fieldId}` -> label
   const global = new Map() // `${fieldId}` -> label
-  const record = (entityId, fieldId, lbl) => {
+  const commands = new Map() // `${commandId}` -> label
+  const recordField = (entityId, fieldId, lbl) => {
     if (typeof fieldId !== 'string' || !fieldId || typeof lbl !== 'string') return
     const clean = lbl.trim()
     if (!clean || clean === fieldId) return
     if (entityId && !scoped.has(`${entityId}.${fieldId}`)) scoped.set(`${entityId}.${fieldId}`, clean)
     if (!global.has(fieldId)) global.set(fieldId, clean)
   }
+  const recordCmd = (cmdId, lbl) => {
+    if (typeof cmdId !== 'string' || !cmdId || typeof lbl !== 'string') return
+    const clean = lbl.trim()
+    if (!clean || clean === cmdId) return
+    if (!commands.has(cmdId)) commands.set(cmdId, clean)
+  }
   const walk = (node, ctxEntity) => {
     if (!node || typeof node !== 'object') return
     let ent = ctxEntity
     if (typeof node.query === 'string' && queryToEntity.has(node.query)) ent = queryToEntity.get(node.query)
     if (typeof node.command === 'string' && commandToEntity.has(node.command)) ent = commandToEntity.get(node.command)
+    if (node.type === 'button' && node.command && node.label) recordCmd(node.command, node.label)
+    if (node.type === 'form' && node.command && node.submitLabel) recordCmd(node.command, node.submitLabel)
+    if ((node.type === 'modal' || node.type === 'drawer') && node.content?.command) {
+      recordCmd(node.content.command, node.triggerLabel || node.title)
+    }
     if (Array.isArray(node.columns)) {
-      for (const col of node.columns) record(ent, col?.field, col?.label)
+      for (const col of node.columns) recordField(ent, col?.field, col?.label)
     }
     if (Array.isArray(node.fields)) {
-      for (const f of node.fields) record(ent, f?.name || f?.id || f?.field, f?.label)
+      for (const f of node.fields) recordField(ent, f?.name || f?.id || f?.field, f?.label)
     }
     if (node.type === 'metric' && node.field && node.label && !node.aggregate) {
-      record(ent, node.field, node.label)
+      recordField(ent, node.field, node.label)
     }
     for (const k of ['children', 'headerActions', 'rowActions']) {
       if (Array.isArray(node[k])) node[k].forEach((c) => walk(c, ent))
@@ -146,7 +158,7 @@ function collectFieldLabelsFromPresentation(presentation, queryToEntity, command
     if (Array.isArray(node.steps)) node.steps.forEach((s) => walk(s?.content, ent))
   }
   for (const v of list(presentation?.views)) walk(v?.root, null)
-  return { scoped, global }
+  return { scoped, global, commands }
 }
 
 function describeInvariant(inv, fieldLabelFor, entityLabelFor, rawLabel, zh) {
@@ -275,7 +287,14 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
   // Map each entity -> subsystemId using Presentation (P) subsystems + views
   const queryToEntity = new Map(queriesRaw.map((q) => [q.id, q.entity]))
   const commandToEntity = new Map(commandsRaw.map((c) => [c.id, commandEntity(c, entitiesRaw)]))
-  const presFieldLabels = collectFieldLabelsFromPresentation(spec.presentation, queryToEntity, commandToEntity)
+  const presLabels = collectLabelsFromPresentation(spec.presentation, queryToEntity, commandToEntity)
+
+  const labelForWithPres = (group, id) => {
+    const fromDict = term(spec.labels, group, id, zh, '')
+    if (fromDict) return fromDict
+    if (group === 'commands' && zh && presLabels.commands.has(id)) return presLabels.commands.get(id)
+    return labelFor(group, id)
+  }
 
   const fieldLabelFor = (entityId, fieldId, refTarget = null) => {
     const fromScoped = term(spec.labels, 'fields', `${entityId}.${fieldId}`, zh, '')
@@ -283,9 +302,9 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
     const fromLabels = term(spec.labels, 'fields', fieldId, zh, '')
     if (fromLabels) return fromLabels
     if (zh) {
-      const fromPresScoped = presFieldLabels.scoped.get(`${entityId}.${fieldId}`)
+      const fromPresScoped = presLabels.scoped.get(`${entityId}.${fieldId}`)
       if (fromPresScoped) return fromPresScoped
-      const fromPresGlobal = presFieldLabels.global.get(fieldId)
+      const fromPresGlobal = presLabels.global.get(fieldId)
       if (fromPresGlobal) return fromPresGlobal
       if (refTarget) return `关联${labelFor('entities', refTarget)}`
     }
@@ -423,17 +442,25 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
     }
   }
 
-  // 2) Cross-entity business guard / quota / invariant rules
+  // 2) Cross-entity business guard / quota / invariant / atomic cross-write rules
   const crossBucket = new Map()
   for (const cmd of commandsRaw) {
     const srcEnt = commandEntity(cmd, entitiesRaw)
     if (!srcEnt || !entityById.has(srcEnt)) continue
     const touched = collectReferencedEntities(cmd.guard)
     for (const ens of list(cmd.ensures)) collectReferencedEntities(ens, touched)
+    const writeTargets = new Set()
+    for (const eff of list(cmd.effects)) {
+      if (eff?.entity && eff.entity !== srcEnt && entityById.has(eff.entity)) {
+        touched.add(eff.entity)
+        writeTargets.add(eff.entity)
+      }
+    }
     for (const tgtEnt of touched) {
       if (tgtEnt === srcEnt || !entityById.has(tgtEnt)) continue
       const pairKey = `rule:${srcEnt}->${tgtEnt}`
       const isQuota = hasOp(cmd.guard, 'sum')
+      const isWrite = writeTargets.has(tgtEnt)
       const cmdDiff = !prevContract ? 'frozen' : !prevCommands.has(cmd.id) ? 'added' : sameDef(prevCommands.get(cmd.id), cmd) ? 'frozen' : 'changed'
       if (!crossBucket.has(pairKey)) {
         crossBucket.set(pairKey, {
@@ -444,6 +471,7 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
           to: tgtEnt,
           toLabel: entityById.get(tgtEnt).label,
           isQuota,
+          isWrite,
           rules: [],
           diff: cmdDiff,
           quotes: new Set(),
@@ -451,13 +479,16 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
       }
       const entry = crossBucket.get(pairKey)
       entry.isQuota = entry.isQuota || isQuota
+      entry.isWrite = entry.isWrite || isWrite
       if (cmdDiff === 'added' || (cmdDiff === 'changed' && entry.diff === 'frozen')) entry.diff = cmdDiff
-      entry.rules.push({ id: cmd.id, kind: 'command', label: labelFor('commands', cmd.id) })
+      entry.rules.push({ id: cmd.id, kind: 'command', label: labelForWithPres('commands', cmd.id) })
       for (const q of quotesFor(cmd.sources, sourcesMap)) entry.quotes.add(q)
     }
   }
   for (const entry of crossBucket.values()) {
     const ruleNames = entry.rules.map((r) => r.label)
+    const primaryName = ruleNames[0]
+    const hasCjk = primaryName && /[\u4e00-\u9fff]/u.test(primaryName)
     relations.push({
       id: entry.id,
       kind: 'rule',
@@ -467,10 +498,16 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
       toLabel: entry.toLabel,
       label: entry.isQuota
         ? (zh ? '额度/状态校验' : 'Quota & state guard')
-        : (ruleNames[0] || (zh ? '业务规则校验' : 'Business rule check')),
-      detail: zh
-        ? `执行「${ruleNames.join('、')}」时，实时校验「${entry.toLabel}」的业务状态或额度约束。`
-        : `Executing ${ruleNames.join(', ')} validates business constraints on ${entry.toLabel}.`,
+        : entry.isWrite
+          ? (zh ? (hasCjk ? primaryName : '跨表原子联动') : (primaryName || 'Cross-entity write'))
+          : (hasCjk ? primaryName : (zh ? '业务规则校验' : (primaryName || 'Business rule check'))),
+      detail: entry.isWrite
+        ? (zh
+            ? `执行「${ruleNames.join('、')}」时，在同一事务中联动读写「${entry.toLabel}」并执行业务守卫校验。`
+            : `Executing ${ruleNames.join(', ')} atomically updates or inserts into ${entry.toLabel}.`)
+        : (zh
+            ? `执行「${ruleNames.join('、')}」时，实时校验「${entry.toLabel}」的业务状态或额度约束。`
+            : `Executing ${ruleNames.join(', ')} validates business constraints on ${entry.toLabel}.`),
       rules: entry.rules,
       diff: entry.diff,
       quotes: [...entry.quotes].slice(0, 4),

@@ -52,12 +52,15 @@ export const AGENT_LABELS = {
   'preservation-guard': ['保持守卫', 'Preservation guard'],
   'ui-builder': ['界面构建员', 'UI builder'],
   'visual-critic': ['界面审视', 'Visual critic'],
+  'delivery-orchestrator': ['交付编排器 (B/C)', 'Delivery orchestrator'],
+  'coding-harness': ['编码代理 (Harness)', 'Coding harness'],
 }
 
 export const KIND_LABELS = {
   route: ['路由决策', 'Route'],
   analysis: ['需求分析', 'Analysis'],
   clarify: ['澄清', 'Clarify'],
+  'workflow-wave': ['任务契约波次', 'Contract wave'],
   draft: ['规则起草', 'Draft'],
   verify: ['独立核验', 'Verify'],
   counterexample: ['反例分歧', 'Counterexample'],

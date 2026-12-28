@@ -2,6 +2,7 @@
 // self-contained HTML application powered by the AISEP Native Presentation Renderer.
 
 import { readFileSync } from 'node:fs';
+import { normalizePresentation } from '../dsl/presentation.mjs';
 
 const nativeCss = readFileSync(new URL('./native-app.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const nativeRuntime = readFileSync(new URL('./native-runtime.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -28,8 +29,9 @@ function safeJsonScript(value) {
  * Zero LLM-authored HTML/JS; binds strictly to window.aisep at runtime.
  */
 export function renderPresentationHtml({ contract, presentation, labels = {}, lang = 'zh-CN' }) {
-  const title = presentation?.brandTitle || presentation?.views?.[0]?.title || 'AISEP Application';
-  const payload = safeJsonScript({ contract, presentation, labels, lang });
+  const normalized = presentation ? normalizePresentation(contract, presentation, labels) : presentation;
+  const title = normalized?.brandTitle || normalized?.views?.[0]?.title || 'AISEP Application';
+  const payload = safeJsonScript({ contract, presentation: normalized, labels, lang });
   return [
     '<!doctype html>',
     `<html lang="${escapeHtml(lang)}">`,

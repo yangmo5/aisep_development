@@ -51,6 +51,7 @@ export function reviewKernelExport({
 
   let selectedHarness = dshAvailable ? 'deepseek-harness' : 'kernel-native';
   let selectedStrategy = 'full-stack-spec';
+  let selectedExecutionMode = 'single-guided';
 
   const makeTrackOption = ({ id, name, desc, checked, disabled = false, badge = '' }) => {
     const label = document.createElement('label');
@@ -111,11 +112,22 @@ export function reviewKernelExport({
   `;
   stratSelect.onchange = () => { selectedStrategy = stratSelect.value; };
 
+  const modeLabel = el('div', tr('任务编排调度模式', 'Task Dispatch Mode'));
+  modeLabel.style.cssText = 'font-size:12px;font-weight:600;';
+  const modeSelect = document.createElement('select');
+  modeSelect.dataset.testid = 'kernel-export-execution-mode';
+  modeSelect.style.cssText = 'padding:6px 8px;border:1px solid var(--border,#d1d5db);border-radius:6px;font-size:12px;background:#fff;';
+  modeSelect.innerHTML = `
+    <option value="single-guided" selected>${tr('单会话按编译工作流自主交付（快速稳定）', 'Single-session guided build (fast & cohesive)')}</option>
+    <option value="workflow-dag">${tr('Module C 任务契约 DAG 分波编排（论文式 24 严格准入）', 'Module C Task-DAG wave dispatch (Paper Eq. 24)')}</option>
+  `;
+  modeSelect.onchange = () => { selectedExecutionMode = modeSelect.value; };
+
   const customInput = document.createElement('textarea');
   customInput.rows = 2;
   customInput.placeholder = tr('可选：补充给 DeepSeek Harness 的视觉风格或定制需求（默认简洁大方、零多余装饰）', 'Optional: visual or functional instructions for DeepSeek Harness');
   customInput.style.cssText = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border,#d1d5db);border-radius:6px;font-size:12px;font-family:inherit;resize:vertical;';
-  trackBConfig.append(stratLabel, stratSelect, customInput);
+  trackBConfig.append(stratLabel, stratSelect, modeLabel, modeSelect, customInput);
 
   const syncTrack = () => {
     selectedHarness = trackB.radio.checked ? 'deepseek-harness' : 'kernel-native';
@@ -188,6 +200,7 @@ export function reviewKernelExport({
         confirmed: true,
         harnessId: selectedHarness,
         strategy: selectedStrategy,
+        executionMode: selectedHarness === 'deepseek-harness' ? selectedExecutionMode : 'single-guided',
         customPrompt: selectedHarness === 'deepseek-harness' ? customInput.value.trim() : '',
         runAcceptance: true,
       });
@@ -203,10 +216,17 @@ export function reviewKernelExport({
       const badgeCard = el('div');
       badgeCard.style.cssText = `padding:10px 12px;border-radius:10px;border:1px solid ${passed ? '#bbf7d0' : '#fecaca'};background:${passed ? '#f0fdf4' : '#fef2f2'};color:${passed ? '#166534' : '#991b1b'};font-size:13px;`;
       if (acc?.report) {
+        const qc = acc.report.qualityContracts;
+        const qcText = qc && qc.total > 0
+          ? tr(
+              ` · 质量契约 K ${qc.passedCount}/${qc.total} 通过（P95 ${qc.telemetry?.httpP95Ms ?? '-'}ms）`,
+              ` · Quality K ${qc.passedCount}/${qc.total} passed (P95 ${qc.telemetry?.httpP95Ms ?? '-'}ms)`,
+            )
+          : '';
         badgeCard.textContent = passed
           ? tr(
-              `✓ AISEP 黑盒验收通过：${acc.report.scenarios} 组契约场景（${acc.report.steps} 步）+ ${acc.report.independentScenarios ?? 0} 组独立场景（${acc.report.independentSteps ?? 0} 步）· 耗时 ${(acc.durationMs / 1000).toFixed(1)}s`,
-              `✓ AISEP Acceptance Passed: ${acc.report.scenarios} contract (${acc.report.steps} steps) + ${acc.report.independentScenarios ?? 0} independent (${acc.report.independentSteps ?? 0} steps) in ${(acc.durationMs / 1000).toFixed(1)}s`,
+              `✓ AISEP 黑盒验收通过：${acc.report.scenarios} 组契约场景（${acc.report.steps} 步）+ ${acc.report.independentScenarios ?? 0} 组独立场景（${acc.report.independentSteps ?? 0} 步）${qcText} · 耗时 ${(acc.durationMs / 1000).toFixed(1)}s`,
+              `✓ AISEP Acceptance Passed: ${acc.report.scenarios} contract (${acc.report.steps} steps) + ${acc.report.independentScenarios ?? 0} independent (${acc.report.independentSteps ?? 0} steps)${qcText} in ${(acc.durationMs / 1000).toFixed(1)}s`,
             )
           : tr(`✕ 黑盒验收未通过：${acc.error || JSON.stringify(acc.failure || {})}`, `✕ Acceptance failed: ${acc.error || JSON.stringify(acc.failure || {})}`);
       } else {

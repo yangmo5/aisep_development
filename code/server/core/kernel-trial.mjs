@@ -4,6 +4,7 @@ import { label as fallbackLabel, term } from '../../shared/kernel-vocabulary.js'
 import { readDraftTranslations } from './dsl-translations.mjs';
 import { createTranslator } from '../../shared/i18n.js';
 import { adviseQuestions, productReviewContext, reviewReady } from '../knowledge/decision-guidance.mjs';
+import { readCuratedLibraryState, readProjectAdaptations } from '../knowledge/practice-adaptation.mjs';
 import { locateTrialAgent } from '../../shared/studio/kernel-locate.js';
 import { trialFormAgent, trialRecordInputs } from '../../shared/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
@@ -258,8 +259,13 @@ function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
 
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
   designReview = modelClient === undefined, orchestration = modelClient === undefined,
-  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000 } = {}) {
+  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000, dataRoot = null } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
+  const scopedReviewContext = (text, notes = {}) => {
+    const promotedPractices = dataRoot ? (readCuratedLibraryState(dataRoot)?.promoted || []) : [];
+    const projectLocalRules = readProjectAdaptations(projectDir)?.current?.localRules || [];
+    return trialReviewContext(text, { ...notes, promotedPractices, projectLocalRules });
+  };
   mkdirSync(root, { recursive: true });
   let state = readJsonFile(journal, { turns: [], authoring });
   // Persist the chosen front end on the first turn. Earlier projects keep their original protocol.
@@ -711,7 +717,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const records=JSON.stringify(trialRecordInputs(active.contract)).replace(/</gu,'\\u003c');
     return prototypePage(html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
   }
-  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId, harnessId: requestedHarnessId, strategy: requestedStrategyRaw, customPrompt: rawCustomPrompt, runAcceptance: rawRunAcceptance },
+  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId, harnessId: requestedHarnessId, strategy: requestedStrategyRaw, executionMode: rawExecutionMode, customPrompt: rawCustomPrompt, runAcceptance: rawRunAcceptance },
     includeSelectionKey = false) {
     checkSession(key);
     if (method === 'approvePlan') return approvePlan({ planId, note, session: key, requestId });
@@ -748,6 +754,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const requestedStrategy = typeof requestedStrategyRaw === 'string' && requestedStrategyRaw.trim()
         ? requestedStrategyRaw.trim()
         : 'kernel-backed';
+      const requestedExecutionMode = rawExecutionMode === 'workflow-dag' ? 'workflow-dag' : 'single-guided';
       const customPrompt = typeof rawCustomPrompt === 'string' ? rawCustomPrompt.trim() : '';
       const runAcceptance = rawRunAcceptance !== false;
       const exports = join(projectDir, 'exports');
@@ -768,15 +775,100 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             strategy: requestedStrategy,
             customPrompt,
           });
+          const wfSummary = handoff?.compiledWorkflow?.summary;
+          const recordWorkflowGraph = requestedHarness !== 'kernel-native' || requestedExecutionMode === 'workflow-dag';
+          let planNodeId;
+          if (run?.api && wfSummary) {
+            if (recordWorkflowGraph) {
+              planNodeId = run.api.start({
+                stage: 'module-b-plan',
+                label: `Module B/C · ${handoff.compiledWorkflow.processPlan?.methodology?.labelZh || wfSummary.complexityTier} (${wfSummary.taskCount} 任务 · ${wfSummary.waveCount} 波)`,
+                executor: 'kernel',
+                artifact: 'compiled-workflow.json',
+              });
+              run.api.end(planNodeId, { status: 'completed', artifact: 'compiled-workflow.json' });
+            }
+            run.api.ledger({
+              agent: 'delivery-orchestrator',
+              kind: 'workflow-wave',
+              status: 'completed',
+              ...(planNodeId ? { nodeId: planNodeId } : {}),
+              summary: `Module B 选型 ${handoff.compiledWorkflow.processPlan?.methodology?.labelZh || '标准'}，Module C 编译 ${wfSummary.taskCount} 任务 / ${wfSummary.waveCount} 波次（Γ ${wfSummary.coveredObjects}/${wfSummary.totalObjects}）`,
+              reusedArtifacts: ['compiled-workflow.json', 'quality-contracts.json'],
+            });
+          }
           let harnessResult = null;
           if (harnessRegistry && (requestedHarness !== 'kernel-native' || runAcceptance)) {
             harnessResult = await harnessRegistry.execute(requestedHarness, {
               releaseDir: directory,
               strategy: requestedStrategy,
+              executionMode: requestedExecutionMode,
               customPrompt,
               sessionId: `aisep-${releaseId.slice(0, 14)}`,
               maxRepairs: 1,
             }, { env });
+          }
+          if (run?.api) {
+            const taskExecs = Array.isArray(harnessResult?.taskExecutions) ? harnessResult.taskExecutions : [];
+            const recordedByTask = new Map();
+            const bindings = handoff?.compiledWorkflow?.bindings || [];
+            if (taskExecs.length > 0) {
+              for (const exec of taskExecs) {
+                const binding = bindings.find((b) => b.task.id === exec.taskId);
+                const depNodeIds = (binding?.task?.dependsOn || [])
+                  .map((dep) => recordedByTask.get(dep))
+                  .filter(Boolean);
+                const tNode = run.api.start({
+                  stage: 'module-c-task',
+                  label: `${exec.taskId} · ${binding?.task?.titleZh || exec.skill || 'Task'}`,
+                  executor: 'tool',
+                  dependsOn: depNodeIds.length ? depNodeIds : (planNodeId ? [planNodeId] : []),
+                });
+                run.api.end(tNode, {
+                  status: exec.ok ? 'completed' : 'failed',
+                  ms: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
+                });
+                recordedByTask.set(exec.taskId, tNode);
+                run.api.ledger({
+                  agent: 'coding-harness',
+                  kind: 'workflow-wave',
+                  status: exec.ok ? 'completed' : 'failed',
+                  nodeId: tNode,
+                  durationMs: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
+                  summary: `Wave ${exec.wave ?? '-'} · ${exec.taskId} (${exec.skill || 'kernel'})`,
+                });
+              }
+            }
+            if (harnessResult?.acceptance) {
+              const acc = harnessResult.acceptance;
+              const qc = acc.report?.qualityContracts;
+              let gateNode;
+              if (recordWorkflowGraph) {
+                const gateDeps = recordedByTask.size ? [...recordedByTask.values()] : (planNodeId ? [planNodeId] : []);
+                gateNode = run.api.start({
+                  stage: 'acceptance-gate',
+                  label: acc.passed ? '独立黑盒与质量契约 (K) 验收' : '独立黑盒验收未通过',
+                  executor: 'kernel',
+                  dependsOn: gateDeps,
+                  artifact: 'quality-contracts.json',
+                });
+                run.api.end(gateNode, {
+                  status: acc.passed ? 'completed' : 'failed',
+                  code: acc.passed ? undefined : (acc.failure?.code === 'QUALITY_CONTRACT_FAILED' ? 'QUALITY_CONTRACT_FAILED' : 'ACCEPTANCE_FAILED'),
+                  artifact: 'quality-contracts.json',
+                });
+              }
+              run.api.ledger({
+                agent: 'expectation-verifier',
+                kind: 'verify',
+                status: acc.passed ? 'completed' : 'failed',
+                ...(gateNode ? { nodeId: gateNode } : {}),
+                durationMs: Number.isFinite(acc.durationMs) ? Math.round(acc.durationMs) : undefined,
+                summary: qc
+                  ? `HTTP 黑盒 ${acc.passed ? '通过' : '失败'} · 质量契约 K ${qc.passedCount}/${qc.total} 通过 (P95 ${qc.telemetry?.httpP95Ms ?? '-'}ms)`
+                  : `HTTP 黑盒验收${acc.passed ? '通过' : '失败'}`,
+              });
+            }
           }
           const ok = harnessResult ? Boolean(harnessResult.ok) : true;
           run?.finish(ok ? 'completed' : 'failed', ok ? undefined : 'ACCEPTANCE_FAILED', { resultRevision: receipt.number, resultHash: receipt.hash });
@@ -786,17 +878,20 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             handoff: handoff.manifest,
             harnessId: requestedHarness,
             strategy: requestedStrategy,
+            executionMode: requestedExecutionMode,
             ...(harnessResult ? {
               acceptance: harnessResult.acceptance || null,
               harnessResult: {
                 ok: harnessResult.ok,
                 track: harnessResult.track,
+                executionMode: harnessResult.executionMode || requestedExecutionMode,
                 model: harnessResult.model || null,
                 durationMs: harnessResult.durationMs || null,
                 repairs: harnessResult.repairs ?? 0,
                 usage: harnessResult.usage || null,
                 traceCount: harnessResult.traceCount ?? 0,
                 trace: harnessResult.trace || [],
+                ...(Array.isArray(harnessResult.taskExecutions) ? { taskExecutions: harnessResult.taskExecutions } : {}),
               },
             } : {}),
           };
@@ -1219,7 +1314,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         : null;
       const useNativePresentation = Boolean(!previous || previous.presentation || selectedTarget);
       const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
-      const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext:trialReviewContext,
+      const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: scopedReviewContext,
         enablePlanGate: policy.routing.enablePlanGate !== false,
         teamworkMinModules: policy.routing.teamworkMinModules || 2,
         maxSelfHealRounds: policy.routing.maxSelfHealRounds ?? 2,

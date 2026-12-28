@@ -94,7 +94,7 @@ const eventNames = {
 }
 const runName = (run, t) => run.kind === 'delivery' ? t('应用交付', 'App delivery') : t('需求轮次', 'Request turn')
 const named = (labels, value, t) => Object.hasOwn(labels, value) ? t(...labels[value]) : value
-const stage = (node, t) => collaborationStage(node.stage, t)
+const stage = (node, t) => node.label || collaborationStage(node.stage, t)
 
 function useFormats(t) {
   const locale = t('zh-CN', 'en-US')

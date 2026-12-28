@@ -116,8 +116,6 @@ function SystemMapView({
       const idx = pairIndex.get(pk) || 0
       pairIndex.set(pk, idx + 1)
       const total = pairCount.get(pk) || 1
-      const spread = (idx - (total - 1) / 2) * 42
-
       const acx = a.x + a.w / 2
       const acy = a.y + a.h / 2
       const bcx = b.x + b.w / 2
@@ -127,32 +125,36 @@ function SystemMapView({
 
       let x1, y1, x2, y2, cx1, cy1, cx2, cy2, lx, ly
       if (Math.abs(dx) >= Math.abs(dy)) {
-        // Horizontal routing
+        // Horizontal routing: separate parallel pills cleanly vertically (> pill height 22px)
+        const hSpread = (idx - (total - 1) / 2) * 34
         const right = dx >= 0
         x1 = right ? a.x + a.w : a.x
-        y1 = acy + spread * 0.35
+        y1 = acy + hSpread * 0.45
         x2 = right ? b.x - 4 : b.x + b.w + 4
-        y2 = bcy + spread * 0.35
+        y2 = bcy + hSpread * 0.45
         const midX = (x1 + x2) / 2
         cx1 = midX
-        cy1 = y1 + spread
+        cy1 = y1 + hSpread * 0.65
         cx2 = midX
-        cy2 = y2 + spread
+        cy2 = y2 + hSpread * 0.65
         lx = midX
-        ly = (y1 + y2) / 2 + spread * 0.72
+        ly = (y1 + y2) / 2 + hSpread * 0.55
       } else {
-        // Vertical routing
+        // Vertical routing: separate parallel pills widely horizontally so labels never collide
+        const vSpread = (idx - (total - 1) / 2) * 118
         const down = dy >= 0
-        x1 = acx + spread * 0.55
+        const maxAnchorOffset = Math.max(40, Math.min(a.w, b.w) * 0.36)
+        const anchorShift = Math.max(-maxAnchorOffset, Math.min(maxAnchorOffset, vSpread * 0.72))
+        x1 = acx + anchorShift
         y1 = down ? a.y + a.h : a.y
-        x2 = bcx + spread * 0.55
+        x2 = bcx + anchorShift
         y2 = down ? b.y - 4 : b.y + b.h + 4
         const midY = (y1 + y2) / 2
-        cx1 = x1 + spread
+        cx1 = x1 + vSpread * 0.16
         cy1 = midY
-        cx2 = x2 + spread
+        cx2 = x2 + vSpread * 0.16
         cy2 = midY
-        lx = (x1 + x2) / 2 + spread * 0.72
+        lx = (x1 + x2) / 2 + vSpread * 0.18
         ly = midY
       }
 
@@ -198,7 +200,7 @@ function SystemMapView({
           className="kbp-subsystems-grid"
           style={{
             gridTemplateColumns: model.subsystems.length >= 2
-              ? `repeat(${Math.min(2, model.subsystems.length)}, minmax(240px, 1fr))`
+              ? `repeat(${Math.min(2, model.subsystems.length)}, minmax(220px, 1fr))`
               : 'minmax(320px, 720px)',
           }}
         >

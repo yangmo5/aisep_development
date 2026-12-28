@@ -6,6 +6,7 @@ export {
   INTERACTION_TYPES,
   walkPresentationNode,
   collectPresentationNodeIds,
+  normalizePresentation,
   validatePresentation,
   applyPresentationPatch,
   deriveFallbackPresentation,

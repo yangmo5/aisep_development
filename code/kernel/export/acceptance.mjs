@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { start } from '../app/server.mjs';
 import { contract } from '../app/local.mjs';
-import { evaluateQualityContracts } from '../runtime/quality.mjs';
+import { deriveBaselineQualityContracts, evaluateQualityContracts } from '../runtime/quality.mjs';
 import plan from './expectations.json' with { type:'json' };
 import { addAccount } from '../app/accounts.mjs';
 import { recordReleaseCheck, releaseCheckBasis } from '../app/release-record.mjs';
@@ -171,7 +171,12 @@ try {
   for (const scenario of plan.scenarios) await check(scenario, {now:plan.now, sources:plan.sources, scenarios:[scenario]});
   const independentCoverage = plan.scenarios.length > 0 ? 'verified' : 'untested';
   const outOfGroup = roleDeniedAll.size > 0 ? 'verified' : 'untested';
-  const qualityReport = evaluateQualityContracts(contract.qualityContracts ?? [], telemetry, contract.scenarios);
+  const explicitQuality = Array.isArray(contract.qualityContracts) ? contract.qualityContracts : [];
+  const effectiveQuality = explicitQuality.length ? explicitQuality : deriveBaselineQualityContracts(contract);
+  const qualityReport = {
+    ...evaluateQualityContracts(effectiveQuality, telemetry, contract.scenarios),
+    source: explicitQuality.length ? 'authored' : 'baseline-default',
+  };
   const report = {scenarios:contract.scenarios.length, steps:authored, independent,
     independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP',
     independentCoverage, outOfGroup, unresolved:plan.unresolved,

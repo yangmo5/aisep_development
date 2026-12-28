@@ -92,6 +92,92 @@ function isValidBg(v) {
 }
 
 /**
+ * Normalizes LLM-authored Presentation (P) structures before strict validation:
+ * - Converts shorthand string/partial entries in table.rowActions into canonical button nodes.
+ * - Upgrades horizontal pure-metric stacks into equal-column grids so KPI rows stretch cleanly.
+ */
+export function normalizePresentation(contract, presentation, labels = {}) {
+  if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return presentation;
+  const next = structuredClone(presentation);
+  const commandMap = new Map((contract?.commands || []).map((c) => [c.id, c]));
+  const usedIds = new Set();
+
+  for (const v of next.views || []) {
+    walkPresentationNode(v?.root, (node) => {
+      if (typeof node.id === 'string' && node.id.trim()) usedIds.add(node.id.trim());
+    });
+  }
+
+  const allocId = (base) => {
+    const clean = String(base || 'node').replace(/[^a-zA-Z0-9_-]/gu, '_');
+    if (!usedIds.has(clean)) { usedIds.add(clean); return clean; }
+    let n = 2;
+    while (usedIds.has(`${clean}_${n}`)) n++;
+    const candidate = `${clean}_${n}`;
+    usedIds.add(candidate);
+    return candidate;
+  };
+
+  function visit(node) {
+    if (!node || typeof node !== 'object') return;
+    if (
+      node.type === 'stack'
+      && node.dir === 'h'
+      && Array.isArray(node.children)
+      && node.children.length >= 2
+      && node.children.every((c) => c && typeof c === 'object' && c.type === 'metric')
+    ) {
+      node.type = 'grid';
+      node.cols = Math.min(4, node.children.length);
+      delete node.dir;
+    }
+
+    if (node.type === 'table' && Array.isArray(node.rowActions)) {
+      node.rowActions = node.rowActions
+        .map((entry, idx) => {
+          if (typeof entry === 'string' && entry.trim()) {
+            const cmdId = entry.trim();
+            const cmd = commandMap.get(cmdId);
+            const isDelete = Boolean(cmd?.effects?.some((e) => e.op === 'delete'));
+            return {
+              id: allocId(`btn_${node.id || 'tbl'}_${cmdId}`),
+              type: 'button',
+              label: displayLabel(labels, 'commands', cmdId, cmdId),
+              command: cmdId,
+              variant: isDelete ? 'danger' : idx === 0 ? 'primary' : 'secondary',
+              size: 'sm',
+            };
+          }
+          if (entry && typeof entry === 'object') {
+            const copy = { ...entry };
+            if (!copy.type && copy.command) copy.type = 'button';
+            if (copy.type === 'button' && copy.command) {
+              if (!copy.id) copy.id = allocId(`btn_${node.id || 'tbl'}_${copy.command}`);
+              if (!copy.label) copy.label = displayLabel(labels, 'commands', copy.command, copy.command);
+              if (!copy.size) copy.size = 'sm';
+            }
+            return copy;
+          }
+          return null;
+        })
+        .filter(Boolean);
+    }
+
+    for (const key of ['children', 'headerActions', 'rowActions']) {
+      if (Array.isArray(node[key])) node[key].forEach(visit);
+    }
+    for (const key of ['content', 'item']) {
+      if (node[key]) visit(node[key]);
+    }
+    if (Array.isArray(node.items)) node.items.forEach((tab) => visit(tab?.content));
+    if (Array.isArray(node.steps)) node.steps.forEach((step) => visit(step?.content));
+  }
+
+  for (const v of next.views || []) visit(v?.root);
+  return next;
+}
+
+/**
  * Validates Presentation (P) structure, controlled style tokens, zero-script policy,
  * and beta_P static bindings against an rdl-k/1 contract.
  */
@@ -200,6 +286,17 @@ export function validatePresentation(contract, presentation) {
                 });
               }
             }
+          }
+          if (node.type === 'table' && Array.isArray(node.rowActions)) {
+            node.rowActions.forEach((act, aIdx) => {
+              if (!act || typeof act !== 'object') {
+                errors.push({
+                  code: 'INVALID_ROW_ACTION',
+                  path: `${np}.rowActions[${aIdx}]`,
+                  detail: `Table ${node.id} rowActions[${aIdx}] must be a button/interactive node object, not a bare ${typeof act}.`,
+                });
+              }
+            });
           }
           if (node.type === 'metric' && node.field && !projected.has(node.field)) {
             errors.push({

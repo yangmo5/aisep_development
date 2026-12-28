@@ -299,6 +299,7 @@ export function createApp(options = {}) {
         harnessRegistry,
         env,
         contextWindow: modelMeta?.contextWindow ?? 256_000,
+        dataRoot: store.dataDir,
       }));
     }
     return kernelTrials.get(pid);

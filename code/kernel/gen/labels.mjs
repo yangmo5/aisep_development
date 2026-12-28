@@ -7,7 +7,10 @@ export function displayLabels(contract, ...revisions) {
   const keys = {
     roles:contract.roles, entities:byId(contract.entities), commands:byId(contract.commands), queries:byId(contract.queries),
     fields:fields.map(([id])=>id), inputs:contract.commands.flatMap(cmd=>cmd.input.map(f=>`${cmd.id}.${f.id}`)),
-    values:fields.flatMap(([id,f])=>(f.values??[]).map(value=>`${id}.${value}`)),
+    values:[
+      ...fields.flatMap(([id,f])=>(f.values??[]).map(value=>`${id}.${value}`)),
+      ...contract.commands.flatMap(cmd=>cmd.input.flatMap(f=>(f.values??[]).map(value=>`${cmd.id}.${f.id}.${value}`))),
+    ],
   };
   // A qualified spelling can also be another label's bare key. Count both
   // spellings so a bare lookup never consumes a key reserved for a scope.
@@ -39,5 +42,5 @@ export function displayLabels(contract, ...revisions) {
   return Object.keys(labels).length ? labels : undefined;
 }
 
-export const labelInstructions = `按本项目的展示语言为业务名称提供简短的 labels 字典，沿用用户用词，不写解释、权限断言或技术信息。首选按分组嵌套的字典，例如在 labels.roles 内以角色编号作键。仅显示用，不改变任何 id 或业务值。roles、entities、commands、queries 用各自的编号作键，fields 用 实体.字段，inputs 用 命令.输入，values 用 实体.字段.枚举值 作键。改口时只给新增或变动的名称。
+export const labelInstructions = `按本项目的展示语言为业务名称提供完整的 labels 字典，沿用用户用词，不写解释、权限断言或技术信息。首选按分组嵌套的字典，例如在 labels.roles 内以角色编号作键。仅显示用，不改变任何 id 或业务值。roles、entities、commands、queries、fields、inputs、values 均须完整覆盖（尤其必须给每个 command 提供简短动词短语作为按钮名称，且 values 须覆盖全部实体字段枚举 实体.字段.枚举值 与命令入参枚举 命令.输入.枚举值），避免界面按钮或下拉框露出英文编号。改口时只给新增或变动的名称。
 ${designInstructions}`;

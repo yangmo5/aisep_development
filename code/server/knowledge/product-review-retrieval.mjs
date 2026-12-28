@@ -230,7 +230,72 @@ const displayReasons = {
   'excluded-by-text': ['用户原话限定的范围与此项的适用条件不符。', 'The applicable scope falls outside what the user requested.'],
   'implementation-detail': ['这项实践用于实现阶段的检查。', 'This practice is for implementation checks.'],
   'requires-text-scope': ['原话未满足使用这项标准规则的适用条件。', 'The user’s request does not meet the conditions for applying this standard rule.'],
+  'matched-curated-library': ['已批准入库的共享实践与当前业务场景匹配。', 'An approved curated shared-library practice matches this business scope.'],
+  'project-adaptation': ['来自本项目上一轮实践适配 (Adapt) 识别出的待补强项。', 'Derived from this project’s local practice adaptation (Adapt) pass.'],
 };
+
+function matchPromotedPractices(promotedPractices, positive, negative, hints) {
+  if (!Array.isArray(promotedPractices) || !promotedPractices.length) return [];
+  const positiveWords = terms(positive);
+  const deniedWords = terms(negative);
+  const conceptWords = new Set(hints.flatMap(h => [...h.words]));
+  const combinedWords = new Set([...positiveWords, ...conceptWords]);
+  const out = [];
+  for (const item of promotedPractices) {
+    if (!item || typeof item.id !== 'string' || typeof item.title !== 'string') continue;
+    const scopeTerms = terms([item.title, item.scope || ''].join(' '));
+    const fullTerms = new Set([...scopeTerms, ...terms(item.guidance || '')]);
+    const textHits = intersection(scopeTerms, positiveWords);
+    const allHits = intersection(fullTerms, combinedWords);
+    const deniedHits = intersection(scopeTerms, deniedWords);
+    const matched = (textHits.length >= 2 || (textHits.length >= 1 && allHits.length >= 2)) && deniedHits.length === 0;
+    if (!matched) continue;
+    out.push({
+      practice: {
+        id: item.id,
+        version: item.version || 'curated',
+        hash: item.id,
+        title: item.title,
+        scope: item.scope || '',
+        guidance: item.guidance || '',
+        exceptions: '',
+        basis: item.reviewerNote || 'curated-shared-library',
+        curated: true,
+      },
+      title: item.title,
+      textMatch: textHits.length > 0,
+      detail: {
+        id: item.id,
+        version: item.version || 'curated',
+        hash: item.id,
+        matchedBy: textHits.length ? ['text', 'curated'] : ['concepts', 'curated'],
+        matchedConcepts: [],
+        status: 'candidate',
+        reason: 'matched-curated-library',
+      },
+    });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+function adaptationChecks(projectLocalRules) {
+  if (!Array.isArray(projectLocalRules) || !projectLocalRules.length) return [];
+  return projectLocalRules
+    .filter(r => r && (r.verdict === 'missing' || r.verdict === 'conflict') && typeof r.adaptedGuidance === 'string' && r.adaptedGuidance.trim())
+    .slice(0, 4)
+    .map(r => ({
+      text: `${r.title ? `${r.title}：` : ''}${r.adaptedGuidance}`,
+      title: [r.title || '项目适配检查', r.title || 'Project adaptation check'],
+      detail: {
+        id: r.id || r.originPracticeId || 'project-adaptation',
+        matchedBy: ['adaptation'],
+        practiceIds: r.originPracticeId ? [r.originPracticeId] : [],
+        status: 'provided',
+        reason: 'project-adaptation',
+      },
+    }));
+}
 
 function displayTrace(rows, language) {
   return rows.flatMap(({ title, detail: { id, version, status, reason } }) => {
@@ -246,17 +311,22 @@ function displayTrace(rows, language) {
   });
 }
 
-export function retrieveForProductReview(text, concepts, openScoringCheck) {
+export function retrieveForProductReview(text, concepts, openScoringCheck, extra = {}) {
   const selection = selectForReview(text, concepts);
-  const { selected, rows } = selection;
+  const { selected, rows, positive, negative, hints } = selection;
+  const curatedSelected = matchPromotedPractices(extra?.promotedPractices, positive, negative, hints);
+  const allSelected = [...selected, ...curatedSelected];
   const reviewedChecks = scopedChecks(selection);
+  const adaptedChecks = adaptationChecks(extra?.projectLocalRules);
+  reviewedChecks.push(...adaptedChecks);
   if (openScoringCheck) reviewedChecks.push({ text: openScoringCheck,
     title: ['一局如何结束', 'How a game ends'],
     detail: { id: 'scoring-end', matchedBy: ['text'], practiceIds: [], status: 'provided', reason: 'matched-text' } });
+  const allPracticeRows = [...rows, ...curatedSelected];
   return {
-    selected,
+    selected: allSelected,
     checks: reviewedChecks.filter(check => check.detail.status === 'provided').map(check => check.text),
-    trace: displayTrace([...rows, ...reviewedChecks], han(text) ? 0 : 1),
-    diagnostics: { practices: rows.map(row => row.detail), checks: reviewedChecks.map(row => row.detail) },
+    trace: displayTrace([...allPracticeRows, ...reviewedChecks], han(text) ? 0 : 1),
+    diagnostics: { practices: allPracticeRows.map(row => row.detail), checks: reviewedChecks.map(row => row.detail) },
   };
 }

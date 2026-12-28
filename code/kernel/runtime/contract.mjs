@@ -187,23 +187,34 @@ export function compileContract(contract) {
     const effects = c.effects?.map((effect, i) => {
       const path = `${id}.effects[${i}]`;
       const fields = entity(effect.entity, path).fields;
-      if (effect.op !== 'insert') requireAt(target?.entity === effect.entity, path);
+      const hasExplicitId = Object.hasOwn(effect, 'id');
+      if (effect.op === 'insert') {
+        requireAt(!hasExplicitId, `${path}.id`, '新增副作用不能指定 id。');
+      } else if (!hasExplicitId) {
+        requireAt(target?.entity === effect.entity, path, '更新或删除其他实体时必须通过 id 表达式指定目标记录编号。');
+      }
       if (effect.op === 'delete') requireAt(!effect.set, path);
       else requireAt(effect.set && (effect.op === 'insert' || Object.keys(effect.set).length), path);
+      const idExpr = hasExplicitId ? expression(effect.id, scope, `${path}.id`, 'number').read : undefined;
+      const setScope = hasExplicitId
+        ? { ...scope, outer: scope.row, row: effect.entity }
+        : scope;
       const set = Object.entries(effect.set ?? {}).map(([key, ast]) => {
         const field = fields.find(f => f.id === key);
         requireAt(field, `${path}.${key}`);
-        const value = expression(ast, scope, `${path}.${key}`);
+        const value = expression(ast, setScope, `${path}.${key}`);
         requireAt(value.type === fieldType(field) || value.type === 'attr' || (value.type === 'null' && !field.required), `${path}.${key}`,
           `赋值需要 ${fieldType(field)}，实际为 ${value.type}。`);
         return [key, value.read];
       });
-      return { ...effect, set };
+      return { ...effect, idExpr, set };
     });
     // An insert patch has no static effects. A single modified entity still
     // gives its postcondition a concrete row type without changing the schema.
     const written = [...new Set(c.modifies.map(key => key.split('.')[0]))];
-    const deleted = target && effects?.some(effect => effect.op === 'delete' && effect.entity === target.entity);
+    const deleted = target
+      ? effects?.some(effect => effect.op === 'delete' && effect.entity === target.entity && !effect.idExpr)
+      : effects?.at(-1)?.op === 'delete';
     const after = { ...scope, row: deleted ? undefined : (target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined)) };
     const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
     return { ...c, effects, guard, ensures, ...inputBounds(c) };

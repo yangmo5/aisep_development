@@ -255,7 +255,18 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     const effects = op.impl ? [commandPatch(op, ctx)] : op.effects;
     for (const effect of effects) {
       const fields = entities.find(e => e.id === effect.entity).fields;
-      const values = Object.fromEntries(effect.set.map(([key, read]) => [key, read(ctx)]));
+      let writeId = ctx.row?._id;
+      let evalCtx = ctx;
+      if (effect.idExpr) {
+        const liveState = store.snapshot();
+        const targetId = effect.idExpr({ ...ctx, state: liveState });
+        if (!Number.isSafeInteger(targetId) || targetId <= 0) deny('TARGET', op.id);
+        const effRow = liveState[effect.entity]?.find(r => r._id === targetId);
+        if (!effRow) deny('TARGET', op.id);
+        writeId = targetId;
+        evalCtx = { ...ctx, state: liveState, outer: ctx.row, row: effRow };
+      }
+      const values = Object.fromEntries(effect.set.map(([key, read]) => [key, read(evalCtx)]));
       if (effect.op === 'insert') {
         for (const f of fields) if (!Object.hasOwn(values, f.id)) values[f.id] = f.default ?? null;
         typeCheck(validValue({ type: 'time', required: true }, ctx.now), op.id);
@@ -267,7 +278,7 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
         const type = fieldType(f);
         typeCheck(type === 'number' ? Number.isSafeInteger(values[f.id]) : typeof values[f.id] === type, op.id);
       }
-      lastId = store.write(effect.op, effect.entity, ctx.row?._id, values);
+      lastId = store.write(effect.op, effect.entity, writeId, values);
     }
     if (store.writes().some(field => !op.modifies.includes(field))) deny('MODIFIES', op.id);
     const state = store.snapshot();

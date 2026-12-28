@@ -45,13 +45,22 @@ function businessReferences(text) {
   return businessPractices(text).map(reference);
 }
 
-export function productReviewContext(text, {concepts=[]}={}) {
+export function productReviewContext(text, { concepts = [], promotedPractices = [], projectLocalRules = [] } = {}) {
   text = String(text);
   // The pipeline sends practices and checks to review and records trace for display.
-  const { selected, checks, trace } = retrieveForProductReview(text, concepts, reviewReady(text)?.review);
+  const { selected, checks, trace } = retrieveForProductReview(text, concepts, reviewReady(text)?.review, {
+    promotedPractices,
+    projectLocalRules,
+  });
   const practices = selected.map(({ practice, decisionBasis }) => {
-    const {version,hash} = practice;
-    return {...reference(practice),version,hash,...(decisionBasis ? {decisionBasis} : {reviewOnly:true})};
+    const { version, hash, curated } = practice;
+    return {
+      ...reference(practice),
+      version,
+      hash,
+      ...(curated ? { curated: true } : {}),
+      ...(decisionBasis ? { decisionBasis } : { reviewOnly: true }),
+    };
   });
   const decisionGuidance = practices.filter(p => p.decisionBasis).map(p => ({
     basis: p.decisionBasis,

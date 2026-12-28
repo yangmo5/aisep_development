@@ -5,6 +5,7 @@
 
 import {
   PRESENTATION_VERSION,
+  normalizePresentation,
   validatePresentation,
   applyPresentationPatch,
   deriveFallbackPresentation,
@@ -47,7 +48,8 @@ const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契
 1. 静态绑定 β_P：所有 query、command、roles、visibleTo 必须精确取自输入 contract；table.columns[].field、metric.field、chart.xField/yField 必须在对应 query.fields 中；form.fields[].name 必须在对应 command.input 中。
 2. 同业务页面所有角色共享同一棵 view 树（由运行时按权限自动裁剪不可用控件），切勿为每个角色复制页面。
 3. 多实体/多模块系统使用 navigation:"sidebar" 与多个 views；若系统明确包含多个子系统（如上层管理平台 + 下层子系统），填写 subsystems:[{id,title}] 并给每个 view 设置对应 group，渲染器将自动升级为「顶栏子系统切换 + 左侧模块栏」二级布局；单主题简洁系统使用 navigation:"single"。
-4. 行级操作（带 target 的命令）优先放到 table.rowActions 或单表单卡片中（渲染器会自动收拢到行内按钮与右侧抽屉）；新建命令放 modal。只返回严格 JSON，不要解释文字。`;
+4. 行级操作（带 target 的命令）必须写成完整 button 节点数组放入 table.rowActions，例如 [{"id":"btn_...","type":"button","label":"中文动作名","command":"<cmdId>","variant":"secondary","size":"sm"}]，严禁写裸命令字符串数组；新建命令放 modal。
+5. 多张 KPI metric 指标卡必须放入 grid(cols:2..4, gap:"md") 容器以等宽撑满主区域，禁止放入 stack(dir:"h")。只返回严格 JSON，不要解释文字。`;
 
 const PRESENTATION_PATCH_GUIDE = `你是 AISEP 原生展示层 Presentation (P) 的局部修订器。根据用户的样式/布局要求、可选的「已点选元素 selectedTarget」与当前 Presentation (P)，输出最小局部补丁 JSON（严禁重写整棵树，绝不修改业务规则绑定）：
 
@@ -193,10 +195,11 @@ export async function generateNativePresentation({
           ...(lastErrors ? { failure: lastErrors } : {}),
         }, retry, { effort: 'off', responseFormat: 'json_object' });
         const patch = parseJsonObject(raw);
-        const { presentation: candidate, applied, overrideCount } = applyPresentationPatch(prevP, patch, {
+        const { presentation: rawCandidate, applied, overrideCount } = applyPresentationPatch(prevP, patch, {
           userPrompt: request,
           selectedTarget,
         });
+        const candidate = normalizePresentation(contract, rawCandidate, labels);
         const check = validatePresentation(contract, candidate);
         if (check.ok) {
           const html = renderPresentationHtml({ contract, presentation: candidate, labels, lang });
@@ -247,7 +250,11 @@ export async function generateNativePresentation({
         }, retry, { effort: 'low', responseFormat: 'json_object' });
         const parsed = parseJsonObject(raw);
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
-        const withOverrides = attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, subsystems);
+        const withOverrides = normalizePresentation(
+          contract,
+          attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, subsystems),
+          labels,
+        );
         const check = validatePresentation(contract, withOverrides);
         if (check.ok) {
           presentation = withOverrides;

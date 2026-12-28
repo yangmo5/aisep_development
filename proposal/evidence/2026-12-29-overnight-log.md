@@ -65,3 +65,24 @@
   - 接下来进入 **Epoch 4（论文级实证对照实验 AISEP vs 裸 DeepSeek Flash + 轨道 B `deepseek-harness` 审计）**：在完全一致的 3 档用户原话（极简工具 / 双向盲审隐私隔离 / 5–8 实体跨子系统原子 ERP）、同一 `deepseek-flash` 模型、同一独立黑盒 HTTP 验收裁判下产出可复现论文级数据表，并诚实审计轨道 B 在本机的真实可执行边界。
 
 ---
+
+## Epoch 4 完成记录（02:29 – 03:21，耗时 52 分钟，经独立方法论审计 5/5 PASS）
+- **目标**：在完全公平、可复现的受控条件下完成 AISEP vs 裸 `deepseek-flash`（强基线）3 档 A/B 论文级实证对照实验，并诚实核查轨道 B（`deepseek-harness` + `workflow-dag`）在本机的真实可执行边界。
+- **可复现证据包**（全部位于 [proposal/evidence/2026-12-29-overnight-eval/](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/)，独立审计 0 密钥泄露、`code/` 0 改动、1-to-1 数值一致）：
+  - [run-ab-eval.mjs](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/run-ab-eval.mjs)：自包含双臂受控评测与统一黑盒 HTTP 裁判脚本；
+  - [results-raw.json](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/results-raw.json)：3 档 × 双臂 × V1/E1 全量原始实测记录（100 条黑盒断言、真实 HTTP 状态码/响应摘要、Token、耗时、重试、`K`、`acceptance`、`upgradeStats`）；
+  - [ab-summary.md](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/ab-summary.md)：论文级中英对照总表与客观优劣势分析；
+  - [track-b-audit.md](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/track-b-audit.md) & [track-b-audit.json](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-eval/track-b-audit.json)：轨道 B 真机端到端探测、8 实体 Mega-ERP DAG 编译与 9 项缺陷审计。
+- **论文级 A/B 实测核心结论（同 3 档 V1+E1 原话、同 `deepseek-flash` 真模型、0 mock）**：
+  - **功能与隔离通过率**：最终干净运行双臂均为 **`50/50`**（Tier 1 12/12、Tier 2 20/20、Tier 3 18/18），0 越权 / 0 原子性失败；报告同时诚实记录先导运行中裸基线 Tier 2 出现的真实隐私泄露（`T2-V1-16` HTTP 200 泄露 `review_note`）与 AISEP Tier 3 瞬时 `409 CONTRACT_INVALID`。
+  - **诚实成本对比**：AISEP 总墙钟 `652.65s` vs 裸基线 `165.60s`（`3.94×`），总 Token `378,782` vs `92,319`（`4.10×`），Tier 2/3 冷启动含 `2` 次 Plan Gate 确认，冷启因 worker 隔离比单进程高 ~280ms；但 **E1 增量演化**大幅贴近基线（Tier 3 E1 仅 `23.03s` / `16,584` tok vs 裸基线 `11.76s` / `12,513` tok），且 AISEP 交付的是完整全栈桌面 SaaS（前端 UI + 加盐 `scrypt`/`HttpOnly` Cookie 认证 + 独立黑盒验收门禁 6/6 PASS 最高 1,460 req 0% 5xx + 加密 proof/备份/0 FK 错事务迁移 `cli.mjs preview+upgrade`），而裸基线仅为信任明文 `X-Actor`/`X-Role` 请求头的纯后端 REST 脚本。
+- **轨道 B（`deepseek-harness` + `workflow-dag`）真机实测与发现**：
+  - 本机已安装 `DeepSeek Harness.exe` `v0.3.0-rc.1`（`ELECTRON_RUN_AS_NODE=1` + stdio JSON-RPC），**真机 0 mock 双模式跑通**：
+    - `single-guided`（`kernel-backed`, 2 实体）：**PASS**，`46.64s`（0 修复），`572,721` tokens，实改 `ui/index.html`，`acceptance.mjs` K=3/3；
+    - `workflow-dag`（`kernel-backed`, 1 实体 7 任务 / 6 波次）：**PASS 但带实测缺陷**，`221.08s`，`acceptance.mjs` K=3/3，暴露 `usage` 100% 丢失、`release-manifest.json` 未重封致完整性退化为 `changed`。
+  - 真实 8 实体 Mega-ERP `p_20261228_796a40` DAG 编译 **PASS**（12 任务、25 边、7 无环波次、`Γ=62/62`、9 技能 259 KB、`aisep-release/1` `verified`）。
+  - 精确识别 9 项轨道 B / 测试缺陷（`TB-1..TB-9`）：含 `kernel-trial.mjs:778,816-839` 错读 `handoff.compiledWorkflow` 与 `exec.ok/skill/wave`（TB-1）、`workflow-dag` 丢 token（TB-2）、Track B 改后未重封 manifest（TB-3）、`workflow-compiler.mjs:248` `routed?.skillId` 笔误致 12/12 任务退化为 `delivery-worker`（TB-4）、`catalogs.mjs:165` 拼写（TB-8），以及 2 个历史单测文件的 5 处陈旧断言（TB-9）。
+- **自进化复盘 → Epoch 5 动态加码**：
+  - 当前仅用时 2.5 小时（远充裕于 8 小时预算），Epoch 5 除完成原定全量封板、构建、真 Chromium 双分辨率回归与晨间战报外，**额外顺手根治高杠杆轨道 B 缺陷 `TB-1 / TB-2 / TB-3 / TB-4 / TB-8` 并清理全部历史陈旧单测断言（含 `TB-9` 与 `gen-modes.test.mjs`），推动整个 `code/` 全量 `npm test` 达到 100% 绿灯（0 失败）！**
+
+---

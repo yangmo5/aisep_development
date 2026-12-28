@@ -1,0 +1,457 @@
+{
+  "auditId": "epoch4-track-b-executable-boundary-audit",
+  "auditedAt": "2026-12-28T18:39:00Z",
+  "auditor": "track-b-auditor",
+  "environment": {
+    "os": "win32",
+    "nodeVersion": "v24.15.0",
+    "studioPort": 4318,
+    "deepSeekHarnessDesktopInstalled": true,
+    "deepSeekHarnessDesktopVersion": "0.3.0-rc.1",
+    "deepSeekHarnessAsarPresent": true,
+    "globalDshCliInPath": true,
+    "globalDshCliVersion": "0.1.1-rc.2",
+    "apiKeyConfiguredInEnvFile": true,
+    "runtimeResolved": {
+      "available": true,
+      "configured": true,
+      "ready": true,
+      "electronRunAsNode": true,
+      "profile": "sdk-minimal",
+      "model": "deepseek-v4-flash",
+      "reasoningEffort": "low",
+      "baseUrl": "https://api.deepseek.com/anthropic"
+    }
+  },
+  "verdict": {
+    "trackBExecutableEndToEnd": true,
+    "singleGuidedKernelBackedStatus": "PASS_LIVE_VERIFIED",
+    "workflowDagKernelBackedStatus": "PASS_LIVE_VERIFIED_WITH_TELEMETRY_AND_INTEGRITY_GAPS",
+    "fullStackSpecStatus": "UNVERIFIED_WITH_ESM_CONTRACT_RISK",
+    "plannedExternalHarnessesStatus": "PLANNED_ONLY_STUBS",
+    "oneCoreTwoModesReuseLevel": "PARTIAL",
+    "productionReadinessSummary": "Track B (deepseek-harness via Desktop SDK stdio JSON-RPC) is genuinely wired and live-executable end-to-end on this machine in both single-guided (46.6s) and workflow-dag (221.1s for 1-entity compact app) modes, passing node tests/acceptance.mjs and independent HTTP boot checks. However, 9 concrete engineering gaps (TB-1..TB-9, including silent Stage 4 ledger/workflow wiring mismatches in kernel-trial.mjs, dropped token usage in workflow-dag, unsealed release-manifest.json turning integrity to 'changed' post-edit, sequential non-parallel wave execution, and partial execution-core.mjs reuse) must be fixed in Epoch 5 before treating Track B workflow-dag as production-grade."
+  },
+  "architectureAudit": {
+    "actualFileLocations": {
+      "executionCore": "code/kernel/orchestration/execution-core.mjs",
+      "workflowCompiler": "code/kernel/orchestration/workflow-compiler.mjs",
+      "orchestrationIndex": "code/kernel/orchestration/index.mjs",
+      "taskDecomposer": "code/kernel/orchestration/task-decomposer.mjs",
+      "dependencyResolver": "code/kernel/orchestration/dependency-resolver.mjs",
+      "processPlanner": "code/kernel/orchestration/process-planner.mjs",
+      "capabilityRouter": "code/kernel/orchestration/capability-router.mjs",
+      "catalogs": "code/kernel/orchestration/catalogs.mjs",
+      "handoffBuilder": "code/kernel/export/handoff.mjs",
+      "exportEntry": "code/kernel/export/index.mjs",
+      "acceptanceGate": "code/kernel/export/acceptance.mjs",
+      "releaseRecord": "code/kernel/export/release-record.mjs",
+      "harnessAdapter": "code/kernel/adapters/harness-adapter.mjs",
+      "deepseekHarnessRunner": "code/kernel/adapters/deepseek-harness-runner.mjs",
+      "studioServerEntry": "code/server/index.mjs",
+      "studioKernelTrial": "code/server/core/kernel-trial.mjs",
+      "studioReleaseManager": "code/server/core/release-manager.mjs",
+      "studioExportModal": "code/shared/studio/kernel-export.js",
+      "studioLibraryUi": "code/studio-prototype/src/KernelLibrary.jsx"
+    },
+    "oneCoreTwoModesReuse": {
+      "computeTopologicalWaves": {
+        "reusedInStage1To3": true,
+        "reusedInStage4": "PARTIAL",
+        "evidence": "workflow-compiler.mjs:255 invokes computeTopologicalWaves(unifiedTasks).length only for the scalar summary.waveCount; graph.waves itself is independently computed by a duplicate Kahn loop in dependency-resolver.mjs:148-174."
+      },
+      "createTaskNode": {
+        "reusedInStage1To3": true,
+        "reusedInStage4": "PARTIAL_WITH_BUG",
+        "evidence": "workflow-compiler.mjs:244-254 builds unifiedTasks via createTaskNode(mode=static), but line 248 reads routed?.skillId instead of routed?.owner, so 100% of unifiedTasks lose their routed skill and fall back to agent='delivery-worker'."
+      },
+      "createSharedWorkspace": {
+        "reusedInStage1To3": true,
+        "reusedInStage4": false,
+        "evidence": "Zero imports or calls in code/kernel/orchestration/workflow-compiler.mjs, code/kernel/export/handoff.mjs, code/kernel/adapters/harness-adapter.mjs, or code/server/core/kernel-trial.mjs. Only called in code/kernel/gen/pipeline.mjs:52,537."
+      },
+      "inheritPreservedArtifacts": {
+        "reusedInStage1To3": true,
+        "reusedInStage4": false,
+        "evidence": "Zero imports or calls in Stage 4 modules. Only called in code/kernel/gen/pipeline.mjs:811."
+      }
+    },
+    "harnessRegistryAdapters": [
+      {
+        "id": "kernel-native",
+        "track": "A",
+        "statusOnThisHost": "active",
+        "implementation": "Real zero-token deterministic export + node tests/acceptance.mjs gate",
+        "canEditFiles": false,
+        "canRunChecks": true
+      },
+      {
+        "id": "deepseek-harness",
+        "track": "B",
+        "statusOnThisHost": "active",
+        "implementation": "Real local Desktop SDK stdio JSON-RPC runner (ELECTRON_RUN_AS_NODE=1 + app.asar @deepseek-ai/dsh-desktop-host/lib/cli.js --profile sdk-minimal); supports single-guided and workflow-dag executionMode and kernel-backed / full-stack-spec strategy",
+        "canEditFiles": true,
+        "canRunChecks": true
+      },
+      {
+        "id": "codex-cli",
+        "track": "B",
+        "statusOnThisHost": "planned",
+        "implementation": "Placeholder stub via createPlannedHarnessAdapter; execute() rejects with HARNESS_NOT_IMPLEMENTED",
+        "canEditFiles": true,
+        "canRunChecks": true
+      },
+      {
+        "id": "claude-code",
+        "track": "B",
+        "statusOnThisHost": "planned",
+        "implementation": "Placeholder stub via createPlannedHarnessAdapter; execute() rejects with HARNESS_NOT_IMPLEMENTED",
+        "canEditFiles": true,
+        "canRunChecks": true
+      },
+      {
+        "id": "antigravity-agent",
+        "track": "B",
+        "statusOnThisHost": "planned",
+        "implementation": "Placeholder stub via createPlannedHarnessAdapter; execute() rejects with HARNESS_NOT_IMPLEMENTED",
+        "canEditFiles": true,
+        "canRunChecks": true
+      }
+    ],
+    "trackAVsTrackBBoundary": {
+      "defaultInRegistry": "deepseek-harness",
+      "defaultInKernelTrialExportAction": "kernel-native (when harnessId omitted in API request)",
+      "defaultInStudioExportModal": "deepseek-harness when active, else kernel-native; strategy defaults to full-stack-spec; executionMode defaults to single-guided",
+      "sharedPreStep": "Both Track A and Track B first run exportApplication() (aisep-release/1) and writeHandoffBundle() (aisep-handoff/1) before invoking harnessRegistry.execute()."
+    }
+  },
+  "megaErpDagCompilationAudit": {
+    "projectId": "p_20261228_796a40",
+    "projectTitle": "集团供应链与质检财务一体化平台",
+    "version": 2,
+    "readOnlySource": "http://127.0.0.1:4318/api/projects/p_20261228_796a40/requirement-space/workbench",
+    "matchesLiveDeliveryApi": true,
+    "metrics": {
+      "roles": 5,
+      "entities": 8,
+      "commands": 14,
+      "queries": 8,
+      "invariants": 8,
+      "qualityContracts": 4,
+      "scenarios": 7,
+      "gaps": 0,
+      "subsystems": 3,
+      "views": 8,
+      "refFields": 7,
+      "enumFields": 5,
+      "crossEntityCommands": 6,
+      "externCount": 0
+    },
+    "subsystems": [
+      { "id": "master_data", "title": "基础主数据", "views": ["materials", "warehouse_zones", "suppliers", "customers"] },
+      { "id": "supply_chain", "title": "供应链交易与库存联动", "views": ["purchase_orders", "sales_orders"] },
+      { "id": "quality_finance", "title": "质检与财务结算", "views": ["quality_checks", "payment_vouchers"] }
+    ],
+    "processPlan": {
+      "primaryNature": "enhancement",
+      "systemType": "enterprise_platform",
+      "complexityTier": "enterprise",
+      "riskLevel": "high",
+      "ambiguityLevel": "low",
+      "methodology": "hybrid_iterative_v_model",
+      "methodologyLabelZh": "混合迭代 V 模型"
+    },
+    "dagSummary": {
+      "dispatchable": true,
+      "blockingIssuesCount": 0,
+      "taskCount": 12,
+      "droppedComponents": ["BE-EXTERN (TASK-DEV-004: not_needed:hasExtern)"],
+      "edgeCount": 25,
+      "edgeFamilyCounts": {
+        "artifact": 19,
+        "stage": 3,
+        "template": 22,
+        "gate": 3,
+        "ambiguity": 0,
+        "resource": 0
+      },
+      "acyclic": true,
+      "cycleNodes": [],
+      "waveCount": 7,
+      "wavesIdenticalBetweenResolverAndExecutionCore": true,
+      "waves": [
+        ["TASK-REQ-001"],
+        ["TASK-ARCH-001", "TASK-ARCH-002", "TASK-ARCH-003"],
+        ["TASK-DEV-001"],
+        ["TASK-DEV-002", "TASK-DEV-003"],
+        ["TASK-DEV-005", "TASK-QA-002"],
+        ["TASK-DEV-006", "TASK-QA-001"],
+        ["TASK-ASM-001"]
+      ],
+      "gammaCoverage": {
+        "coveredObjects": 62,
+        "totalObjects": 62,
+        "ratio": 1,
+        "uncoveredObjects": []
+      },
+      "routedSkillsCount": 9,
+      "infeasibleCount": 0,
+      "unifiedTaskAgentBugObserved": "All 12 unifiedTasks emitted agent='delivery-worker' instead of their routed skill due to workflow-compiler.mjs:248 reading routed?.skillId instead of routed?.owner."
+    },
+    "frozenWorkspaceBundle": {
+      "releaseFormat": "aisep-release/1",
+      "releaseHash": "3ac23e466b04c335b6e60fe25c9b47c6d940de836cad4953a13cff192d55cc71",
+      "integrity": "verified",
+      "releaseFileCount": 30,
+      "handoffFormat": "aisep-handoff/1",
+      "handoffCoreFiles": [
+        { "path": "handoff/contract.json", "bytes": 65585 },
+        { "path": "handoff/presentation.json", "bytes": 46222 },
+        { "path": "handoff/compiled-workflow.json", "bytes": 181639 },
+        { "path": "handoff/quality-contracts.json", "bytes": 933 },
+        { "path": "handoff/HANDOFF.md", "bytes": 6654 },
+        { "path": "handoff/ACCEPTANCE.md", "bytes": 521 }
+      ],
+      "injectedSkillsCount": 9,
+      "injectedSkillsTotalBytes": 258966,
+      "qualityContractsCount": 4
+    },
+    "historicalProductionExportOn4318": {
+      "releaseId": "V2-4e51d6c9-f6f5-407d-8fa4-b4e149da44f7",
+      "track": "A",
+      "harnessId": "kernel-native",
+      "passed": true,
+      "scenarios": 7,
+      "steps": 53,
+      "independentScenarios": 15,
+      "independentSteps": 123,
+      "qualityContracts": "4/4",
+      "httpP95Ms": 2.11,
+      "startupMs": 239.43,
+      "totalRequests": 2460,
+      "acceptanceDurationMs": 38849
+    }
+  },
+  "unitTestAudit": {
+    "trackBAndOrchestrationSuite": {
+      "filesRun": 11,
+      "totalTests": 47,
+      "passed": 42,
+      "failed": 5,
+      "durationMs": 28982,
+      "perFile": [
+        { "file": "kernel/test/stage4-handoff.test.mjs", "passed": 1, "failed": 0 },
+        { "file": "kernel/test/orchestration.test.mjs", "passed": 6, "failed": 0 },
+        { "file": "kernel/test/handoff.test.mjs", "passed": 1, "failed": 0 },
+        { "file": "kernel/test/coord-delivery.test.mjs", "passed": 4, "failed": 0 },
+        { "file": "kernel/test/delivery-record.test.mjs", "passed": 2, "failed": 0 },
+        { "file": "kernel/test/export.test.mjs", "passed": 11, "failed": 0 },
+        { "file": "kernel/test/export-worker.test.mjs", "passed": 5, "failed": 0 },
+        { "file": "kernel/test/kernel-orchestration-ledger.test.mjs", "passed": 3, "failed": 0 },
+        { "file": "kernel/test/kernel-orchestration-supersession.test.mjs", "passed": 2, "failed": 0 },
+        {
+          "file": "kernel/test/context-and-adapters.test.mjs",
+          "passed": 6,
+          "failed": 2,
+          "failures": [
+            {
+              "test": "harness-adapter: registers DeepSeek Harness as primary plus reserved adapters, supports health/execute/abort/register",
+              "classification": "stale_test_assertion",
+              "detail": "Expects 4 adapters starting with ['deepseek-harness','active']; actual has 5 adapters starting with ['kernel-native','active'] followed by ['deepseek-harness','ready'] when DEEPSEEK_API_KEY is absent from process.env."
+            },
+            {
+              "test": "new kernel modules contain zero banned domain vocabulary",
+              "classification": "regex_false_positive_or_naming_collision",
+              "detail": "harness-adapter.mjs contains 'maxRepairs' and 'REPAIR ROUND', which triggers the fixture domain regex /repair/iu (intended for the repair-ticket domain fixture)."
+            }
+          ]
+        },
+        {
+          "file": "kernel/test/kernel-orchestration.test.mjs",
+          "passed": 1,
+          "failed": 3,
+          "failures": [
+            {
+              "test": "Studio enables collaboration without model injection and preserves actual call facts across failure and restart",
+              "classification": "stale_test_assertion",
+              "detail": "Line 105 expects effort='high' on initial call; actual is 'low' after Epoch 2 thinking-effort optimization."
+            },
+            {
+              "test": "A and B attach per-call effort and time to actual model children, without billing their graph parents",
+              "classification": "stale_test_assertion",
+              "detail": "Line 262 expects 3 parent-link entries; actual has 4 model children."
+            },
+            {
+              "test": "independent verification and rendering consume the accepted contract, and installation waits for both",
+              "classification": "stale_test_assertion_or_scheduling_change",
+              "detail": "Line 307 fails 'the two branches did not start together' (5s barrier timeout)."
+            }
+          ]
+        }
+      ]
+    },
+    "overnightEpochRegressionSuite": {
+      "filesRun": 3,
+      "files": [
+        "kernel/test/overnight-epoch1.test.mjs",
+        "kernel/test/overnight-epoch2.test.mjs",
+        "kernel/test/overnight-epoch3.test.mjs"
+      ],
+      "totalTests": 21,
+      "passed": 21,
+      "failed": 0,
+      "durationMs": 218
+    }
+  },
+  "liveDeepSeekHarnessProbes": {
+    "probeB1_singleGuided": {
+      "status": "PASS",
+      "spec": "Tier 1 minimal personal ledger + saving goal (2 entities, 1 role, 3 commands, 2 queries, 2 invariants, 3 K, 1 scenario / 5 steps)",
+      "executionMode": "single-guided",
+      "strategy": "kernel-backed",
+      "model": "deepseek-v4-flash",
+      "reasoningEffort": "low",
+      "maxRepairs": 1,
+      "repairsUsed": 0,
+      "harnessDurationMs": 46640,
+      "totalWallMs": 47077,
+      "usage": {
+        "inputTokens": 59438,
+        "outputTokens": 7939,
+        "cacheReadTokens": 505344,
+        "cacheWriteTokens": 0,
+        "totalTokens": 572721
+      },
+      "traceCount": 49,
+      "uiBytesBefore": 127533,
+      "uiBytesAfter": 128414,
+      "uiModified": true,
+      "acceptance": {
+        "passed": true,
+        "exitCode": 0,
+        "durationMs": 1182,
+        "scenarios": 1,
+        "steps": 5,
+        "qualityContractsPassed": 3,
+        "qualityContractsTotal": 3,
+        "httpP95Ms": 160.44
+      },
+      "bootAndHealthCheck": {
+        "ok": true,
+        "homeStatus": 200,
+        "unauthMeStatus": 401
+      }
+    },
+    "probeB2_workflowDag": {
+      "status": "PASS_WITH_OBSERVED_DEFECTS",
+      "spec": "Compact 1-entity note tracker (1 entity, 1 role, 1 command, 1 query, 3 K, 1 scenario / 2 steps) -> 7 DAG tasks / 6 waves",
+      "executionMode": "workflow-dag",
+      "strategy": "kernel-backed",
+      "model": "deepseek-v4-flash",
+      "reasoningEffort": "low",
+      "harnessDurationMs": 221078,
+      "totalWallMs": 221503,
+      "traceCount": 214,
+      "usageReportedInReceipt": null,
+      "receiptHasUsageField": false,
+      "uiBytesBefore": 120681,
+      "uiBytesAfter": 120750,
+      "uiModified": true,
+      "releaseIntegrityBefore": "verified",
+      "releaseIntegrityAfter": "changed",
+      "taskExecutions": [
+        { "taskId": "TASK-REQ-001", "component": "REQ-SPEC", "stage": "requirement", "executor": "kernel-auto", "status": "completed", "durationMs": 1 },
+        { "taskId": "TASK-DEV-001", "component": "BE-STORAGE", "stage": "implementation", "executor": "deepseek-harness", "status": "completed", "durationMs": 69850 },
+        { "taskId": "TASK-DEV-002", "component": "BE-ENGINE", "stage": "implementation", "executor": "deepseek-harness", "status": "completed", "durationMs": 55053 },
+        { "taskId": "TASK-DEV-005", "component": "UI-WORKSPACE", "stage": "implementation", "executor": "deepseek-harness", "status": "completed", "durationMs": 95054 },
+        { "taskId": "TASK-QA-002", "component": "QA-QUALITY", "stage": "verification", "executor": "kernel-auto", "status": "completed", "durationMs": 1 },
+        { "taskId": "TASK-QA-001", "component": "QA-SCENARIOS", "stage": "verification", "executor": "kernel-auto", "status": "completed", "durationMs": 0 },
+        { "taskId": "TASK-ASM-001", "component": "ASM-SYSTEM", "stage": "delivery", "executor": "kernel-auto", "status": "completed", "durationMs": 1 }
+      ],
+      "acceptance": {
+        "passed": true,
+        "exitCode": 0,
+        "durationMs": 1118,
+        "scenarios": 1,
+        "steps": 2,
+        "qualityContractsPassed": 3,
+        "qualityContractsTotal": 3
+      },
+      "bootAndHealthCheck": {
+        "ok": true,
+        "homeStatus": 200,
+        "unauthMeStatus": 401
+      },
+      "observedDefectsDuringLiveRun": [
+        "release-manifest.json is not re-sealed after Track B edits ui/index.html -> inspectRelease() degrades from 'verified' to 'changed'.",
+        "workflow-dag drops run.usage completely (receiptHasUsageField=false), leaving token consumption unmeasured.",
+        "Under kernel-backed strategy, TASK-DEV-001 and TASK-DEV-002 still spawned 2 full DeepSeek Harness processes taking 124.9s just to inspect untouched kernel files."
+      ]
+    }
+  },
+  "defectsAndEpoch5ActionList": [
+    {
+      "id": "TB-1",
+      "severity": "high",
+      "location": "code/server/core/kernel-trial.mjs:774-839",
+      "title": "Stage 4 export ledger reads non-existent handoff.compiledWorkflow and mismatched taskExecution fields (ok/skill/wave)",
+      "impact": "Module B/C plan node and delivery-orchestrator ledger entries are never recorded (writeHandoffBundle returns .workflow, not .compiledWorkflow); every workflow-dag task is erroneously recorded as status='failed' with Wave '-' because harness-adapter emits {status, skillId} without {ok, skill, wave}."
+    },
+    {
+      "id": "TB-2",
+      "severity": "high",
+      "location": "code/kernel/adapters/harness-adapter.mjs:306-340",
+      "title": "workflow-dag drops token usage telemetry and lacks repair loop & parallel wave dispatch",
+      "impact": "All tokens consumed by workflow-dag sub-invocations are discarded (receiptHasUsageField=false); ready wave tasks execute sequentially instead of respecting maxConcurrent / runningTasks; failed acceptance cannot trigger bounded repair rounds."
+    },
+    {
+      "id": "TB-3",
+      "severity": "high",
+      "location": "code/kernel/export/release-record.mjs:76-82,163-165 & code/kernel/adapters/harness-adapter.mjs",
+      "title": "Post-harness edits invalidate aisep-release/1 integrity without re-sealing or recording a Track B post-build manifest",
+      "impact": "Every successful Track B UI/code edit turns inspectRelease() to 'changed' ('源码已变动' in Studio) and causes recordReleaseCheck() inside tests/acceptance.mjs to silently skip writing checks/acceptance.json for the post-edit hash."
+    },
+    {
+      "id": "TB-4",
+      "severity": "medium",
+      "location": "code/kernel/orchestration/workflow-compiler.mjs:244-255 & code/kernel/adapters/harness-adapter.mjs",
+      "title": "Incomplete 'One Core, Two Planning Modes' unification in Stage 4",
+      "impact": "workflow-compiler.mjs:248 uses routed?.skillId (undefined) instead of routed?.owner so all unifiedTasks get agent='delivery-worker'; computeTopologicalWaves (line 255) only calculates a scalar count while dependency-resolver.mjs duplicates Kahn layering; createSharedWorkspace and inheritPreservedArtifacts are unused in Stage 4."
+    },
+    {
+      "id": "TB-5",
+      "severity": "medium",
+      "location": "code/server/index.mjs:248-262 vs code/kernel/adapters/deepseek-harness-runner.mjs:36-53",
+      "title": "Harness detection vs runner invocation mismatch for CLI-only machines",
+      "impact": "server/index.mjs treats AISEP_DSH_BIN or PATH 'dsh' CLI (v0.1.1-rc.2) as detected, but deepseek-harness-runner.mjs only spawns Desktop DeepSeek Harness.exe + app.asar (or explicit AISEP_DSH_COMMAND + AISEP_DSH_ENTRY)."
+    },
+    {
+      "id": "TB-6",
+      "severity": "medium",
+      "location": "code/kernel/export/handoff.mjs:92-95 vs code/kernel/export/acceptance.mjs:8-12",
+      "title": "full-stack-spec boundary mismatch with acceptance.mjs internal ESM imports",
+      "impact": "HANDOFF.md promises free full-stack rewrite as long as HTTP routes match, but tests/acceptance.mjs directly imports internal ESM exports from app/server.mjs, app/accounts.mjs, app/local.mjs, and app/release-record.mjs."
+    },
+    {
+      "id": "TB-7",
+      "severity": "medium",
+      "location": "code/kernel/adapters/harness-adapter.mjs:287-308",
+      "title": "workflow-dag spawns redundant DSH sessions for frozen kernel stages under kernel-backed strategy",
+      "impact": "Even when kernel-backed forbids modifying runtime/ and app/server.mjs, workflow-dag invokes full DSH sessions for ARCH-* and BE-* tasks (124.9s wasted on a 1-entity app; projected 8-12 min on 8-entity Mega-ERP)."
+    },
+    {
+      "id": "TB-8",
+      "severity": "low",
+      "location": "code/kernel/orchestration/catalogs.mjs:165 & code/kernel/orchestration/task-decomposer.mjs:97",
+      "title": "Typo 'TASK-ARCH-WORKFLOW' in BE-ENGINE.dependsHint silently dropped by task-decomposer",
+      "impact": "Should be 'TASK-ARCH-002'; currently masked by the artifact edge on workflow_state_model.md."
+    },
+    {
+      "id": "TB-9",
+      "severity": "low",
+      "location": "code/kernel/test/context-and-adapters.test.mjs & code/kernel/test/kernel-orchestration.test.mjs",
+      "title": "5 failing assertions across Track B / orchestration test files",
+      "impact": "2 stale/false-positive failures in context-and-adapters.test.mjs (4 vs 5 adapters; 'maxRepairs' matching /repair/iu) and 3 stale Epoch 1 assertions in kernel-orchestration.test.mjs."
+    }
+  ]
+}

@@ -464,3 +464,21 @@ test('Track-A: deepseek-flash keeps productDraft/productReview low on first pass
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Shared Platform Invariants: all 4 requirement agents derive from one SSOT within size budgets', async () => {
+  const { PLATFORM_INVARIANTS, sharedPlatformGuidance } = await import('../gen/platform-invariants.mjs');
+  const { productDraftPrompt, productReviewPrompt } = await import('../gen/product-review.mjs');
+  const { buildContractPrompt } = await import('../gen/prompts.mjs');
+
+  assert.ok(productDraftPrompt.includes(PLATFORM_INVARIANTS.hostManagedAuth.compact));
+  assert.ok(Buffer.byteLength(productDraftPrompt, 'utf8') < 1800, 'productDraftPrompt must stay well below 2 KB');
+  assert.ok(productReviewPrompt.includes(sharedPlatformGuidance('productReview')));
+  assert.ok(productReviewPrompt.length < 2300, 'productReviewPrompt must stay below 2300 chars');
+
+  const contractText = buildContractPrompt({ includeClarification: false });
+  assert.ok(contractText.includes(sharedPlatformGuidance('contract')));
+  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.defaultOrderById.rule));
+  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.singleQueryById.rule));
+  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.noTrimEmptyString.rule));
+  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.guardVsTypeRef.rule));
+});

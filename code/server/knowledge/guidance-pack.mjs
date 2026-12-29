@@ -185,7 +185,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'rule',
-      text: '时段预约防撞期：仅建资源与预约实体；守卫校验end>start，防撞期exists谓词必须同时包含同资源相等（["eq",["row","roomId"],["input","roomId"]]或对应房间字段相等，严禁漏写房间相等条件导致跨会议室误拦）、同日期、status==active及start<existing.end && end>existing.start，允许首尾相接；严禁now()校验、计时器、提前天数窗或30分钟取模；取消命令守卫须显式校验["eq",["row","_createdBy"],["actor.id"]]（或管理员角色），严禁其他普通成员取消他人预约，已取消记录不得阻塞重约。',
+      text: '时段预约防撞期：仅建会议室与预约两实体，预约用显式起止时间（禁单列固定时段枚举）；新建预约须为无target的insert（接收roomId引用、日期、start/end），守卫校验end>start，防撞期exists谓词用["eq",["row","roomId"],["input","roomId"]]与输入参数比对（严禁在exists内写["row","_id"]致误拦其他房间），且限定同日、status==active与start<existing.end && end>existing.start，允许首尾相接；严禁now()/计时器/提前窗/30分钟取模；必须提供按_id取消命令，守卫校验["eq",["row","_createdBy"],["actor.id"]]（或管理员），取消后不阻塞重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {

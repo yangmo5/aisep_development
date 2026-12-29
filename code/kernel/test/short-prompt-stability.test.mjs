@@ -689,14 +689,14 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
   assert.ok(packs.S4.layers.L2.matchedPractices.some((p) => p.id === 'interval-policy'));
   assert.ok(packs.S4.layers.L2.matchedClauses.some((c) => c.clauseId === 'enterprise_workflow_app:booking-intervals'));
   const s4Rule = packs.S4.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  assert.match(s4Rule, /无target的insert/u);
   assert.match(s4Rule, /\["eq",\["row","roomId"\],\["input","roomId"\]\]/u);
   assert.match(s4Rule, /status==active/u);
   assert.match(s4Rule, /start<existing\.end && end>existing\.start/u);
-  assert.match(s4Rule, /严禁漏写房间相等条件导致跨会议室误拦/u);
+  assert.match(s4Rule, /严禁在exists内写\["row","_id"\]致误拦其他房间/u);
   assert.match(s4Rule, /now\(\)/u);
   assert.match(s4Rule, /\["eq",\["row","_createdBy"\],\["actor\.id"\]\]/u);
-  assert.match(s4Rule, /严禁其他普通成员取消他人预约/u);
-  assert.match(s4Rule, /已取消记录不得阻塞重约/u);
+  assert.match(s4Rule, /取消后不阻塞重约/u);
   assert.ok(!s4Rule.endsWith('…'), 'S4 booking-intervals rule must not be truncated');
   assert.ok(packs.S4.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
@@ -1054,6 +1054,7 @@ test('Phase 3.9 Fix 2: guidance-pack emits zero _actor substrings across S1-S6 +
 
   const s4Rule = s4Pack.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
   const s4Verify = s4Pack.slices.verificationChecks.find((v) => v.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  assert.ok(s4Rule.includes('无target的insert'));
   assert.ok(s4Rule.includes('["eq",["row","roomId"],["input","roomId"]]'));
   assert.ok(s4Rule.includes('["eq",["row","_createdBy"],["actor.id"]]'));
   assert.ok(s4Verify.includes('["eq",["row","_createdBy"],["actor.id"]]'));
@@ -1072,8 +1073,8 @@ test('Phase 3.9 Fix 2: guidance-pack emits zero _actor substrings across S1-S6 +
   assert.ok(s3Verify.includes('进行中或已结束任意状态'));
 });
 
-test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEFAULT_MAX_RETRIES (3) with exponential backoff and Retry-After support', async () => {
-  assert.equal(DEFAULT_MAX_RETRIES, 3);
+test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEFAULT_MAX_RETRIES (4) with exponential backoff and Retry-After support', async () => {
+  assert.equal(DEFAULT_MAX_RETRIES, 4);
 
   const okResponse = () => ({
     ok: true,
@@ -1086,7 +1087,7 @@ test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEF
     }),
   });
 
-  // 1. Exponential backoff without Retry-After: 3 retries (4 attempts total) -> sleeps [1500, 3000, 6000]
+  // 1. Exponential backoff without Retry-After: 4 retries (5 attempts total) -> sleeps [2000, 4000, 8000, 12000]
   const sleeps1 = [];
   let attempts1 = 0;
   const client1 = new OpenAIChatClient({
@@ -1096,7 +1097,7 @@ test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEF
     sleep: async (ms) => { sleeps1.push(ms); },
     fetchImpl: async () => {
       attempts1 += 1;
-      if (attempts1 <= 3) {
+      if (attempts1 <= 4) {
         return { ok: false, status: 429, headers: new Headers(), text: async () => 'rate limited' };
       }
       return okResponse();
@@ -1104,10 +1105,10 @@ test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEF
   });
   const res1 = await client1.chat([{ role: 'user', content: 'hi' }]);
   assert.equal(res1.content, 'ok');
-  assert.equal(attempts1, 4);
-  assert.deepEqual(sleeps1, [1500, 3000, 6000]);
+  assert.equal(attempts1, 5);
+  assert.deepEqual(sleeps1, [2000, 4000, 8000, 12_000]);
 
-  // 2. Respects numeric Retry-After on HTTP 429 and 503 (capped at 10_000ms)
+  // 2. Respects numeric Retry-After on HTTP 429 and 503 (capped at 12_000ms)
   const sleeps2 = [];
   let attempts2 = 0;
   const client2 = new OpenAIChatClient({
@@ -1129,9 +1130,9 @@ test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEF
   const res2 = await client2.chat([{ role: 'user', content: 'hi' }]);
   assert.equal(res2.content, 'ok');
   assert.equal(attempts2, 3);
-  assert.deepEqual(sleeps2, [4000, 10_000]);
+  assert.deepEqual(sleeps2, [4000, 12_000]);
 
-  // 3. Exhausts all 4 attempts (3 retries) on persistent HTTP 503 and throws ModelRequestError
+  // 3. Exhausts all 5 attempts (4 retries) on persistent HTTP 503 and throws ModelRequestError
   const sleeps3 = [];
   let attempts3 = 0;
   const client3 = new OpenAIChatClient({
@@ -1148,6 +1149,6 @@ test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEF
     client3.chat([{ role: 'user', content: 'hi' }]),
     (err) => err?.status === 503 && err?.retryable === true,
   );
-  assert.equal(attempts3, 4);
-  assert.deepEqual(sleeps3, [1500, 3000, 6000]);
+  assert.equal(attempts3, 5);
+  assert.deepEqual(sleeps3, [2000, 4000, 8000, 12_000]);
 });

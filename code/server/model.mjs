@@ -9,7 +9,7 @@ import { resolveModelEffort } from './model-registry.mjs';
 export const DEFAULT_MODEL = 'deepseek-flash';
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_TIMEOUT_MS = 240_000;
-export const DEFAULT_MAX_RETRIES = 3;
+export const DEFAULT_MAX_RETRIES = 4;
 export const MAX_REQUEST_TIMEOUT_MS = 600_000;
 // Safe local response-processing categories, never provider text or body excerpts.
 export const MODEL_RESPONSE_FAILURE_CATEGORIES = Object.freeze([
@@ -411,7 +411,7 @@ export class OpenAIChatClient {
       lastError = result.error;
       const canRetry = attempt < maxAttempts - 1 && result.retryable;
       if (!canRetry) throw lastError;
-      const backoffMs = result.retryAfterMs ?? Math.min(10_000, 1500 * (2 ** attempt));
+      const backoffMs = result.retryAfterMs ?? Math.min(12_000, 2000 * (2 ** attempt));
       await this.sleep(backoffMs);
     }
     throw lastError || new ModelRequestError("Model request failed", { code: 'unknown' });
@@ -587,7 +587,7 @@ export class OpenAIChatClient {
             if (/^\d+(?:\.\d+)?$/u.test(trimmed)) {
               const sec = Number(trimmed);
               if (Number.isFinite(sec) && sec >= 0) {
-                retryAfterMs = Math.min(10_000, Math.round(sec * 1000));
+                retryAfterMs = Math.min(12_000, Math.round(sec * 1000));
               }
             }
           }

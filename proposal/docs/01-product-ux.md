@@ -1,6 +1,6 @@
 # 01 · AISEP 产品定位与双视角交互规范
 
-关联文档：[总纲 v10](../2026-12-26-aisep-proposal-v10.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 递进案例与验收](03-cases-and-acceptance.md) · [周会原始纪要](../meeting/AISEP周会-元宝笔记.txt) · [桌面交互约定](../../code/docs/ui/DESIGN.md)
+关联文档：[总纲 v11](../2026-12-29-aisep-proposal-v11.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 递进案例与验收](03-cases-and-acceptance.md) · [周会原始纪要](../meeting/AISEP周会-元宝笔记.txt) · [桌面交互约定](../../code/docs/ui/DESIGN.md)
 
 ---
 

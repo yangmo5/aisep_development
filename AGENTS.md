@@ -2,7 +2,7 @@
 
 ## 先看什么
 
-以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [v10](proposal/2026-12-26-aisep-proposal-v10.md)），再按需查阅其下三份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
+以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [v11](proposal/2026-12-29-aisep-proposal-v11.md)），再按需查阅其下三份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
 
 ## 与项目负责人协作
 

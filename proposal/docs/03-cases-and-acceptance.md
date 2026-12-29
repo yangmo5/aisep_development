@@ -1,6 +1,6 @@
 # 03 · 递进案例、6 幕演示与泛化评测基线
 
-关联文档：[总纲 v10](../2026-12-26-aisep-proposal-v10.md) · [01 产品与交互规范](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [冻结阶梯输入](../../code/kernel/ladder/board/) · [6 幕可执行脚本](../../code/kernel/ladder/board/showcase-6act.mjs)
+关联文档：[总纲 v11](../2026-12-29-aisep-proposal-v11.md) · [01 产品与交互规范](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [冻结阶梯输入](../../code/kernel/ladder/board/) · [6 幕可执行脚本](../../code/kernel/ladder/board/showcase-6act.mjs)
 
 ---
 

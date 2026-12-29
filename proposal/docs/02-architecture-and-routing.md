@@ -1,6 +1,6 @@
 # 02 · AISEP 内核契约、自主智能路由与动态编排架构
 
-关联文档：[总纲 v10](../2026-12-26-aisep-proposal-v10.md) · [01 产品与交互规范](01-product-ux.md) · [03 递进案例与验收](03-cases-and-acceptance.md) · [研究论文](../../paper/AISEP.pdf) · [内核约束](../../code/kernel/AGENTS.md)
+关联文档：[总纲 v11](../2026-12-29-aisep-proposal-v11.md) · [01 产品与交互规范](01-product-ux.md) · [03 递进案例与验收](03-cases-and-acceptance.md) · [研究论文](../../paper/AISEP.pdf) · [内核约束](../../code/kernel/AGENTS.md)
 
 ---
 

@@ -136,7 +136,7 @@ function buildIntakeChecks({ text = '', moduleA, matchedClauses, matchedPractice
   if (hasBookingIntervals) {
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
-      text: '时段预约澄清聚焦首尾相接边界与取消释放归属；首项推荐须采用“日期+任意起止时间（start/end）”与“发起人本人可取消并立即释放时段”，勿默认推荐固定死时段槽。',
+      text: '时段预约澄清限2题，优先覆盖（1）任意起止时间与相邻首尾相接口径（首项推荐允许首尾相接）、（2）取消与释放归属（首项推荐发起人本人可取消并立即释放时段）；会议室清单维护可默认新建入口，勿默认推荐固定死时段槽。',
     });
   }
   let ambiguityCount = 0;
@@ -192,7 +192,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'rule',
-      text: '时段预约防撞期：仅建会议室与预约两实体，预约用显式起止时间（禁单列固定时段枚举）；新建预约须为无target的insert（roomId入参用ref(Room)类型并带日期、start/end），守卫校验end>start，防撞期exists谓词用["eq",["row","roomId"],["input","roomId"]]与输入参数比对（严禁在exists内写["row","_id"]致误拦其他房间），且限定同日、status==active与start<existing.end && end>existing.start，允许首尾相接；严禁now()/计时器/提前窗/30分钟取模；必须提供按_id取消命令，守卫校验["eq",["row","_createdBy"],["actor.id"]]（或管理员），取消后不阻塞重约。',
+      text: '时段预约防撞期：仅建会议室与预约两实体，必须含新建会议室命令(createRoom)、无target的insert新建预约命令(roomId用ref(Room)并带日期与显式start/end，禁固定时段枚举)及按_id取消命令(cancelBooking)；守卫校验end>start，防撞期exists谓词用["eq",["row","roomId"],["input","roomId"]]比对（严禁在exists内写["row","_id"]致误拦其他房间），限定同日、status==active与start<existing.end && end>existing.start，严格允许首尾相接；严禁now()/计时器/提前窗/30分钟取模；取消守卫校验["eq",["row","_createdBy"],["actor.id"]]（或管理员），取消后不阻塞重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {

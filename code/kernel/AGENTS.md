@@ -1,6 +1,6 @@
 # `code/kernel/` 工作约定
 
-本目录承载 AISEP 的新主路径：**一个业务内核，两个出口**。开发顺序、接口设计、留言板阶梯和每张任务卡的完成标准见[内核与留言板阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+本目录承载 AISEP 的新主路径：**一个业务内核，两个出口**。架构路由、接口设计与递进验收标准见[架构与自主路由规范](../../proposal/docs/02-architecture-and-routing.md)与[递进案例与验收](../../proposal/docs/03-cases-and-acceptance.md)。
 
 ## 目录分工
 

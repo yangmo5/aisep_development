@@ -44,7 +44,7 @@ flowchart LR
 对齐论文 §3.5–§3.8（`Task Decomposer` → `Dependency Resolver` 6 类依赖边 → `Capability Router` → `Workflow Compiler`），**由协调者根据项目真实状态指纹自主决策，严禁要求用户手选模式或画固定 5 阶段模板**。
 
 ### 3.1 真实项目状态指纹（`assessTurnStrategy`）
-协调者在 `code/kernel/gen/thinking-mode.mjs` + `pipeline.mjs` 与 `code/agent-v1/server/core/kernel-trial.mjs` 联合读取：`isInitial`、是否有既有契约、试用库/正式库真实存量记录计数（`historyScope`，未知与零严格区分）、角色数、实体/命令数、选中元素引用、是否纯问答/纯外观、是否存在未明存量处置或高歧义、是否有前序反例失败、是否已批准方案。
+协调者在 `code/kernel/gen/thinking-mode.mjs` + `pipeline.mjs` 与 `code/server/core/kernel-trial.mjs` 联合读取：`isInitial`、是否有既有契约、试用库/正式库真实存量记录计数（`historyScope`，未知与零严格区分）、角色数、实体/命令数、选中元素引用、是否纯问答/纯外观、是否存在未明存量处置或高歧义、是否有前序反例失败、是否已批准方案。
 
 ### 3.2 自主策略与变体执行形态
 
@@ -68,6 +68,6 @@ flowchart LR
 - **独立盲测预期（K9）**：独立校验只看用户原话、实答与契约公开接口（不看实现 `guard/where/effects`），针对正例、拒绝后无写入、跨身份同一记录前后可见性、未受影响对照记录执行核对；防止作者和校验器一起理解错。
 - **精简后的代码布局（2026-12-25 瘦身实况）**：
   - `code/kernel/{runtime,gen,export,client,ladder,test}/`：核心业务内核、自主生成管线、零依赖导出器、沙箱客户端与 1,045+ 单元测试。
-  - `code/agent-v1/`（已由 1,609 文件瘦身至 **46 文件 / 0.64 MB**）：679 行精炼 Kernel HTTP 服务（`server/index.mjs`）、原子项目存储（支持归档与释放 SQLite 后彻底删除）、`kernel-*` 试用/编排/视觉模型服务、最佳实践知识检索与共享词汇工具。
+  - `code/server/` 与 `code/shared/`（原 `agent-v1/` 过渡层已于瘦身中清理移除）：精炼的 Kernel HTTP 服务（`server/index.mjs`）、原子项目存储（支持归档与释放 SQLite 后彻底删除）、`kernel-*` 试用/编排/知识库服务、模型能力注册表及共享 Studio 工具。
   - `code/studio-prototype/`：React + Vite 桌面工作台前端与离线单文件构建。
   - `code/software_engineering_templates/`：供最佳实践检索与知识库视图读取的模板素材。

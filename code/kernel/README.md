@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。[React Studio](../README.md) 默认新建内核项目。传统入口可设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel`，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。[React Studio](../README.md) 全部项目默认使用内核；架构路由与阶梯验收见[架构与自主路由规范](../../proposal/docs/02-architecture-and-routing.md)和[递进案例与验收](../../proposal/docs/03-cases-and-acceptance.md)。
 
 ## Studio 首轮理解
 

@@ -2,7 +2,7 @@
 
 ## 题目和入口
 
-外部题目遵循[出题简报第 4、5 节](../../../proposal/plans/2026-12-21-generalization-benchmark-brief.md)。从仓库根目录运行 [bench.mjs](bench.mjs) 会使用 Studio 的模型配置和本机桌面 Chrome。请把题集和输出放在两个分开的目录。留出集由负责人按简报规定启用，题目、生成物和逐步结果均留在本地。
+外部题目遵循[泛化评测口径](../../../proposal/docs/03-cases-and-acceptance.md)。从仓库根目录运行 [bench.mjs](bench.mjs) 会使用 Studio 的模型配置和本机桌面 Chrome。请把题集和输出放在两个分开的目录。留出集由负责人按约定启用，题目、生成物和逐步结果均留在本地。
 
 ```powershell
 node code/kernel/ladder/bench.mjs --set <题库目录> --runs 3 --out <空目录>

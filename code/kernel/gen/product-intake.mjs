@@ -155,9 +155,18 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
   const { attempts, ...intake } = await checked({ ask, dir, stage:'productReview', data, parse:parseUnique,
     invalidCode:'PRODUCT_REVIEW_INVALID', prompt,
     retryPrompt:prompt + '\n根据 failure 修正 previousOutput，重新返回完整审查结果。保留原话约束。',
+    maxRetries: compactRestraint ? 2 : 1,
     extraOptions: Object.keys(reviewOptions).length ? reviewOptions : undefined,
     check(value) {
       const result = readIntake(value, text);
+      if (compactRestraint && result.decisions.length > 2) {
+        throw problem('QUESTION_INVALID', {
+          diagnostic: {
+            path: 'decisions',
+            reason: '简洁首轮需求最多保留 2 道核心业务问题；请合并重复分歧，将未提及的外围扩展项在 choices 中标为 outside 或 deferred，只保留最关键的 1 到 2 题。',
+          },
+        });
+      }
       const understanding = traceReview({ text, notes, value, decisions:result.decisions, evidence:intakeEvidence });
       if (understanding) result.understanding = understanding;
       if (Array.isArray(trace)) result.knowledge = trace;

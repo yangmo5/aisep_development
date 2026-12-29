@@ -651,16 +651,27 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
   assert.ok(packs.S1.layers.L2.matchedTemplates.some((t) => t.id === 'inventory_management'));
   assert.ok(packs.S1.layers.L2.matchedPractices.some((p) => p.id === 'stock-retry'));
   assert.ok(packs.S1.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
-  assert.ok(packs.S1.slices.contractRules.some((r) => r.sourceId === 'inventory_management:compact-single-item'));
+  const s1Rule = packs.S1.slices.contractRules.find((r) => r.sourceId === 'inventory_management:compact-single-item')?.text ?? '';
+  assert.match(s1Rule, /整数初始库存（>=0/u);
+  assert.match(s1Rule, /严禁强制单独期初建账步骤或小数精度配置/u);
+  assert.match(s1Rule, /stock>=qty/u);
+  assert.match(s1Rule, /真实写权限隔离/u);
+  assert.ok(!s1Rule.endsWith('…'), 'S1 compact-single-item rule must not be truncated');
 
-  // S2: expense_reimbursement + tightened flat 3-role rule (no supervisorId/hierarchy) + verification
+  // S2: expense_reimbursement + tightened flat 3-role rule (no boss/guest/outsider/finance_lead/supervisorId/dup-gate) + verification
   assert.ok(packs.S2.layers.L2.matchedTemplates.some((t) => t.id === 'expense_reimbursement'));
   assert.ok(packs.S2.layers.L2.matchedPractices.some((p) => p.id === 'guarded-transitions'));
   assert.ok(packs.S2.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
   const s2Rule = packs.S2.slices.contractRules.find((r) => r.sourceId === 'expense_reimbursement')?.text ?? '';
   assert.match(s2Rule, /employee\/manager\/finance/u);
+  assert.match(s2Rule, /单一报销单实体/u);
+  assert.match(s2Rule, /boss\/guest\/outsider\/finance_lead/u);
   assert.match(s2Rule, /supervisorId/u);
+  assert.match(s2Rule, /重复确认闸门/u);
   assert.match(s2Rule, /_createdBy==_actor/u);
+  assert.match(s2Rule, /approved/u);
+  assert.match(s2Rule, /paid（不可逆终态/u);
+  assert.ok(!s2Rule.endsWith('…'), 'S2 expense_reimbursement rule must not be truncated');
 
   // S3: live-interactive-console + game-scoring-rules + reset 0:0/active/clear-winner rule
   assert.equal(packs.S3.slices.uiHints.patternId, 'live-interactive-console');
@@ -670,13 +681,19 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
   assert.match(s3Rule, /0:0.*active.*清空胜者/u);
   assert.ok(packs.S3.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S4: interval-policy + booking-intervals + active-only overlap & forbid timers/now()/30-min
+  // S4: interval-policy + booking-intervals + same-room exists predicate + explicit _createdBy==_actor cancel guard
   assert.ok(packs.S4.layers.L2.matchedPractices.some((p) => p.id === 'interval-policy'));
   assert.ok(packs.S4.layers.L2.matchedClauses.some((c) => c.clauseId === 'enterprise_workflow_app:booking-intervals'));
   const s4Rule = packs.S4.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  assert.match(s4Rule, /roomId==input\.roomId/u);
+  assert.match(s4Rule, /status==active/u);
   assert.match(s4Rule, /start<existing\.end && end>existing\.start/u);
+  assert.match(s4Rule, /严禁遗漏资源相等而误拦其他房间/u);
   assert.match(s4Rule, /now\(\)/u);
+  assert.match(s4Rule, /\['eq',\['row','_createdBy'\],'_actor'\]/u);
+  assert.match(s4Rule, /严禁其他普通成员取消他人预约/u);
   assert.match(s4Rule, /已取消记录不得阻塞重约/u);
+  assert.ok(!s4Rule.endsWith('…'), 'S4 booking-intervals rule must not be truncated');
   assert.ok(packs.S4.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
   // S5: ticket_service_desk + 4-stage lifecycle rule & verification
@@ -747,4 +764,104 @@ test('Phase 3.5 Fix D: pipeline.mjs stays < 900 lines and honors configured maxS
     { code: 'CONTRACT_INVALID' },
   );
   assert.equal(calls2, 2, 'Orchestrated run with maxSelfHealRounds=1 must stop after 1 retry (2 attempts total)');
+});
+
+test('Phase 3.7: reviewProduct enforces hard 2-question cap only when compact-intake-restraint is active', async t => {
+  const makeQuestion = (n) => ({
+    text: `核心业务问题 ${n}？`,
+    options: [`方案 ${n}A`, `方案 ${n}B`],
+    reason: `方案 ${n}A 结果更明确。`,
+  });
+
+  // 1. compactRestraint=true: rejects 3 questions on attempt 1 with QUESTION_INVALID diagnostic, succeeds on retry with 2 questions
+  const dir1 = dirname(tempFile(t));
+  let reviewAttempts1 = 0;
+  const retryFailures1 = [];
+  const res1 = await reviewProduct({
+    dir: dir1,
+    text: '简洁团队流程测试需求。',
+    reviewContext: () => ({
+      practices: [],
+      checks: ['基础检查'],
+      templateChecks: [{ sourceId: 'compact-intake-restraint', text: '简洁需求追问收敛：最多0-2题。' }],
+    }),
+    receive,
+    checked,
+    ask: async (stage, _prompt, payload) => {
+      if (stage === 'productDraft') return '主流程草案。\n@ 边界1\n@ 边界2\n@ 边界3';
+      reviewAttempts1 += 1;
+      if (payload?.failure) retryFailures1.push(payload.failure);
+      if (reviewAttempts1 === 1) {
+        return JSON.stringify({
+          brief: '简洁业务理解。',
+          decisions: [makeQuestion(1), makeQuestion(2), makeQuestion(3)],
+          choices: [],
+        });
+      }
+      return JSON.stringify({
+        brief: '简洁业务理解。',
+        decisions: [makeQuestion(1), makeQuestion(2)],
+        choices: [],
+      });
+    },
+  });
+  assert.equal(reviewAttempts1, 2);
+  assert.equal(retryFailures1.length, 1);
+  assert.equal(retryFailures1[0].path, 'decisions');
+  assert.match(retryFailures1[0].reason, /最多保留 2 道核心业务问题/u);
+  assert.equal(res1.decisions.length, 2);
+
+  // 2. compactRestraint=true: allows up to maxRetries=2 (3 total attempts) before failing with PRODUCT_REVIEW_INVALID
+  const dir2 = dirname(tempFile(t));
+  let reviewAttempts2 = 0;
+  await assert.rejects(
+    reviewProduct({
+      dir: dir2,
+      text: '简洁团队流程测试需求。',
+      reviewContext: () => ({
+        practices: [],
+        checks: ['基础检查'],
+        templateChecks: [{ sourceId: 'compact-intake-restraint', text: '简洁需求追问收敛：最多0-2题。' }],
+      }),
+      receive,
+      checked,
+      ask: async (stage) => {
+        if (stage === 'productDraft') return '主流程草案。\n@ 边界1\n@ 边界2\n@ 边界3';
+        reviewAttempts2 += 1;
+        return JSON.stringify({
+          brief: '简洁业务理解。',
+          decisions: [makeQuestion(1), makeQuestion(2), makeQuestion(3)],
+          choices: [],
+        });
+      },
+    }),
+    (err) => err?.code === 'PRODUCT_REVIEW_INVALID' && err?.attempts === 3 && err?.failure?.path === 'decisions',
+  );
+  assert.equal(reviewAttempts2, 3);
+
+  // 3. compactRestraint=false: accepts 3-4 questions cleanly on attempt 1 without rejecting
+  const dir3 = dirname(tempFile(t));
+  let reviewAttempts3 = 0;
+  const res3 = await reviewProduct({
+    dir: dir3,
+    text: '完整多模块复杂需求测试，不触发简洁收敛约束。',
+    reviewContext: () => ({
+      practices: [],
+      checks: ['基础检查'],
+      templateChecks: [{ sourceId: 'other-template', text: '普通检查。' }],
+    }),
+    receive,
+    checked,
+    ask: async (stage) => {
+      if (stage === 'productDraft') return '主流程草案。\n@ 边界1\n@ 边界2\n@ 边界3\n@ 边界4';
+      reviewAttempts3 += 1;
+      return JSON.stringify({
+        brief: '完整业务理解。',
+        decisions: [makeQuestion(1), makeQuestion(2), makeQuestion(3), makeQuestion(4)],
+        choices: [],
+      });
+    },
+  });
+  assert.equal(reviewAttempts3, 1);
+  assert.equal(res3.decisions.length, 4);
 });

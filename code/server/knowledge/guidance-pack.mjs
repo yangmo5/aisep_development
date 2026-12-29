@@ -185,7 +185,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'rule',
-      text: '时段预约防撞期：仅建资源与预约实体；守卫校验end>start，且仅对同资源同日有效未取消预约判真重叠（start<existing.end && end>existing.start），允许首尾相接（10:00-11:00与11:00-12:00）且不阻断其他资源；严禁引入自动释放计时器、now()过去时间校验、提前预约天数窗或30分钟取模；仅创建者或管理员可取消有效预约，已取消记录不得阻塞重约。',
+      text: "时段预约防撞期：仅建资源与预约实体；守卫校验end>start，防撞期exists谓词必须同时包含同资源相等（如roomId==input.roomId）、同日期、status==active及start<existing.end && end>existing.start（严禁遗漏资源相等而误拦其他房间），允许首尾相接；严禁now()校验、计时器、提前天数窗或30分钟取模；取消命令守卫须显式校验['eq',['row','_createdBy'],'_actor']（或管理员角色），严禁其他普通成员取消他人预约，已取消记录不得阻塞重约。",
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
@@ -199,7 +199,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'expense_reimbursement',
       kind: 'rule',
-      text: '费用报销三角色流转：仅建扁平三角色（employee/manager/finance）与核心报销单实体，严禁新增组织树/直属主管字段（如supervisorId）、成员花名册前置或外部访客角色；员工在空库直接无target insert提交并仅见本人单据（_createdBy==_actor）；主管审批通过或驳回待审单；财务仅对已通过单据执行一次打款（不可逆终态，禁重复打款）。',
+      text: '费用报销三角色流转：仅建扁平三角色（employee/manager/finance）与单一报销单实体，严禁新增boss/guest/outsider/finance_lead、supervisorId、成员花名册前置或重复确认闸门；员工空库无target insert提交且仅见本人单据（_createdBy==_actor）；主管审批立即可将待审单转为approved（或驳回）；财务立即对approved单据执行一次打款转为paid（不可逆终态，禁重复打款）。',
     });
   }
   if (templateIds.has('ticket_service_desk')) {
@@ -240,7 +240,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
       candidates.push({
         sourceId: 'inventory_management:compact-single-item',
         kind: 'rule',
-        text: '简洁库存建模：聚焦商品登记、单品入库（+）与单品出库（-，原子守卫 stock >= qty，不足时拒绝且零写入）；未要求时勿虚构多行批量明细子表。',
+        text: '简洁库存建模：商品登记直接支持整数初始库存（>=0，严禁强制单独期初建账步骤或小数精度配置），登记后即可立即执行单品入库（+）与单品出库（-，原子守卫stock>=qty，不足时拒绝且零写入）；若声明多角色须落实真实写权限隔离（否则仅建1个统一角色，严禁声明两个写权限完全相同的无差异角色）；勿虚构多行批量明细子表。',
       });
     }
   }
@@ -317,7 +317,7 @@ function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses,
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'boundary',
-      text: '时段预约核验：同资源同日真重叠被拒且零写入；首尾相接（end==start）与其他资源同时段均允许；时间倒挂被拒；仅创建者或管理员可取消有效预约，取消后已取消行不得阻塞同槽位立即重约。',
+      text: '时段预约核验：同资源同日真重叠被拒且零写入；首尾相接（end==start）及不同资源同日期同时段均须允许；时间倒挂被拒；其他普通成员取消他人预约须被拒且零写入，仅创建者（_createdBy==_actor）或管理员可取消，取消后不得阻塞同槽位立即重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
@@ -331,7 +331,7 @@ function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses,
     candidates.push({
       sourceId: 'expense_reimbursement',
       kind: 'boundary',
-      text: '报销流转核验：员工空库直接提交且互不可见他人报销单；主管仅可审批待审单，审批通过后锁定；财务仅对已通过单据打款一次，已打款终态拒绝再次审批/修改/打款且零写入；越权角色操作被拒。',
+      text: '报销流转核验：扁平三角色（employee/manager/finance）无多余角色或二次确认闸门；员工空库提交且互不可见他人单据；主管审批立即转approved；财务立即对approved单打款转paid终态，终态拒绝再审/修改/重复打款且零写入。',
     });
   }
   if (templateIds.has('ticket_service_desk')) {
@@ -372,7 +372,7 @@ function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses,
       candidates.push({
         sourceId: 'inventory_management:compact-single-item',
         kind: 'boundary',
-        text: '单品出入库核验：登记商品后入库累加、出库扣减；超库存出库须被拒且库存读回零写入。',
+        text: '单品出入库核验：登记商品（直接含整数初始库存>=0）后立即可入库累加、出库扣减；超库存出库须被拒且库存读回零写入；多角色须有真实写权限差异。',
       });
     }
   }

@@ -177,7 +177,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'financial_reporting:personal-ledger',
       kind: 'rule',
-      text: '个人收支账本：仅单角色；记收入/支出必须为无 target 的 insert（严禁绑定预算实体 target，严禁未设预算或超预算时拦截支出）；预算设置/更新独立；剩余额度=预算-总支出（收入单列），并提供按 _id 删除单笔记录。',
+      text: '个人收支账本：仅单角色；记收入/支出必须为无target的insert（仅守卫amount>0，严禁绑定预算实体target，严禁未设预算或超预算时拦截支出）；独立预算实体支持设置/更新（amount>0）；必须包含按_id直接删除单笔记录命令（仅守卫存在性与归属，勿加额外拦截）；主视图展示本月支出、本月收入与剩余预算KPI指标。',
     });
   }
   if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
@@ -185,21 +185,28 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'rule',
-      text: '时段预约防撞期：记录资源引用、日期与起止时间；守卫校验 end>start 且同资源同日有效预约无真重叠，允许首尾相接（如10:00-11:00与11:00-12:00）；仅创建者或管理员可取消有效预约并即时释放时段；撞期拒绝零写入。',
+      text: '时段预约防撞期：仅建资源与预约实体；守卫校验end>start，且仅对同资源同日有效未取消预约判真重叠（start<existing.end && end>existing.start），允许首尾相接（10:00-11:00与11:00-12:00）且不阻断其他资源；严禁引入自动释放计时器、now()过去时间校验、提前预约天数窗或30分钟取模；仅创建者或管理员可取消有效预约，已取消记录不得阻塞重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
     candidates.push({
       sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
       kind: 'rule',
-      text: '实时交互计分台：除非原话要求多参与方，否则采用单角色与单状态实体；核心加分/操作在空库首次点击即生效（无 target 插入或自动初始化默认局，严禁前置必填选手名表单）；达终态后锁定操作；提供零必填入参重开/归零命令回到0:0。',
+      text: '实时交互计分台：除非原话要求多参与方，否则采用单角色与单状态实体；核心加分/操作在空库首次点击即生效（无target插入或自动初始化默认局，严禁前置必填选手名表单）；达终态后锁定操作；零必填入参重开/开新一局命令必须将双方比分归零0:0、恢复active进行中状态并清空胜者（无论更新当前行或插入新行），确保重开后立即可以继续加分。',
     });
   }
   if (templateIds.has('expense_reimbursement')) {
     candidates.push({
       sourceId: 'expense_reimbursement',
       kind: 'rule',
-      text: '费用报销三段流转：建模提交→审批通过/驳回→打款支付角色流转；员工仅可见本人报销单；审批通过后锁定内容，已打款为不可逆终态；未要求时勿虚构代报、多级组织树或结清反冲。',
+      text: '费用报销三角色流转：仅建扁平三角色（employee/manager/finance）与核心报销单实体，严禁新增组织树/直属主管字段（如supervisorId）、成员花名册前置或外部访客角色；员工在空库直接无target insert提交并仅见本人单据（_createdBy==_actor）；主管审批通过或驳回待审单；财务仅对已通过单据执行一次打款（不可逆终态，禁重复打款）。',
+    });
+  }
+  if (templateIds.has('ticket_service_desk')) {
+    candidates.push({
+      sourceId: 'ticket_service_desk',
+      kind: 'rule',
+      text: '缺陷工单四阶段闭环：建模open→in_progress→pending_verify→closed清晰状态机；开发认领并提交修复至pending_verify（严禁开发直接关闭）；测试验证pending_verify通过后关闭并锁定终态（关闭后拒绝一切修改），或验证不通过/打回至in_progress以便开发再次提交修复。',
     });
   }
   if (matchedPracticeIds.has('scoped-visibility') || templateIds.has('security_review')) {
@@ -303,28 +310,35 @@ function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses,
     candidates.push({
       sourceId: 'financial_reporting:personal-ledger',
       kind: 'boundary',
-      text: '个人账本核验：未设预算及超预算时均须允许录入支出；核对剩余额度=预算-总支出（收入单列不抵扣）；删除单笔记录后列表与合计即时同步更新。',
+      text: '个人账本核验：仅守卫amount>0，未设预算及超预算均须允许录入支出；预算可独立设置/更新；按_id单笔删除不被多余条件拦截且列表与本月支出/收入/剩余预算KPI即时同步。',
     });
   }
   if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'boundary',
-      text: '时段预约核验：真重叠预约须被拒且零写入；首尾相接时段（end==start）须允许通过；时间倒挂被拒；取消有效预约后原时段可立即重约，非创建者不可取消他人预约。',
+      text: '时段预约核验：同资源同日真重叠被拒且零写入；首尾相接（end==start）与其他资源同时段均允许；时间倒挂被拒；仅创建者或管理员可取消有效预约，取消后已取消行不得阻塞同槽位立即重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
     candidates.push({
       sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
       kind: 'boundary',
-      text: '实时计分台核验：空库首次直接加分即生效；达到胜局终态（含10平后领先2分）后锁定比分，继续加分须被拒且读回不变；零必填入参开新一局后恢复0:0并可继续加分。',
+      text: '实时计分台核验：空库首次直接加分即生效；达到胜局终态（含10平后领先2分）后锁定比分，继续加分须被拒且读回不变；零必填入参开新一局后须恢复0:0、active进行中状态并清空胜者，随后可立即正常加分。',
     });
   }
   if (templateIds.has('expense_reimbursement')) {
     candidates.push({
       sourceId: 'expense_reimbursement',
       kind: 'boundary',
-      text: '报销流转核验：员工互不可见他人报销单；审批通过后禁止编辑，已打款终态拒绝再次审批/修改/打款且零写入；越权角色操作被拒。',
+      text: '报销流转核验：员工空库直接提交且互不可见他人报销单；主管仅可审批待审单，审批通过后锁定；财务仅对已通过单据打款一次，已打款终态拒绝再次审批/修改/打款且零写入；越权角色操作被拒。',
+    });
+  }
+  if (templateIds.has('ticket_service_desk')) {
+    candidates.push({
+      sourceId: 'ticket_service_desk',
+      kind: 'boundary',
+      text: '缺陷工单闭环核验：开发认领并提交修复至pending_verify，开发直接关闭须被拒；测试验证通过后关闭且关闭终态拒绝任何编辑；测试驳回/打回至in_progress后开发须能再次提交修复。',
     });
   }
   if (matchedPracticeIds.has('scoped-visibility') || templateIds.has('security_review')) {

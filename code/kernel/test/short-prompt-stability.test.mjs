@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   selectUiPattern,
   getUiPatternCatalog,
@@ -7,7 +10,8 @@ import {
 import {
   assembleGuidancePack,
 } from '../../server/knowledge/guidance-pack.mjs';
-import { provesCommitment } from '../../server/knowledge/decision-commitments.mjs';
+import { provesCommitment, recognizedCommitment } from '../../server/knowledge/decision-commitments.mjs';
+import { adviseQuestions, productReviewContext, reviewReady } from '../../server/knowledge/decision-guidance.mjs';
 import { requestedOperations, operationClauses } from '../../server/knowledge/operation-topics.mjs';
 import { selectPractices } from '../../server/knowledge/practices.mjs';
 import {
@@ -16,8 +20,13 @@ import {
   walkPresentationNode,
 } from '../dsl/index.mjs';
 import { generateNativePresentation } from '../gen/presentation-gen.mjs';
+import { reviewProduct } from '../gen/product-intake.mjs';
+import { productReviewPrompt } from '../gen/product-review.mjs';
+import { checked, receive } from '../gen/contract-helpers.mjs';
+import { generateCandidate } from '../gen/pipeline.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
 import { prototypePage } from '../http.mjs';
+import { tempFile } from './database.mjs';
 
 function makeLiveCounterContract({ includeSetupModalCmd = false } = {}) {
   const commands = [
@@ -396,9 +405,10 @@ test('generateNativePresentation inline-console guard falls back to basePresenta
   assert.equal(resNative.title, '精修操作台');
 });
 
-test('provesCommitment accepts all 5 real S3 phrasing variants and strictly rejects invalid or conflicting variants', () => {
+test('provesCommitment & recognizedCommitment accept all 14 real S3 phrasings (baseline + Phase 3 R2-R10) and strictly reject invalid/conflicting variants', async () => {
   const s3Prompt = '帮我做一个乒乓球计分器，两个人打比赛，能实时加分和开新一局。';
   const validPairs = [
+    // Baseline 5 variants
     [
       '单局如何判定胜出并结束？',
       '先到11分且领先2分者胜出，10:10后需领先2分；胜出后锁定比分，直到开新一局',
@@ -419,6 +429,43 @@ test('provesCommitment accepts all 5 real S3 phrasing variants and strictly reje
       '本局怎么结束？',
       '按标准规则：先到11分赢，10平后须领先2分；本局结束后锁定比分，直到重新开局。',
     ],
+    // Phase 3 real N=10 R2-R10 phrasings
+    [
+      '打到什么程度算这一局结束（系统要不要自动判一局结束，并锁定比分）？',
+      '采用标准乒乓球规则：先到11分且领先2分者胜；10平后需领先2分；一局结束即锁定比分，只能通过开新一局继续',
+    ],
+    [
+      '单局比分达到结束条件时，计分器怎么处理？',
+      '达到11分且领先2分（10平后需领先2分）自动判定该局结束并锁定比分，之后只能执行“开新一局”',
+    ],
+    [
+      '一局怎样判定结束，结束后还能否继续加分？',
+      '采用标准单局：先到11分且领先2分获胜，10平后需领先2分；结束后锁定本局比分，只能开新一局',
+    ],
+    [
+      '一方达到赢局条件时，这一局如何结束和记分？',
+      '标准规则：先到11分且领先2分赢下该局，10平后需领先2分；赢局后锁定比分，直到开新一局',
+    ],
+    [
+      '一局怎样结束并判定这一局的结果？',
+      '按标准规则：先到 11 分且领先 2 分赢下这一局，10 平后需领先 2 分；一局结束后该局比分锁定，点“开新一局”才能继续打',
+    ],
+    [
+      '一局比赛在什么情况下结束，结束后还能不能继续加分？',
+      '按标准乒乓球规则：先到11分且领先2分赢得该局；10平后需领先2分；结束后锁定比分，直到点“开新一局”。',
+    ],
+    [
+      '一局达到可能胜分条件时，采用标准单局规则自动判定并锁定比分，还是只显示比分、由计分操作者随时加分并手动开新一局？',
+      '标准单局规则：先到 11 分且领先 2 分者胜；10 平后需领先 2 分；达到胜分条件后显示该局结束并锁定比分，直到开新一局。',
+    ],
+    [
+      '每局如何判定结束并锁定比分？',
+      '采用标准乒乓规则：先到 11 分且领先 2 分获胜（10 平后需领先 2 分）；一局结束后锁定该局比分，直到点“开新一局”。',
+    ],
+    [
+      '一局如何结束？',
+      '按标准11分制：先到11分且领先2分者胜；10平后需领先2分；该局结束后锁定比分、不再接受加分，直到开新一局清零。',
+    ],
   ];
 
   for (const [question, option] of validPairs) {
@@ -427,32 +474,150 @@ test('provesCommitment accepts all 5 real S3 phrasing variants and strictly reje
       true,
       `Expected provesCommitment=true for Q="${question}" O="${option}"`,
     );
+    assert.equal(
+      recognizedCommitment('game-winning-score', option),
+      true,
+      `Expected recognizedCommitment=true for O="${option}"`,
+    );
   }
 
-  // Negative rejections: missing deuce, wrong target score, sudden death / cap, conflicting source text
-  assert.equal(
-    provesCommitment('game-winning-score', s3Prompt, '本局怎么结束？', '先到11分即赢下本局，结束后锁定比分。'),
-    false,
-    'Missing 10-all deuce rule must be rejected',
-  );
-  assert.equal(
-    provesCommitment('game-winning-score', s3Prompt, '本局怎么结束？', '先到21分且领先2分者胜，20平后需领先2分。'),
-    false,
-    'Wrong target score (21) must be rejected',
-  );
-  assert.equal(
-    provesCommitment('game-winning-score', s3Prompt, '本局怎么结束？', '先到15分算赢，14平后领先2分。'),
-    false,
-    'Wrong target score (15) must be rejected',
-  );
+  // Verify locking phrasings like 不再变化 / 不能继续加分 are also accepted
+  for (const lockPhrase of ['不再接受加分', '不再变化', '不能继续加分']) {
+    const opt = `按标准规则：先到11分且领先2分者胜，10平后需领先2分；结束后锁定比分、${lockPhrase}，直到开新一局。`;
+    assert.equal(provesCommitment('game-winning-score', s3Prompt, '一局如何结束？', opt), true, lockPhrase);
+  }
+
+  // Verify adviseQuestions pins all R2-R10 as 'practice' while keeping R6 Q2 (history retention) as 'ai'
+  const r6Cards = [
+    {
+      id: 'q0',
+      text: validPairs[9][0],
+      options: [{ id: 'o0', text: validPairs[9][1] }, { id: 'o1', text: '不判胜负，自由加分' }],
+      recommendation: { kind: 'ai', optionId: 'o0', reason: '标准赛制结果明确。' },
+    },
+    {
+      id: 'q1',
+      text: '开新一局后，上一局的比分怎么处理？',
+      options: [{ id: 'o0', text: '保留每一局比分，开新局只把当前局归零，可回看历史各局' }, { id: 'o1', text: '直接覆盖清零，不保留历史' }],
+      recommendation: { kind: 'ai', optionId: 'o0', reason: '便于回看每局比分。' },
+    },
+  ];
+  const advised = await adviseQuestions(r6Cards, [], s3Prompt, () => assert.fail('brief path is local'), '双人乒乓球计分');
+  assert.equal(advised[0].recommendation.kind, 'practice');
+  assert.equal(advised[0].recommendation.basis, 'game-winning-score');
+  assert.equal(advised[1].recommendation.kind, 'ai');
+
+  // Negative rejections: missing deuce, wrong numbers (15/21/5), cap, sudden death, carry-over, best-of-5, unauthorized extra rules, source conflicts
+  const invalidOptions = [
+    ['missing deuce', '先到11分即赢下本局，结束后锁定比分。'],
+    ['wrong target 21', '先到21分且领先2分者胜，20平后需领先2分。'],
+    ['wrong target 15', '先到15分算赢，14平后领先2分。'],
+    ['score cap', '先到11分且领先2分者胜，10平后需领先2分，15分封顶。'],
+    ['sudden death', '先到11分且领先2分，10平后一分定胜负。'],
+    ['carry over', '先到11分且领先2分，10平后需领先2分，剩余分带入下一局。'],
+    ['best of 5', '五局三胜：先到11分且领先2分者胜，10平后需领先2分。'],
+    ['serve rule', '先到11分且领先2分者胜，10平后需领先2分，每2分换发球。'],
+    ['timer rule', '先到11分且领先2分者胜，10平后需领先2分，超时倒计时结束。'],
+    ['negated margin', '先到11分者胜，10平后无需领先2分。'],
+    ['unrelated leaderboard', '先到11分且领先2分者胜，10平后需领先2分，并生成排行榜。'],
+    ['too long', `先到11分且领先2分者胜，10平后需领先2分；${'补充说明'.repeat(35)}`],
+  ];
+  for (const [label, option] of invalidOptions) {
+    assert.equal(
+      provesCommitment('game-winning-score', s3Prompt, '本局怎么结束？', option),
+      false,
+      `Expected false for ${label}: ${option}`,
+    );
+  }
   assert.equal(
     provesCommitment('game-winning-score', '做一个乒乓球计分器，先到11分就结束，不用追2分。', '本局怎么结束？', validPairs[0][1]),
     false,
     'Conflicting user source rule must be rejected',
   );
+  // Unrelated sport never gets practice pin
+  const badmintonAdvised = await adviseQuestions(
+    [r6Cards[0]], [], '做一个羽毛球计分器，两个人打比赛，能实时加分和开新一局。',
+    () => assert.fail('brief path is local'), '双人羽毛球计分',
+  );
+  assert.equal(badmintonAdvised[0].recommendation.kind, 'ai');
 });
 
-test('S4 hits interval-policy + booking-intervals and S1-S6 guidancePacks stay within slice budgets with expected patterns', () => {
+test('Phase 3.5 Fix B: missingReferences ignores policyChecks when decisions exist, game-scoring-rules requires 1 question, and product-intake appends compact addendum', async t => {
+  const s4Prompt = '做一个团队会议室预约工具，大家按日期和时间段订会议室，别把同一间撞期了。';
+  const s3Prompt = '帮我做一个乒乓球计分器，两个人打比赛，能实时加分和开新一局。';
+
+  // 1. When decisions.length > 0, reviewReady does NOT re-open for policyChecks (interval-policy)
+  const s4Reopen = reviewReady(s4Prompt, {
+    brief: '按资源与时间段预约会议室，避免同日撞期。',
+    decisions: [{
+      text: '预约是否允许全员取消？',
+      options: ['仅创建者或管理员可取消', '任何成员均可取消'],
+      reason: '避免误取消他人预约。',
+    }],
+  });
+  assert.equal(s4Reopen, undefined, 'policyChecks like interval-policy must not reopen reviewReady when decisions already exist');
+
+  // 2. When decisions.length > 0 but an uncovered uniqueDecisionBasis practice (game-scoring-rules) is missing, reviewReady still catches it
+  const s3Reopen = reviewReady(s3Prompt, {
+    brief: '双人乒乓球实时计分台。',
+    decisions: [{
+      text: '开新一局后是否保留历史局分？',
+      options: ['保留历史局分', '仅保留当前局'],
+      reason: '方便复盘。',
+    }],
+  });
+  assert.ok(s3Reopen?.practices?.some((p) => p.id === 'game-scoring-rules'));
+
+  // 3. productReviewContext for S3 explicitly instructs asking 1 focused scoring-end question (not skipping to 0)
+  const s3Ctx = productReviewContext(s3Prompt);
+  const s3Guide = s3Ctx.decisionGuidance?.find((g) => g.basis === 'game-winning-score');
+  assert.ok(s3Guide);
+  assert.match(s3Guide.instruction, /保留1道.*单局如何结束/u);
+  assert.match(s3Guide.instruction, /先到11分且领先2分/u);
+
+  // 4. product-intake appends domain-neutral compact-restraint addendum ONLY when templateChecks[0].sourceId === 'compact-intake-restraint'
+  const dir = dirname(tempFile(t));
+  const seenPrompts = [];
+  const ask = async (stage, prompt) => {
+    seenPrompts.push({ stage, prompt });
+    if (stage === 'productDraft') return '主流程草案。\n@ 边界';
+    return JSON.stringify({ brief: '简洁理解。', decisions: [], choices: [] });
+  };
+  await reviewProduct({
+    ask,
+    dir,
+    text: '简洁需求测试。',
+    reviewContext: () => ({
+      practices: [],
+      checks: ['基础检查'],
+      templateChecks: [{ sourceId: 'compact-intake-restraint', text: '简洁需求追问收敛：最多0-2题。' }],
+    }),
+    receive,
+    checked,
+  });
+  const compactReviewPrompt = seenPrompts.find((c) => c.stage === 'productReview').prompt;
+  assert.notEqual(compactReviewPrompt, productReviewPrompt);
+  assert.match(compactReviewPrompt, /decisions 严格控制在 0 到 2 题/u);
+  assert.match(compactReviewPrompt, /disposition="outside" 或 "deferred"/u);
+
+  // Non-compact review keeps productReviewPrompt untouched
+  seenPrompts.length = 0;
+  await reviewProduct({
+    ask,
+    dir,
+    text: '非简洁需求测试。',
+    reviewContext: () => ({
+      practices: [],
+      checks: ['基础检查'],
+      templateChecks: [{ sourceId: 'other-template', text: '普通检查。' }],
+    }),
+    receive,
+    checked,
+  });
+  assert.equal(seenPrompts.find((c) => c.stage === 'productReview').prompt, productReviewPrompt);
+});
+
+test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidancePacks carry tightened rules within strict budgets', () => {
   const prompts = {
     S1: '我想做一个小团队用的采购入库和领料出库工具，能登记商品库存，入库加库存、出库减库存，库存不够就不让出。',
     S2: '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。',
@@ -460,6 +625,8 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 guidancePacks stay w
     S4: '做一个团队会议室预约工具，大家按日期和时间段订会议室，别把同一间撞期了。',
     S5: '做一个小研发团队用的 Bug 跟踪工具，测试提 Bug、开发认领修复、测试验证通过才算关闭。',
     S6: '给我做一个我自己用的日常记账本，能记每笔收入和支出，顺便能看本月总共花了多少、还剩多少预算。',
+    Sample1: '做一个二手手机双盲质检与仲裁复核系统：收货员登记待检设备，两名质检员分别独立录入检测项、成色分级与质检证据；双方提交前互不可见且禁止同一质检员重复提交；两人结论一致自动通过并锁定终态，存在分歧自动转入待主管复核仲裁状态，由主管给出终裁；终态锁定后禁止修改检测证据，保留完整合规证据与操作审计。',
+    Sample2: '构建一套6实体企业采购与库存管控 ERP 平台：包含供应商主档、物料目录、仓库库存台账、部门预算池、采购申请审批单与入库收货单。采购员提交采购申请时须校验部门预算累计不超额并按金额门槛路由审批，审批通过后仓管按单收货入库原子更新可用库存，禁止同一收货单重复过账。',
   };
 
   // S4 interval-policy & booking-intervals check
@@ -486,31 +653,98 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 guidancePacks stay w
   assert.ok(packs.S1.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
   assert.ok(packs.S1.slices.contractRules.some((r) => r.sourceId === 'inventory_management:compact-single-item'));
 
-  // S2: expense_reimbursement + guarded-transitions + intake restraint
+  // S2: expense_reimbursement + tightened flat 3-role rule (no supervisorId/hierarchy) + verification
   assert.ok(packs.S2.layers.L2.matchedTemplates.some((t) => t.id === 'expense_reimbursement'));
   assert.ok(packs.S2.layers.L2.matchedPractices.some((p) => p.id === 'guarded-transitions'));
   assert.ok(packs.S2.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+  const s2Rule = packs.S2.slices.contractRules.find((r) => r.sourceId === 'expense_reimbursement')?.text ?? '';
+  assert.match(s2Rule, /employee\/manager\/finance/u);
+  assert.match(s2Rule, /supervisorId/u);
+  assert.match(s2Rule, /_createdBy==_actor/u);
 
-  // S3: live-interactive-console + game-scoring-rules + live-console contract rule
+  // S3: live-interactive-console + game-scoring-rules + reset 0:0/active/clear-winner rule
   assert.equal(packs.S3.slices.uiHints.patternId, 'live-interactive-console');
   assert.equal(packs.S3.slices.uiHints.createPlacement, 'inline-console');
   assert.ok(packs.S3.layers.L2.matchedPractices.some((p) => p.id === 'game-scoring-rules'));
-  assert.ok(packs.S3.slices.contractRules.some((r) => r.sourceId === 'ui-pattern:live-interactive-console'));
+  const s3Rule = packs.S3.slices.contractRules.find((r) => r.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
+  assert.match(s3Rule, /0:0.*active.*清空胜者/u);
   assert.ok(packs.S3.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S4: interval-policy + booking-intervals + intake restraint
+  // S4: interval-policy + booking-intervals + active-only overlap & forbid timers/now()/30-min
   assert.ok(packs.S4.layers.L2.matchedPractices.some((p) => p.id === 'interval-policy'));
   assert.ok(packs.S4.layers.L2.matchedClauses.some((c) => c.clauseId === 'enterprise_workflow_app:booking-intervals'));
-  assert.ok(packs.S4.slices.contractRules.some((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals'));
+  const s4Rule = packs.S4.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  assert.match(s4Rule, /start<existing\.end && end>existing\.start/u);
+  assert.match(s4Rule, /now\(\)/u);
+  assert.match(s4Rule, /已取消记录不得阻塞重约/u);
   assert.ok(packs.S4.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S5: ticket_service_desk + intake restraint
+  // S5: ticket_service_desk + 4-stage lifecycle rule & verification
   assert.ok(packs.S5.layers.L2.matchedTemplates.some((t) => t.id === 'ticket_service_desk'));
+  const s5Rule = packs.S5.slices.contractRules.find((r) => r.sourceId === 'ticket_service_desk')?.text ?? '';
+  assert.match(s5Rule, /open→in_progress→pending_verify→closed/u);
+  assert.match(s5Rule, /严禁开发直接关闭/u);
+  const s5Verify = packs.S5.slices.verificationChecks.find((v) => v.sourceId === 'ticket_service_desk')?.text ?? '';
+  assert.match(s5Verify, /打回至in_progress/u);
   assert.ok(packs.S5.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S6: personal-ledger + single-user-utility + targetless-insert contract rule + intake restraint
+  // S6: personal-ledger + single-user-utility + targetless insert amount>0 + direct _id delete + KPI rule
   assert.equal(packs.S6.slices.uiHints.patternId, 'single-user-utility');
   assert.ok(packs.S6.layers.L2.matchedClauses.some((c) => c.clauseId === 'financial_reporting:personal-ledger'));
-  assert.ok(packs.S6.slices.contractRules.some((r) => r.sourceId === 'financial_reporting:personal-ledger'));
+  const s6Rule = packs.S6.slices.contractRules.find((r) => r.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
+  assert.match(s6Rule, /amount>0/u);
+  assert.match(s6Rule, /按_id直接删除/u);
+  assert.match(s6Rule, /KPI/u);
   assert.ok(packs.S6.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+});
+
+test('Phase 3.5 Fix D: pipeline.mjs stays < 900 lines and honors configured maxSelfHealRounds in orchestrated standard mode', async t => {
+  const pipelineLines = readFileSync(fileURLToPath(new URL('../gen/pipeline.mjs', import.meta.url)), 'utf8').split(/\r?\n/u).length;
+  assert.ok(pipelineLines < 900, `pipeline.mjs must stay < 900 lines (got ${pipelineLines})`);
+
+  const validContract = makeLiveCounterContract();
+  for (const cmd of validContract.commands) cmd.ensures = [];
+  validContract.scenarios = [{
+    id: 'smoke',
+    sources: ['s1'],
+    steps: [
+      { actor: { id: 'op1', roles: ['operator'] }, command: 'addA', input: {}, expect: { status: 'ok', id: 1 } },
+      { actor: { id: 'op1', roles: ['operator'] }, command: 'addB', input: { sessionId: 1 }, expect: { status: 'ok', id: 1 } },
+    ],
+  }];
+
+  // 1. With orchestration + maxSelfHealRounds=2 (boost=false), contract gets 2 self-heal retries (3 total attempts) and succeeds on attempt 3
+  const dir1 = dirname(tempFile(t));
+  let calls1 = 0;
+  const res1 = await generateCandidate({
+    dir: dir1,
+    text: 'Live two-side counter console with reset.',
+    maxSelfHealRounds: 2,
+    orchestration: { acceptContract() {} },
+    ask: async () => {
+      calls1 += 1;
+      if (calls1 < 3) return JSON.stringify({ contract: { broken: true } });
+      return JSON.stringify({ contract: validContract, labels: { entities: { counterSession: '实时台' } } });
+    },
+  });
+  assert.equal(calls1, 3, 'Orchestrated run with maxSelfHealRounds=2 must allow 2 self-heal retries (3 attempts total)');
+  assert.equal(res1.report.passed, true);
+
+  // 2. With orchestration + maxSelfHealRounds=1, contract stops after 1 retry (2 attempts total)
+  const dir2 = dirname(tempFile(t));
+  let calls2 = 0;
+  await assert.rejects(
+    generateCandidate({
+      dir: dir2,
+      text: 'Live two-side counter console with reset.',
+      maxSelfHealRounds: 1,
+      orchestration: { acceptContract() {} },
+      ask: async () => {
+        calls2 += 1;
+        return JSON.stringify({ contract: { broken: true } });
+      },
+    }),
+    { code: 'CONTRACT_INVALID' },
+  );
+  assert.equal(calls2, 2, 'Orchestrated run with maxSelfHealRounds=1 must stop after 1 retry (2 attempts total)');
 });

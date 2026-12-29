@@ -388,7 +388,11 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     ...(boostEffort && { effort: boostEffort }),
     ...(draftHandle && { onCallEnd: facts => draftHandle.addUsage?.(facts) }),
   };
-  const contractMaxRetries = boost ? Math.max(1, Math.min(3, Number(maxSelfHealRounds) || 2)) : 1;
+  const contractMaxRetries = revisePatch
+    ? 1
+    : (boost || orchestration)
+      ? Math.max(1, Math.min(3, Number.isFinite(Number(maxSelfHealRounds)) ? Number(maxSelfHealRounds) : 2))
+      : 1;
   let checkedResult;
   if (proactiveLargeColdStart) {
     checkedResult = await compileLargeColdStart({

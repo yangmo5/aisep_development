@@ -8,54 +8,29 @@ const pause = /[,，:]?\s*/u;
 const full = (...parts) => new RegExp(`^${parts.map(part => `(?:${part.source})`).join('')}(?:${end.source})$`, 'iu');
 const sharedExceptions = /除非|除外|例外|另有约定|但仅限|\b(?:unless|except|only if|special cases?|different rules? for)\b/iu;
 
-const phrase = (template, ...parts) =>
-  new RegExp(String.raw(template, ...parts.map(part => `(?:${part.source})`)), 'iu');
+// Compositional semantic proof for the standard single-game scoring rule (11 points,
+// win by 2 after 10-all, with optional final-score lock & new-game reset).
+const allowedScoreNumbers = new Set(['11', '10', '2']);
+const gameWinTarget = /(?:^|\D)11\s*(?:分|points?\b)|\bfirst to 11\b/iu;
+const gameTieRule = /(?:^|\D)10\s*(?:分?\s*平|[比:\u2013-]\s*10(?!\d)|[- ]all\b)|\bdeuce\b/iu;
+const gameMarginRule = /(?:领先|净胜|拉开|赢够|多得|多出|相差)\s*(?:至少)?\s*[2两二]\s*分|\b(?:win by (?:two|2)|(?:two|2)[- ]point (?:lead|margin))\b/iu;
+const gameWinOutcome = /赢|获胜|胜出|胜|判胜|结束|拿(?:下|到)|\b(?:win|wins|winner|takes? the game|ends?|award)\b/iu;
+const gameOutcomeConflicts = /不(?:用|需|必|要求|论|领先|加赛|设平局|区分|判)|无[须需]|封顶|一分定|黄金分|突然死亡|结转|带入下一局|多局制|三局两胜|五局三胜|七局四胜|让分|计时|倒计时|换发球|发球权|排行榜|统计报表|\b(?:unless|except|without|not|never|cap|sudden death|carry over|best of|handicap|timer|serve|ranking|leaderboard)\b/iu;
 
-// The two scoring clauses must describe a single rule. Only the documented
-// final-score lock and restart behavior may accompany it as interaction advice.
-const scoreIntroZh = /(?:(?:按|采用)\s*(?:标准(?:(?:乒乓球)?(?:单局)?)?规则|乒乓球(?:标准|单局)?(?:规则|常规))\s*[:,，]\s*)?/u;
-const targetZh = /(?:一方\s*)?先(?:到|得|拿到)\s*11\s*分/u;
-const winZh = /赢(?:下(?:本局|该局|一局)?)?|获胜|胜出|判胜|胜|(?:自动)?(?:判定|判)?(?:本局|该局|单局|当前局|一局)?结束(?:本局|该局)?/u;
-const targetResultZh = phrase`\s*(?:的一方|者|就|即|则|时)?\s*(?:自动(?:判定|判)?)?${winZh}`;
-const leadZh = /(?:领先|净胜)\s*[2两二]\s*分/u;
-const leadClauseZh = phrase`(?:\s*且\s*(?:至少\s*)?${leadZh})?`;
-const leadResultZh = phrase`\s*(?:才(?:能|算)?|方可|就|即)?\s*${winZh}`;
-const winByTwoZh = phrase`(?:须|需要?|要|必须)\s*${leadZh}${leadResultZh}?|${leadZh}${leadResultZh}|(?:继续\s*)?(?:打到|打至|直到)\s*${leadZh}`;
-const tiedScoreZh = /10\s*(?:分?\s*平|[:比-]\s*10)\s*(?:后|时)/u;
-const deuceZh = phrase`${tiedScoreZh}${pause}${winByTwoZh}`;
-// A parenthetical deuce clause can qualify a threshold stated with the lead.
-const deuceAsideZh = phrase`\s*\(\s*${deuceZh}\s*\)`;
-const scoringRuleZh = phrase`${targetZh}${leadClauseZh}(?:${targetResultZh}?${join}${deuceZh}|${targetResultZh}${deuceAsideZh}|${deuceAsideZh}${targetResultZh}?)`;
-
-const lockActionZh = /(?:锁定|冻结)\s*(?:本局|该局|当前局|单局|最终)?\s*(?:比分|分数)/u;
-const lockTriggerZh = /(?:(?:比赛|一局|本局|该局|单局|当前局)?结束|终局|出现胜者|胜负确定|获胜|胜出|赢下(?:本局|该局)?)(?:后|时)/u;
-const lockAfterWinZh = phrase`${lockTriggerZh}\s*(?:自动)?\s*${lockActionZh}`;
-const lockClauseZh = phrase`${join}${lockAfterWinZh}|\s*并(?:且)?\s*(?:自动)?\s*${lockActionZh}`;
-const ignoredPointsZh = /再点(?:击)?加分(?:也)?不再变化/u;
-const restartZh = /重新(?:开(?:一)?局|开始)|重开(?:一)?局|开新(?:一)?局|开始新(?:一)?局/u;
-const resetActionZh = /归零|进入下一局|继续(?:加分|记分|计分)?|重新(?:开始|记分|计分)/u;
-const resetZh = phrase`直到\s*(?:点(?:击)?\s*[“"「『]?)?${restartZh}[”"」』]?|(?:点(?:击)?\s*[“"「『]?)?${restartZh}[”"」』]?\s*(?:后)?(?:才(?:能|可以|允许)?|再)\s*${resetActionZh}`;
-const lockZh = phrase`(?:(?:${lockClauseZh})(?:${join}${ignoredPointsZh})?(?:(?:${join}|\s*)${resetZh})?)?`;
-
-const pauseEn = /[,:]\s*| /u;
-const targetEn = /(?:the )?first(?: (?:side|player))? to 11(?: points)?(?: wins| is the winner| takes the game)?|award the game at 11(?: points)?/u;
-const leadEn = /two|2/u;
-const playOnEn = phrase`(?:keep playing|continue playing|play on) until (?:one|either) (?:side|player) (?:is|gets) ${leadEn} points ahead`;
-const winByTwoEn = phrase`(?:win(?: the game)?|take the game) by ${leadEn}(?: points)?|${playOnEn}|a ${leadEn}[- ]point lead is required`;
-const tiedScoreEn = /10\s*(?:[-:]\s*10|[- ]all)/u;
-const deuceEn = phrase`(?:at|after) ${tiedScoreEn}${pauseEn}${winByTwoEn}|${winByTwoEn} after ${tiedScoreEn}`;
-const scoringRuleEn = phrase`${targetEn}(?:${join}${deuceEn}| unless tied at 10,\s*then ${winByTwoEn})`;
-
-const endingEn = /after (?:the win|winning|the game ends)/u;
-const lockScoreEn = /(?:lock|freeze) (?:the )?(?:final )?(?:score|scoring)/u;
-const resetEn = /until (?:reset|(?:the )?next game)/u;
-const lockAfterWinEn = phrase`${endingEn}${pauseEn}${lockScoreEn}(?: ${resetEn})?|${lockScoreEn} (?:${endingEn}(?: ${resetEn})?|${resetEn})`;
-const lockEn = phrase`(?:${join}(?:then )?${lockAfterWinEn})?`;
+const gameOutcome = option => {
+  const written = normalize(option);
+  if (!written || written.length > 130) return false;
+  if (sharedExceptions.test(written) || gameOutcomeConflicts.test(written)) return false;
+  if (!gameWinTarget.test(written) || !gameTieRule.test(written) || !gameMarginRule.test(written) || !gameWinOutcome.test(written)) {
+    return false;
+  }
+  return [...written.matchAll(/\d+/gu)].every(([n]) => allowedScoreNumbers.has(n));
+};
 
 const gameQuestion = question => {
   const text = normalize(question);
-  const subject = /(?:本局|一局|单局|当前局|每局|比赛|比分|[记计]分[器牌板]|game|scoreboard|score)/iu.test(text);
-  const decision = /(?:结束|胜负|胜局|判胜|获胜|胜者|自动判定|自动结束|判定方式|规则|开新(?:一)?局|后续得分|继续加分|game end|winner|winning|continue scoring|score after)/iu.test(text);
+  const subject = /(?:本局|一局|单局|当前局|每局|这一局|比赛|比分|[记计]分[器牌板]|game|scoreboard|score)/iu.test(text);
+  const decision = /(?:结束|胜负|胜分|胜局|赢局|判胜|获胜|胜者|加分|记分|锁定|开新(?:一)?局|规则|判定|game end|winner|winning|continue scoring|score after)/iu.test(text);
   return subject && decision;
 };
 
@@ -80,7 +55,7 @@ const rules = {
     conflicts: [/(?:先|打|到|满).{0,5}(?:[0-9]|[一二三四五六七八九十])\s*分.{0,6}(?:就|算|判|结束|赢)|\b(?:play to|finish(?:es)? at|ends? at|winning score (?:is|of)|scoring cap|keep (?:counting|adding)|no automatic (?:winner|finish))\b/iu],
     questionMatcher: gameQuestion,
     questions: [full(/本局(?:怎么|如何|何时)结束|(?:如何|何时|怎样)结束一局|(?:怎么|怎样)判胜|一局怎么结束|一局打到什么程度算结束[^。!?]{0,30}|比分达到什么条件时结束本局[^。!?]{0,30}|[^。!?]{0,35}(?:什么情况下|什么时候|要不要|是否)[^。!?]{0,24}(?:结束|判胜|继续加分)[^。!?]{0,20}|(?:how|when) (?:should|does) (?:a|the) game end/iu)],
-    outcomes: [full(scoreIntroZh, scoringRuleZh, lockZh), full(scoringRuleEn, lockEn)],
+    outcomeMatcher: gameOutcome,
   },
   'release-hold': {
     scope: /订单(?:在?接单时|接下后|先|会|要|须|需要|会先|要先)?(?:预占库存|预占物料|预留库存|锁库)|\b(?:reserve (?:stock|inventory|materials?) (?:on|for) (?:an?|each|the) orders?|orders? (?:pre-)?reserv(?:es?|ing) (?:stock|inventory|materials?))\b/iu,
@@ -144,7 +119,8 @@ const rules = {
 };
 
 function commits(rule, option) {
-  return rule.outcomes.some(pattern => pattern.test(option));
+  if (typeof rule.outcomeMatcher === 'function') return rule.outcomeMatcher(option);
+  return Array.isArray(rule.outcomes) && rule.outcomes.some(pattern => pattern.test(option));
 }
 
 // Historical cards may also use previously accepted wording. This matcher only

@@ -66,8 +66,8 @@ export function productReviewContext(text, { concepts = [], promotedPractices = 
   const decisionGuidance = practices.filter(p => p.decisionBasis).map(p => ({
     basis: p.decisionBasis,
     practice: p.id,
-    instruction: p.id === 'game-scoring-rules'
-      ? `${baseDecisionInstruction}若提问，首选项须完整写明标准规则（先到11分且领先2分，10平后需领先2分，结束后锁定比分直到开新一局）以便核验。`
+    instruction: p.decisionBasis === 'game-winning-score'
+      ? '先核对实践的适用条件和例外。若原话尚未约定单局结束规则，须保留1道聚焦单局如何结束与锁定比分的问题（勿跳过为零题），首选项须完整写明标准规则（先到11分且领先2分，10平后需领先2分，结束后锁定比分直到开新一局）；未提及的条件保持未定，推荐答案留在题卡选项中。'
       : baseDecisionInstruction,
   }));
   return {practices,checks,trace,...(decisionGuidance.length ? {decisionGuidance} : {})};
@@ -84,7 +84,9 @@ function firstChoice(q, references, text) {
   return matches.length===1 ? matches[0] : undefined;
 }
 function missingReferences(text,decisions) {
-  const refs=businessReferences(text);
+  const refs=decisions.length
+    ? businessReferences(text).filter(({id})=>Boolean(uniqueDecisionBasis(id)))
+    : businessReferences(text);
   if (!refs.length) return [];
   const covered=new Set();
   for (const {options,reason} of decisions) {

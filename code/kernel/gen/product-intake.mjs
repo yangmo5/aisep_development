@@ -117,9 +117,10 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
 
   const notes = draftNotes(draft);
   const { practices, checks: rawChecks, templateChecks, decisionGuidance, trace } = await reviewContext?.(text, { concepts:notes.concepts }) ?? {};
+  const compactRestraint = Array.isArray(templateChecks) && templateChecks[0]?.sourceId === 'compact-intake-restraint';
   let checks = rawChecks;
   if (Array.isArray(templateChecks) && templateChecks.length) {
-    const prioritizeCompact = templateChecks[0]?.sourceId === 'compact-intake-restraint';
+    const prioritizeCompact = compactRestraint;
     const ordered = prioritizeCompact
       ? [...templateChecks, ...(Array.isArray(rawChecks) ? rawChecks : [])]
       : [...(Array.isArray(rawChecks) ? rawChecks : []), ...templateChecks];
@@ -141,9 +142,12 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
   const data = { text, draft, ...(open.length && { open }),
     ...(practices !== undefined && { practices }), ...(checks !== undefined && { checks }),
     ...(decisionGuidance !== undefined && { decisionGuidance }) };
-  const prompt = decisionGuidance?.length
+  let prompt = decisionGuidance?.length
     ? productReviewPrompt + '\n逐项核对 decisionGuidance 的适用性。只有确实适用、原话尚未决定，且同一操作的两种合理做法会产生实质不同的业务结果时才提问。按影响选择并合并重复分歧，所有来源合计零到四题。'
     : productReviewPrompt;
+  if (compactRestraint) {
+    prompt += '\n当前为简洁需求，须严格执行 checks[0] 的追问收敛要求：decisions 严格控制在 0 到 2 题（单人个人工具除非原话存在明确矛盾，否则默认 0 题；若 decisionGuidance 指出一项未决标准规则，则围绕该分歧保留 1 题）。draft 的 open 中未提及的外围扩展项（如未提及的外部角色或访客、组织层级映射、代办代理、重复检测启发式、特殊升级阈值、定时自动过期、固定时段粒度或系统时钟提前/过期窗口、多行批量子项、终态后调整流程）须在 choices 中标为 disposition="outside" 或 "deferred"，不得转为追问。';
+  }
   const reviewOptions = {
     ...(effort && { effort }),
     ...(analysisHandle && { onCallEnd: facts => analysisHandle.addUsage?.(facts) }),

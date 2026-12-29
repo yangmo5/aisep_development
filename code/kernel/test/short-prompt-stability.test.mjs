@@ -24,6 +24,7 @@ import { reviewProduct } from '../gen/product-intake.mjs';
 import { productReviewPrompt } from '../gen/product-review.mjs';
 import { checked, receive } from '../gen/contract-helpers.mjs';
 import { generateCandidate } from '../gen/pipeline.mjs';
+import { DEFAULT_MAX_RETRIES, OpenAIChatClient } from '../../server/model.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
 import { prototypePage } from '../http.mjs';
 import { tempFile } from './database.mjs';
@@ -668,29 +669,32 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
   assert.match(s2Rule, /boss\/guest\/outsider\/finance_lead/u);
   assert.match(s2Rule, /supervisorId/u);
   assert.match(s2Rule, /重复确认闸门/u);
-  assert.match(s2Rule, /_createdBy==_actor/u);
+  assert.match(s2Rule, /\["eq",\["row","_createdBy"\],\["actor\.id"\]\]/u);
   assert.match(s2Rule, /approved/u);
   assert.match(s2Rule, /paid（不可逆终态/u);
   assert.ok(!s2Rule.endsWith('…'), 'S2 expense_reimbursement rule must not be truncated');
 
-  // S3: live-interactive-console + game-scoring-rules + reset 0:0/active/clear-winner rule
+  // S3: live-interactive-console + game-scoring-rules + zero-required-input & any-state reset rule
   assert.equal(packs.S3.slices.uiHints.patternId, 'live-interactive-console');
   assert.equal(packs.S3.slices.uiHints.createPlacement, 'inline-console');
   assert.ok(packs.S3.layers.L2.matchedPractices.some((p) => p.id === 'game-scoring-rules'));
   const s3Rule = packs.S3.slices.contractRules.find((r) => r.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
+  assert.match(s3Rule, /所有加分与开新局命令均零必填输入/u);
+  assert.match(s3Rule, /进行中active或已结束finished/u);
   assert.match(s3Rule, /0:0.*active.*清空胜者/u);
+  assert.ok(!s3Rule.endsWith('…'), 'S3 live-interactive-console rule must not be truncated');
   assert.ok(packs.S3.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S4: interval-policy + booking-intervals + same-room exists predicate + explicit _createdBy==_actor cancel guard
+  // S4: interval-policy + booking-intervals + exact AST room equality + ["actor.id"] cancel guard
   assert.ok(packs.S4.layers.L2.matchedPractices.some((p) => p.id === 'interval-policy'));
   assert.ok(packs.S4.layers.L2.matchedClauses.some((c) => c.clauseId === 'enterprise_workflow_app:booking-intervals'));
   const s4Rule = packs.S4.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
-  assert.match(s4Rule, /roomId==input\.roomId/u);
+  assert.match(s4Rule, /\["eq",\["row","roomId"\],\["input","roomId"\]\]/u);
   assert.match(s4Rule, /status==active/u);
   assert.match(s4Rule, /start<existing\.end && end>existing\.start/u);
-  assert.match(s4Rule, /严禁遗漏资源相等而误拦其他房间/u);
+  assert.match(s4Rule, /严禁漏写房间相等条件导致跨会议室误拦/u);
   assert.match(s4Rule, /now\(\)/u);
-  assert.match(s4Rule, /\['eq',\['row','_createdBy'\],'_actor'\]/u);
+  assert.match(s4Rule, /\["eq",\["row","_createdBy"\],\["actor\.id"\]\]/u);
   assert.match(s4Rule, /严禁其他普通成员取消他人预约/u);
   assert.match(s4Rule, /已取消记录不得阻塞重约/u);
   assert.ok(!s4Rule.endsWith('…'), 'S4 booking-intervals rule must not be truncated');
@@ -705,13 +709,16 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
   assert.match(s5Verify, /打回至in_progress/u);
   assert.ok(packs.S5.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 
-  // S6: personal-ledger + single-user-utility + targetless insert amount>0 + direct _id delete + KPI rule
+  // S6: personal-ledger + single-user-utility + targetless insert amount>0 + single-param _id delete + KPI rule
   assert.equal(packs.S6.slices.uiHints.patternId, 'single-user-utility');
   assert.ok(packs.S6.layers.L2.matchedClauses.some((c) => c.clauseId === 'financial_reporting:personal-ledger'));
   const s6Rule = packs.S6.slices.contractRules.find((r) => r.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
   assert.match(s6Rule, /amount>0/u);
   assert.match(s6Rule, /按_id直接删除/u);
+  assert.match(s6Rule, /删除命令仅收目标_id一个入参/u);
+  assert.match(s6Rule, /target\.where/u);
   assert.match(s6Rule, /KPI/u);
+  assert.ok(!s6Rule.endsWith('…'), 'S6 personal-ledger rule must not be truncated');
   assert.ok(packs.S6.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
 });
 
@@ -864,4 +871,283 @@ test('Phase 3.7: reviewProduct enforces hard 2-question cap only when compact-in
   });
   assert.equal(reviewAttempts3, 1);
   assert.equal(res3.decisions.length, 4);
+});
+
+test('Phase 3.9 Fix 1: cold-start designReview in standard mode defers auto grill-me to reviewProduct (enforcing <=2 cap & clarify-before-plan), while designReview:false and explicit grill-me keep runGrillMeGate', async t => {
+  const s2Prompt = '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。';
+  const s4Prompt = '做一个团队会议室预约工具，大家按日期和时间段订会议室，别把同一间撞期了。';
+  const makeQuestion = (n) => ({
+    text: `核心业务问题 ${n}？`,
+    options: [`方案 ${n}A`, `方案 ${n}B`],
+    reason: `方案 ${n}A 边界更清晰。`,
+  });
+
+  // 1. designReview: true + thinkingMode: 'standard' on compact VAGUE_TEXT_CUE prompts (S2 & S4) runs reviewProduct, NEVER runGrillMeGate, and enforces <= 2 cap
+  for (const prompt of [s2Prompt, s4Prompt]) {
+    const dir = dirname(tempFile(t));
+    const pack = assembleGuidancePack({ text: prompt });
+    const seenStages = [];
+    let reviewCalls = 0;
+    const out = await generateCandidate({
+      dir,
+      text: prompt,
+      designReview: true,
+      thinkingMode: 'standard',
+      guidancePack: pack,
+      reviewContext: () => ({
+        practices: [],
+        checks: ['基础检查'],
+        templateChecks: pack.slices.intakeChecks,
+      }),
+      ask: async (stage, instruction) => {
+        seenStages.push({ stage, isGrill: instruction.includes('grill-me') });
+        if (stage === 'productDraft') return '主流程草案。\n@ 边界1\n@ 边界2\n@ 边界3';
+        if (stage === 'productReview') {
+          reviewCalls += 1;
+          if (reviewCalls === 1) {
+            return JSON.stringify({
+              brief: '简洁业务理解。',
+              decisions: [makeQuestion(1), makeQuestion(2), makeQuestion(3)],
+              choices: [],
+            });
+          }
+          return JSON.stringify({
+            brief: '简洁业务理解。',
+            decisions: [makeQuestion(1), makeQuestion(2)],
+            choices: [],
+          });
+        }
+        throw new Error(`Unexpected stage: ${stage}`);
+      },
+    });
+    assert.equal(seenStages.some((s) => s.isGrill), false, 'must NOT call runGrillMeGate on cold designReview standard start');
+    assert.ok(seenStages.some((s) => s.stage === 'productReview'), 'must run reviewProduct');
+    assert.equal(reviewCalls, 2, 'must enforce compact <= 2 cap via retry');
+    assert.equal(out.decisions.length, 2);
+  }
+
+  // 2. Plan-gate ordering invariant with deferAutoGrillToProductReview:
+  //    (a) If reviewProduct returns questions, return them FIRST and do NOT run generatePlanProposal.
+  const complexVague = '帮我做一个多角色多模块的审批管理系统，包含审批流与权限隔离，简单一点看着办';
+  const dirPlanA = dirname(tempFile(t));
+  const stagesA = [];
+  const outPlanA = await generateCandidate({
+    dir: dirPlanA,
+    text: complexVague,
+    designReview: true,
+    thinkingMode: 'standard',
+    enablePlanGate: true,
+    reviewContext: () => ({ practices: [], checks: [] }),
+    ask: async (stage, instruction) => {
+      stagesA.push({ stage, isGrill: instruction.includes('grill-me'), isPlan: instruction.includes('方案规划（plan）') });
+      if (stage === 'productDraft') return '复杂审批草案。\n@ 权限范围';
+      if (stage === 'productReview' && !instruction.includes('方案规划（plan）')) {
+        return JSON.stringify({ brief: '多角色审批系统', decisions: [makeQuestion(1)], choices: [] });
+      }
+      throw new Error(`Unexpected stage before clarification settled: ${stage}`);
+    },
+  });
+  assert.equal(stagesA.some((s) => s.isGrill), false);
+  assert.equal(stagesA.some((s) => s.isPlan), false, 'must not emit premature plan when reviewProduct has decisions');
+  assert.equal(outPlanA.decisions.length, 1);
+  assert.equal(outPlanA.planProposal, undefined);
+
+  //    (b) If reviewProduct returns 0 decisions, THEN run generatePlanProposal.
+  const dirPlanB = dirname(tempFile(t));
+  const stagesB = [];
+  const outPlanB = await generateCandidate({
+    dir: dirPlanB,
+    text: complexVague,
+    designReview: true,
+    thinkingMode: 'standard',
+    enablePlanGate: true,
+    reviewContext: () => ({ practices: [], checks: [] }),
+    ask: async (stage, instruction) => {
+      if (stage === 'productDraft') {
+        stagesB.push('productDraft');
+        return '复杂审批草案。';
+      }
+      if (instruction.includes('方案规划（plan）')) {
+        stagesB.push('planProposal');
+        return JSON.stringify({
+          title: '多角色审批系统实施计划',
+          summary: '分模块实施多角色审批系统',
+          modules: ['角色隔离', '审批流转'],
+          steps: [{ title: '定义实体与角色', detail: '建表与权限' }],
+          risks: ['越权访问'],
+        });
+      }
+      if (stage === 'productReview' && !instruction.includes('grill-me')) {
+        stagesB.push('productReview');
+        return JSON.stringify({ brief: '多角色审批系统', decisions: [], choices: [] });
+      }
+      throw new Error(`Unexpected stage: ${stage}`);
+    },
+  });
+  assert.deepEqual(stagesB, ['productDraft', 'productReview', 'planProposal']);
+  assert.ok(outPlanB.planProposal, 'must emit planProposal once reviewProduct returns 0 decisions');
+
+  // 3. designReview: false (standard mode) still uses runGrillMeGate
+  const dirNoDesign = dirname(tempFile(t));
+  const stagesNoDesign = [];
+  const outNoDesign = await generateCandidate({
+    dir: dirNoDesign,
+    text: s2Prompt,
+    designReview: false,
+    thinkingMode: 'standard',
+    ask: async (stage, instruction) => {
+      stagesNoDesign.push({ stage, isGrill: instruction.includes('grill-me') });
+      return JSON.stringify({ brief: '报销工具', decisions: [makeQuestion(1)] });
+    },
+  });
+  assert.equal(stagesNoDesign.length, 1);
+  assert.equal(stagesNoDesign[0].isGrill, true);
+  assert.equal(outNoDesign.decisions.length, 1);
+
+  // 4. Explicit thinkingMode: 'grill-me' still uses runGrillMeGate even when designReview: true
+  const dirExplicitGrill = dirname(tempFile(t));
+  const stagesExplicit = [];
+  const outExplicit = await generateCandidate({
+    dir: dirExplicitGrill,
+    text: s4Prompt,
+    designReview: true,
+    thinkingMode: 'grill-me',
+    reviewContext: () => ({ practices: [], checks: [] }),
+    ask: async (stage, instruction) => {
+      stagesExplicit.push({ stage, isGrill: instruction.includes('grill-me') });
+      return JSON.stringify({ brief: '会议室预约', decisions: [makeQuestion(1)] });
+    },
+  });
+  assert.equal(stagesExplicit.length, 1);
+  assert.equal(stagesExplicit[0].isGrill, true);
+  assert.equal(outExplicit.decisions.length, 1);
+});
+
+test('Phase 3.9 Fix 2: guidance-pack emits zero _actor substrings across S1-S6 + Sample 1/2 and enforces exact AST/S3/S4/S6 rules within budgets', () => {
+  const prompts = {
+    S1: '我想做一个小团队用的采购入库和领料出库工具，能登记商品库存，入库加库存、出库减库存，库存不够就不让出。',
+    S2: '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。',
+    S3: '帮我做一个乒乓球计分器，两个人打比赛，能实时加分和开新一局。',
+    S4: '做一个团队会议室预约工具，大家按日期和时间段订会议室，别把同一间撞期了。',
+    S5: '做一个小研发团队用的 Bug 跟踪工具，测试提 Bug、开发认领修复、测试验证通过才算关闭。',
+    S6: '给我做一个我自己用的日常记账本，能记每笔收入和支出，顺便能看本月总共花了多少、还剩多少预算。',
+    Sample1: '做一个二手手机双盲质检与仲裁复核系统：收货员登记待检设备，两名质检员分别独立录入检测项、成色分级与质检证据；双方提交前互不可见且禁止同一质检员重复提交；两人结论一致自动通过并锁定终态，存在分歧自动转入待主管复核仲裁状态，由主管给出终裁；终态锁定后禁止修改检测证据，保留完整合规证据与操作审计。',
+    Sample2: '构建一套6实体企业采购与库存管控 ERP 平台：包含供应商主档、物料目录、仓库库存台账、部门预算池、采购申请审批单与入库收货单。采购员提交采购申请时须校验部门预算累计不超额并按金额门槛路由审批，审批通过后仓管按单收货入库原子更新可用库存，禁止同一收货单重复过账。',
+  };
+
+  for (const [id, text] of Object.entries(prompts)) {
+    const pack = assembleGuidancePack({ text });
+    const serializedSlices = JSON.stringify(pack.slices);
+    assert.equal(serializedSlices.includes('_actor'), false, `${id} guidancePack slices must NEVER emit _actor`);
+    assert.ok(pack.slices.intakeChecks.length <= 4 && pack.slices.intakeChecks.reduce((n, x) => n + x.text.length, 0) <= 500, `${id} intakeChecks budget`);
+    assert.ok(pack.slices.contractRules.length <= 6 && pack.slices.contractRules.reduce((n, x) => n + x.text.length, 0) <= 900, `${id} contractRules budget`);
+    assert.ok(pack.slices.verificationChecks.length <= 6 && pack.slices.verificationChecks.reduce((n, x) => n + x.text.length, 0) <= 900, `${id} verificationChecks budget`);
+  }
+
+  const s2Pack = assembleGuidancePack({ text: prompts.S2 });
+  const s3Pack = assembleGuidancePack({ text: prompts.S3 });
+  const s4Pack = assembleGuidancePack({ text: prompts.S4 });
+  const s6Pack = assembleGuidancePack({ text: prompts.S6 });
+
+  const s2Rule = s2Pack.slices.contractRules.find((r) => r.sourceId === 'expense_reimbursement')?.text ?? '';
+  assert.ok(s2Rule.includes('["actor.id"]'));
+
+  const s4Rule = s4Pack.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  const s4Verify = s4Pack.slices.verificationChecks.find((v) => v.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
+  assert.ok(s4Rule.includes('["eq",["row","roomId"],["input","roomId"]]'));
+  assert.ok(s4Rule.includes('["eq",["row","_createdBy"],["actor.id"]]'));
+  assert.ok(s4Verify.includes('["eq",["row","_createdBy"],["actor.id"]]'));
+
+  const s6Rule = s6Pack.slices.contractRules.find((r) => r.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
+  const s6Verify = s6Pack.slices.verificationChecks.find((v) => v.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
+  assert.ok(s6Rule.includes('删除命令仅收目标_id一个入参'));
+  assert.ok(s6Rule.includes('target.where'));
+  assert.ok(s6Verify.includes('仅收目标_id一个入参'));
+
+  const s3Rule = s3Pack.slices.contractRules.find((r) => r.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
+  const s3Verify = s3Pack.slices.verificationChecks.find((v) => v.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
+  assert.ok(s3Rule.includes('所有加分与开新局命令均零必填输入'));
+  assert.ok(s3Rule.includes('进行中active或已结束finished'));
+  assert.ok(s3Verify.includes('零必填输入'));
+  assert.ok(s3Verify.includes('进行中或已结束任意状态'));
+});
+
+test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEFAULT_MAX_RETRIES (3) with exponential backoff and Retry-After support', async () => {
+  assert.equal(DEFAULT_MAX_RETRIES, 3);
+
+  const okResponse = () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    text: async () => JSON.stringify({
+      id: 'req-ok',
+      choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+    }),
+  });
+
+  // 1. Exponential backoff without Retry-After: 3 retries (4 attempts total) -> sleeps [1500, 3000, 6000]
+  const sleeps1 = [];
+  let attempts1 = 0;
+  const client1 = new OpenAIChatClient({
+    apiKey: 'test-key',
+    baseUrl: 'http://example.invalid',
+    model: 'deepseek-flash',
+    sleep: async (ms) => { sleeps1.push(ms); },
+    fetchImpl: async () => {
+      attempts1 += 1;
+      if (attempts1 <= 3) {
+        return { ok: false, status: 429, headers: new Headers(), text: async () => 'rate limited' };
+      }
+      return okResponse();
+    },
+  });
+  const res1 = await client1.chat([{ role: 'user', content: 'hi' }]);
+  assert.equal(res1.content, 'ok');
+  assert.equal(attempts1, 4);
+  assert.deepEqual(sleeps1, [1500, 3000, 6000]);
+
+  // 2. Respects numeric Retry-After on HTTP 429 and 503 (capped at 10_000ms)
+  const sleeps2 = [];
+  let attempts2 = 0;
+  const client2 = new OpenAIChatClient({
+    apiKey: 'test-key',
+    baseUrl: 'http://example.invalid',
+    model: 'deepseek-flash',
+    sleep: async (ms) => { sleeps2.push(ms); },
+    fetchImpl: async () => {
+      attempts2 += 1;
+      if (attempts2 === 1) {
+        return { ok: false, status: 429, headers: new Headers({ 'Retry-After': '4' }), text: async () => 'slow down' };
+      }
+      if (attempts2 === 2) {
+        return { ok: false, status: 503, headers: new Headers({ 'retry-after': '25' }), text: async () => 'unavailable' };
+      }
+      return okResponse();
+    },
+  });
+  const res2 = await client2.chat([{ role: 'user', content: 'hi' }]);
+  assert.equal(res2.content, 'ok');
+  assert.equal(attempts2, 3);
+  assert.deepEqual(sleeps2, [4000, 10_000]);
+
+  // 3. Exhausts all 4 attempts (3 retries) on persistent HTTP 503 and throws ModelRequestError
+  const sleeps3 = [];
+  let attempts3 = 0;
+  const client3 = new OpenAIChatClient({
+    apiKey: 'test-key',
+    baseUrl: 'http://example.invalid',
+    model: 'deepseek-flash',
+    sleep: async (ms) => { sleeps3.push(ms); },
+    fetchImpl: async () => {
+      attempts3 += 1;
+      return { ok: false, status: 503, headers: new Headers(), text: async () => 'still down' };
+    },
+  });
+  await assert.rejects(
+    client3.chat([{ role: 'user', content: 'hi' }]),
+    (err) => err?.status === 503 && err?.retryable === true,
+  );
+  assert.equal(attempts3, 4);
+  assert.deepEqual(sleeps3, [1500, 3000, 6000]);
 });

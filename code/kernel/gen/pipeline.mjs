@@ -140,23 +140,26 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const impactScope = computeImpactScope({ text, previous, selection, strategyDecision, strategyMeta, ledger });
   if (impactScope) data.impactScope = impactScope;
 
+  const cold = (intake || designReview) && !previous && !selection && !resume;
+  const deferAutoGrillToProductReview = cold && designReview && explicitThinkingMode === 'standard';
+  const proceedConfirmed = isProceedConfirmation(text, { resume, answers, confirmProceed });
+
   // Clarification (grill-me) ALWAYS runs before Plan gate so ambiguous requirements
   // are resolved before proposing a plan or drafting rules.
-  if (effectiveGrillMe && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
+  if (effectiveGrillMe && !deferAutoGrillToProductReview && !proceedConfirmed) {
     const grillResult = await runGrillMeGate({
       ask, dir, text, previous, selection, explicitThinkingMode, strategyDecision, strategyMeta, ledger,
     });
     if (grillResult) return grillResult;
   }
   // Autonomous plan gate (or explicit legacy plan mode): runs AFTER clarification is settled.
-  if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
+  if (effectivePlanGate && !deferAutoGrillToProductReview && !approvedPlan && !proceedConfirmed) {
     const proposed = await generatePlanProposal({
       ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
     });
     return { ...proposed, strategyDecision };
   }
   // The host may persist a validated question card across separate HTTP requests.
-  const cold = (intake || designReview) && !previous && !selection && !resume;
   const analysisHandle = cold ? ledger?.begin({
     lane: 'lane-4-structural',
     agent: 'product-analyst',
@@ -175,6 +178,12 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     edgeType: product?.decisions?.length ? 'ambiguity' : 'artifact',
     summary: product?.decisions?.length ? `Prepared ${product.decisions.length} clarification question(s).` : 'Completed initial product analysis.',
   });
+  if (deferAutoGrillToProductReview && effectivePlanGate && !approvedPlan && !proceedConfirmed && product && !product.decisions.length) {
+    const proposed = await generatePlanProposal({
+      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
+    });
+    return { ...proposed, strategyDecision };
+  }
   const firstExtraOpts = boostEffort ? { effort: boostEffort } : undefined;
   const directModularDelta = Boolean(
     previous?.contract

@@ -177,7 +177,7 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'financial_reporting:personal-ledger',
       kind: 'rule',
-      text: '个人收支账本：仅单角色；记收入/支出必须为无target的insert（仅守卫amount>0，严禁绑定预算实体target，严禁未设预算或超预算时拦截支出）；独立预算实体支持设置/更新（amount>0）；必须包含按_id直接删除单笔记录命令（仅守卫存在性与归属，勿加额外拦截）；主视图展示本月支出、本月收入与剩余预算KPI指标。',
+      text: '个人收支账本：仅单角色；记收入/支出必须为无target的insert（仅守卫amount>0，严禁绑定预算实体target，严禁未设预算或超预算时拦截支出）；独立预算实体支持设置/更新（amount>0）；必须包含按_id直接删除单笔记录命令，删除命令仅收目标_id一个入参，严禁要求额外month等筛选参数或在target.where附加业务字段过滤；主视图展示本月支出、本月收入与剩余预算KPI指标。',
     });
   }
   if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
@@ -185,21 +185,21 @@ function buildContractRules({ text = '', moduleA, matchedClauses, matchedPractic
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'rule',
-      text: "时段预约防撞期：仅建资源与预约实体；守卫校验end>start，防撞期exists谓词必须同时包含同资源相等（如roomId==input.roomId）、同日期、status==active及start<existing.end && end>existing.start（严禁遗漏资源相等而误拦其他房间），允许首尾相接；严禁now()校验、计时器、提前天数窗或30分钟取模；取消命令守卫须显式校验['eq',['row','_createdBy'],'_actor']（或管理员角色），严禁其他普通成员取消他人预约，已取消记录不得阻塞重约。",
+      text: '时段预约防撞期：仅建资源与预约实体；守卫校验end>start，防撞期exists谓词必须同时包含同资源相等（["eq",["row","roomId"],["input","roomId"]]或对应房间字段相等，严禁漏写房间相等条件导致跨会议室误拦）、同日期、status==active及start<existing.end && end>existing.start，允许首尾相接；严禁now()校验、计时器、提前天数窗或30分钟取模；取消命令守卫须显式校验["eq",["row","_createdBy"],["actor.id"]]（或管理员角色），严禁其他普通成员取消他人预约，已取消记录不得阻塞重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
     candidates.push({
       sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
       kind: 'rule',
-      text: '实时交互计分台：除非原话要求多参与方，否则采用单角色与单状态实体；核心加分/操作在空库首次点击即生效（无target插入或自动初始化默认局，严禁前置必填选手名表单）；达终态后锁定操作；零必填入参重开/开新一局命令必须将双方比分归零0:0、恢复active进行中状态并清空胜者（无论更新当前行或插入新行），确保重开后立即可以继续加分。',
+      text: '实时交互计分台：除非原话要求多参与方，否则采用单角色与单状态实体；所有加分与开新局命令均零必填输入，选手名等字段设为可选或给默认值，空库首次直接加分即生效（无target插入或自动初始化默认局）；达终态后锁定加分；开新一局/重开命令在任意状态（进行中active或已结束finished）均须允许执行，并将双方比分归零0:0、恢复active状态且清空胜者（无论更新当前行或插入新行），确保重开后立即可以继续加分。',
     });
   }
   if (templateIds.has('expense_reimbursement')) {
     candidates.push({
       sourceId: 'expense_reimbursement',
       kind: 'rule',
-      text: '费用报销三角色流转：仅建扁平三角色（employee/manager/finance）与单一报销单实体，严禁新增boss/guest/outsider/finance_lead、supervisorId、成员花名册前置或重复确认闸门；员工空库无target insert提交且仅见本人单据（_createdBy==_actor）；主管审批立即可将待审单转为approved（或驳回）；财务立即对approved单据执行一次打款转为paid（不可逆终态，禁重复打款）。',
+      text: '费用报销三角色流转：仅建扁平三角色（employee/manager/finance）与单一报销单实体，严禁新增boss/guest/outsider/finance_lead、supervisorId、成员花名册前置或重复确认闸门；员工空库无target insert提交且仅见本人单据（["eq",["row","_createdBy"],["actor.id"]]）；主管审批立即可将待审单转为approved（或驳回）；财务立即对approved单据执行一次打款转为paid（不可逆终态，禁重复打款）。',
     });
   }
   if (templateIds.has('ticket_service_desk')) {
@@ -310,21 +310,21 @@ function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses,
     candidates.push({
       sourceId: 'financial_reporting:personal-ledger',
       kind: 'boundary',
-      text: '个人账本核验：仅守卫amount>0，未设预算及超预算均须允许录入支出；预算可独立设置/更新；按_id单笔删除不被多余条件拦截且列表与本月支出/收入/剩余预算KPI即时同步。',
+      text: '个人账本核验：仅守卫amount>0，未设预算及超预算均须允许录入支出；预算可独立设置/更新；按_id单笔删除仅收目标_id一个入参且不被额外筛选或target.where条件拦截，删除后列表与本月支出/收入/剩余预算KPI即时同步。',
     });
   }
   if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
     candidates.push({
       sourceId: 'enterprise_workflow_app:booking-intervals',
       kind: 'boundary',
-      text: '时段预约核验：同资源同日真重叠被拒且零写入；首尾相接（end==start）及不同资源同日期同时段均须允许；时间倒挂被拒；其他普通成员取消他人预约须被拒且零写入，仅创建者（_createdBy==_actor）或管理员可取消，取消后不得阻塞同槽位立即重约。',
+      text: '时段预约核验：同资源同日真重叠被拒且零写入；首尾相接（end==start）及不同资源同日期同时段均须允许；时间倒挂被拒；其他普通成员取消他人预约须被拒且零写入，仅创建者（["eq",["row","_createdBy"],["actor.id"]]）或管理员可取消，取消后不得阻塞同槽位立即重约。',
     });
   }
   if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
     candidates.push({
       sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
       kind: 'boundary',
-      text: '实时计分台核验：空库首次直接加分即生效；达到胜局终态（含10平后领先2分）后锁定比分，继续加分须被拒且读回不变；零必填入参开新一局后须恢复0:0、active进行中状态并清空胜者，随后可立即正常加分。',
+      text: '实时计分台核验：所有加分与开新局命令零必填输入，空库首次直接加分即生效；达到胜局终态（含10平后领先2分）后锁定比分，继续加分须被拒且读回不变；进行中或已结束任意状态执行开新一局均须恢复0:0、active状态并清空胜者，随后立即可继续加分。',
     });
   }
   if (templateIds.has('expense_reimbursement')) {

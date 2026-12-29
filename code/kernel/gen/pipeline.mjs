@@ -9,6 +9,7 @@ import { answeredQuestions, checkCard, intakeEvidence, isCard, isIntake, readInt
 import { classifyLane, createCoordLedger } from './coord-ledger.mjs';
 import { buildContractPrompt, changePreservationGuidance, changePrompt, exploreIntakePrompt, intakePrompt, questionRevisionPrompt } from './prompts.mjs';
 import { approvedPlanGuidance, assessTurnStrategy, isProceedConfirmation, normalizeThinkingMode } from './thinking-mode.mjs';
+import { formatContractGuidance } from './guidance-prompt.mjs';
 import { hasStructuralRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
 import { applyScopedStyles, retainScopedStyles, styleContext } from './route-view.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
@@ -32,7 +33,7 @@ export { generateUi, parseHtml } from './ui-pipeline.mjs';
 export { materialize, missingCreationPaths, missingTargetProjections } from './contract-helpers.mjs';
 export { generatePlanProposal } from './plan-and-revise.mjs';
 
-export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2, maxSelfHealRounds = 2 }) {
+export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2, maxSelfHealRounds = 2, guidancePack = null }) {
   const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
   const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl', 'thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
@@ -109,7 +110,8 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance;
   };
   const fullPrompt = buildFullPrompt({ includeClarification: !skipClarification });
-  const firstPrompt = (compact ? localTurnGuidance + revokeGuidance : fullPrompt) + planNote;
+  const tpContractGuidance = formatContractGuidance(guidancePack);
+  const firstPrompt = (compact ? localTurnGuidance + revokeGuidance : fullPrompt + (tpContractGuidance ? `\n${tpContractGuidance}` : '')) + planNote;
   const continueDraft = '\n本阶段需要可执行稿或一项必须由用户决定的分歧。pendingTurn 是前次已提出的局部结果或安排，依据本轮原话保留有效部分。';
   // Expanded authoring sees the old editable artifact and its fixtures. The
   // compact request uses one set of compiled anchors in either authoring mode.
@@ -149,7 +151,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   // Autonomous plan gate (or explicit legacy plan mode): runs AFTER clarification is settled.
   if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
     const proposed = await generatePlanProposal({
-      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
+      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
     });
     return { ...proposed, strategyDecision };
   }
@@ -369,10 +371,11 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
         previousSummary: summarizePreviousContract(previous),
       }
     : data;
+  const draftTpNote = (!compact || useModularDeltaPrompt) && !revisePatch && tpContractGuidance ? `\n${tpContractGuidance}` : '';
   const drafting = useModularDeltaPrompt
-    ? [MODULAR_DELTA_PROMPT, sharedPlatformGuidance('contract'), answered, planNote].filter(Boolean).join('\n')
+    ? [MODULAR_DELTA_PROMPT, sharedPlatformGuidance('contract'), tpContractGuidance, answered, planNote].filter(Boolean).join('\n')
     : (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
-      (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered + citation) + guidanceRules + planNote + continuation;
+      (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered + citation) + guidanceRules + draftTpNote + planNote + continuation;
   const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
   const draftHandle = ledger?.begin({
     lane: draftLane,
@@ -390,7 +393,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   if (proactiveLargeColdStart) {
     checkedResult = await compileLargeColdStart({
       ask, dir, text, data, now, workspace, ledger, materialize,
-      answered, citation, planNote, receive, checked, trackCall,
+      answered, citation, planNote, receive, checked, trackCall, guidancePack,
     });
   } else try {
     checkedResult = await checked({
@@ -412,7 +415,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       });
       checkedResult = await compileLargeColdStart({
         ask, dir, text, data, now, workspace, ledger, materialize,
-        answered, citation, planNote, receive, checked, trackCall,
+        answered, citation, planNote, receive, checked, trackCall, guidancePack,
       });
     } else if (orchestration && revisePatch && error.code === 'CONTRACT_INVALID' && error.failure?.code === 'RULE_EDIT_INVALID') {
       draftHandle?.finish({ status: 'failed', summary: `Local patch failed: ${error.failure.code}` });
@@ -479,12 +482,13 @@ export async function generateContract(options) {
   const verify = send => verifyExpectations({
     ask: send, dir, candidate: initial, sources, previous: options.previous,
     orchestration: options.orchestration, revise: (failure, current) => revise(failure, send, current),
+    guidancePack: options.guidancePack,
   });
   const render = ({ contract, labels, design, externDir }, target, send) =>
     generateUi({
       contract, labels, design, externDir, brief, dir: target, ask: send, inspect: parallelUi.inspect,
       previous: options.previous, uiRequested: options.uiRequested, request: options.request, approvedPlan: options.approvedPlan,
-      native: Boolean(options.native), selectedTarget: options.selectedTarget || null,
+      native: Boolean(options.native), selectedTarget: options.selectedTarget || null, guidancePack: options.guidancePack,
     });
 
   let result, provisional;
@@ -603,7 +607,7 @@ async function generateCoordinated(candidate, options) {
       contract: spec.contract, labels: spec.labels, design: spec.design, externDir: spec.externDir, brief: initial.brief,
       dir: target, ask: send, inspect, previous: base, uiRequested: refresh, request, authoredHtml, scoped, cosmetic, viewFailure,
       approvedPlan: options.approvedPlan, native: nativeMode, selectedTarget: options.selectedTarget || null,
-      inspectionParent: execution.id('render'), retainStyle: keepStyles ? retainedStyles : undefined,
+      inspectionParent: execution.id('render'), retainStyle: keepStyles ? retainedStyles : undefined, guidancePack: options.guidancePack,
     });
 
   if (initial.presentationOnly) {
@@ -695,7 +699,7 @@ async function generateCoordinated(candidate, options) {
       const send = execution.ask('verify', { parallel, effort: verifyEffort });
       const result = await verifyExpectations({
         ask: send, dir, candidate: initial, sources, previous, orchestration,
-        ledger, lane, maxFixRounds, revise: (failure, current) => revise(failure, send, current),
+        ledger, lane, maxFixRounds, guidancePack: options.guidancePack, revise: (failure, current) => revise(failure, send, current),
       });
       totalPeerFixes += result.peerFixes ?? 0;
       checkCurrent?.();
@@ -795,7 +799,9 @@ async function generateCoordinated(candidate, options) {
   if (parallel && changedPageBasis(initial, checkedCandidate)) {
     replan('CONTRACT_REALIGNED');
     checkCurrent?.();
-    const base = page.status === 'fulfilled' ? { ...initial, html: page.value.html } : previous;
+    const base = page.status === 'fulfilled'
+      ? { ...initial, html: page.value.html, ...(page.value.presentation && { presentation: page.value.presentation }), ...(page.value.title && { title: page.value.title }) }
+      : previous;
     ({ render: page } = await execution.run([pageTask(final, dir, { afterVerify: true, base, redraw: base === previous && page.reason?.attempts === 0 })]));
     provisional = false;
     assertCurrent(page);

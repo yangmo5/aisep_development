@@ -27,7 +27,7 @@ function normalizeStrategy(raw) {
     : HANDOFF_STRATEGIES.KERNEL_BACKED;
 }
 
-function buildHandoffMarkdown({ number, contract, presentation, labels, strategy, customPrompt = '', workflow = null, qualityContracts = [], injectedSkills = [] }) {
+function buildHandoffMarkdown({ number, contract, presentation, labels, strategy, customPrompt = '', workflow = null, qualityContracts = [], injectedSkills = [], guidancePack = null }) {
   const subsystems = Array.isArray(presentation?.subsystems) ? presentation.subsystems : [];
   const views = Array.isArray(presentation?.views) ? presentation.views : [];
   const overrides = Array.isArray(presentation?.overrides) ? presentation.overrides : [];
@@ -74,6 +74,51 @@ function buildHandoffMarkdown({ number, contract, presentation, labels, strategy
   const skillLines = injectedSkills.length
     ? injectedSkills.map((s) => `- \`${s.workspacePath}\` (${s.skillId})`)
     : ['- None'];
+
+  const guidanceSection = (() => {
+    if (!guidancePack) return [];
+    const round = Number.isInteger(guidancePack.round) ? guidancePack.round : 0;
+    const packHash = guidancePack.packHash || 'unknown';
+    const matchedTemplates = Array.isArray(guidancePack.layers?.L2?.matchedTemplates)
+      ? guidancePack.layers.L2.matchedTemplates
+      : [];
+    const templateLines = matchedTemplates.length
+      ? matchedTemplates.map((t) => {
+          if (typeof t === 'string') return `- \`${t}\``;
+          const meta = [t.category, t.layer].filter(Boolean).join(' / ');
+          return `- \`${t.id}\`${t.title ? ` (${t.title})` : ''}${meta ? ` [${meta}]` : ''}`;
+        })
+      : ['- None'];
+    const guidanceEdges = (workflow?.graph?.edges || []).filter((e) => e.sourceId || (Array.isArray(e.sourceIds) && e.sourceIds.length));
+    const edgeLines = guidanceEdges.length
+      ? guidanceEdges.map((e) => {
+          const refs = Array.isArray(e.sourceIds) && e.sourceIds.length ? e.sourceIds.join(', ') : e.sourceId;
+          return `- \`${e.source} -> ${e.target}\` (source: \`${refs}\`)`;
+        })
+      : ['- None'];
+    const deliveryEvidence = Array.isArray(guidancePack.slices?.processHints?.deliveryEvidence)
+      ? guidancePack.slices.processHints.deliveryEvidence
+      : [];
+    const evidenceLines = deliveryEvidence.length
+      ? deliveryEvidence.map((ev) => {
+          const text = typeof ev === 'string' ? ev : ev?.text;
+          const sid = typeof ev === 'object' ? ev?.sourceId : null;
+          return `- ${text}${sid ? ` (\`${sid}\`)` : ''}`;
+        })
+      : [];
+    return [
+      '',
+      '## 6.5 Matched Engineering Templates & Project Guidance (T_p^(r))',
+      `- **Guidance Pack**: \`handoff/guidance-pack.json\` (round \`r=${round}\`, hash \`${packHash}\`)`,
+      '',
+      'Matched templates:',
+      ...templateLines,
+      '',
+      'Template precedence edges (`E_template`):',
+      ...edgeLines,
+      ...(evidenceLines.length ? ['', 'Delivery evidence checks:', ...evidenceLines] : []),
+    ];
+  })();
 
   const gapLines = gaps.length
     ? gaps.map((g, i) => `${i + 1}. ${g.text} (sources: ${(g.sources || []).join(', ')})`)
@@ -129,6 +174,7 @@ function buildHandoffMarkdown({ number, contract, presentation, labels, strategy
     '',
     'Injected workspace skill guides (read matching skills before implementing):',
     ...skillLines,
+    ...guidanceSection,
     '',
     '## 7. Preserved Style Memory Overrides',
     ...overrideLines,
@@ -167,7 +213,7 @@ function buildAcceptanceMarkdown({ contract, verification }) {
  * Generates and writes the standardized `aisep-handoff/1` specification bundle
  * under `<releaseDir>/handoff/` without altering `aisep-release/1` core manifest integrity.
  */
-export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATEGIES.KERNEL_BACKED, customPrompt = '' } = {}) {
+export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATEGIES.KERNEL_BACKED, customPrompt = '', guidancePack = spec?.guidancePack ?? null } = {}) {
   const normalizedStrategy = normalizeStrategy(strategy);
   const handoffDir = join(resolve(releaseDir), 'handoff');
   mkdirSync(handoffDir, { recursive: true });
@@ -175,7 +221,7 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
   const contractRaw = jsonText(spec.contract);
   const presentationObj = spec.presentation || null;
   const presentationRaw = presentationObj ? jsonText(presentationObj) : null;
-  const compiledWorkflow = compileDeliveryWorkflowSync(spec);
+  const compiledWorkflow = compileDeliveryWorkflowSync(spec, { guidancePack });
   const qualityContracts = Array.isArray(spec.contract?.qualityContracts) && spec.contract.qualityContracts.length
     ? spec.contract.qualityContracts
     : deriveBaselineQualityContracts(spec.contract);
@@ -206,6 +252,7 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     declared: Array.isArray(spec.contract?.qualityContracts) && spec.contract.qualityContracts.length > 0,
     contracts: qualityContracts,
   });
+  const guidanceRaw = guidancePack ? jsonText(guidancePack) : null;
   const handoffMd = buildHandoffMarkdown({
     number: spec.number,
     contract: spec.contract,
@@ -216,6 +263,7 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     workflow: compiledWorkflow,
     qualityContracts,
     injectedSkills,
+    guidancePack,
   });
   const acceptanceMd = buildAcceptanceMarkdown({
     contract: spec.contract,
@@ -226,6 +274,7 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
   if (presentationRaw) writeFileSync(join(handoffDir, 'presentation.json'), presentationRaw);
   writeFileSync(join(handoffDir, 'compiled-workflow.json'), workflowRaw);
   writeFileSync(join(handoffDir, 'quality-contracts.json'), qualityRaw);
+  if (guidanceRaw) writeFileSync(join(handoffDir, 'guidance-pack.json'), guidanceRaw);
   writeFileSync(join(handoffDir, 'HANDOFF.md'), handoffMd);
   writeFileSync(join(handoffDir, 'ACCEPTANCE.md'), acceptanceMd);
 
@@ -234,9 +283,16 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     ...(presentationRaw ? [{ path: 'handoff/presentation.json', hash: sha256(presentationRaw), bytes: Buffer.byteLength(presentationRaw) }] : []),
     { path: 'handoff/compiled-workflow.json', hash: sha256(workflowRaw), bytes: Buffer.byteLength(workflowRaw) },
     { path: 'handoff/quality-contracts.json', hash: sha256(qualityRaw), bytes: Buffer.byteLength(qualityRaw) },
+    ...(guidanceRaw ? [{ path: 'handoff/guidance-pack.json', hash: sha256(guidanceRaw), bytes: Buffer.byteLength(guidanceRaw) }] : []),
     { path: 'handoff/HANDOFF.md', hash: sha256(handoffMd), bytes: Buffer.byteLength(handoffMd) },
     { path: 'handoff/ACCEPTANCE.md', hash: sha256(acceptanceMd), bytes: Buffer.byteLength(acceptanceMd) },
   ];
+
+  const matchedTemplates = guidancePack && Array.isArray(guidancePack.layers?.L2?.matchedTemplates)
+    ? guidancePack.layers.L2.matchedTemplates
+        .map((t) => (typeof t === 'string' ? t : t?.id))
+        .filter(Boolean)
+    : [];
 
   const manifest = {
     format: HANDOFF_FORMAT,
@@ -249,6 +305,13 @@ export function writeHandoffBundle(spec, releaseDir, { strategy = HANDOFF_STRATE
     subsystems: Array.isArray(presentationObj?.subsystems) ? presentationObj.subsystems : [],
     qualityContractsCount: qualityContracts.length,
     workflow: compiledWorkflow.summary,
+    ...(guidancePack ? {
+      guidance: {
+        packHash: guidancePack.packHash ?? null,
+        round: Number.isInteger(guidancePack.round) ? guidancePack.round : 0,
+        matchedTemplates,
+      },
+    } : {}),
     injectedSkills,
     gapsCount: Array.isArray(spec.contract.gaps) ? spec.contract.gaps.length : 0,
     acceptanceCommand: 'node tests/acceptance.mjs',

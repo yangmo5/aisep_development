@@ -15,6 +15,7 @@ import { compileContractDelta, mergeDeltaLabels, MODULAR_DELTA_PROMPT, summarize
 import { computeTopologicalWaves, createTaskNode, EXECUTION_MODES } from '../orchestration/execution-core.mjs';
 import { buildContractPrompt } from './prompts.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
+import { formatContractGuidance, formatWavePlanGuidance } from './guidance-prompt.mjs';
 import { displayLabels } from './labels.mjs';
 import { designDirection, productDesign } from './design.mjs';
 import { normalizeScenarioRejectionRuleIds } from './contract-helpers.mjs';
@@ -343,8 +344,12 @@ export async function compileLargeColdStart({
   receive,
   checked,
   trackCall,
+  guidancePack = null,
 }) {
   const save = (name, value) => writeFileSync(join(dir, name), JSON.stringify(value, null, 2) + '\n');
+  const wavePlanGuidance = formatWavePlanGuidance(guidancePack);
+  const contractGuidance = formatContractGuidance(guidancePack);
+  const wavePlanPrompt = wavePlanGuidance ? `${SUBSYSTEM_WAVE_PLAN_PROMPT}\n${wavePlanGuidance}` : SUBSYSTEM_WAVE_PLAN_PROMPT;
 
   // Step 1: Plan acyclic subsystem waves (1 compact low-effort call)
   const planHandle = ledger?.begin({
@@ -358,8 +363,8 @@ export async function compileLargeColdStart({
     ask,
     stage: 'contract',
     failurePrefix: 'wave-plan',
-    prompt: SUBSYSTEM_WAVE_PLAN_PROMPT,
-    retryPrompt: SUBSYSTEM_WAVE_PLAN_PROMPT + '\n根据 failure 修正 previousOutput，确保无环且覆盖全部核心实体。',
+    prompt: wavePlanPrompt,
+    retryPrompt: wavePlanPrompt + '\n根据 failure 修正 previousOutput，确保无环且覆盖全部核心实体。',
     data: {
       text,
       ...(data.decisions && { decisions: data.decisions }),
@@ -408,6 +413,7 @@ export async function compileLargeColdStart({
     if (isFirst) {
       const wavePrompt = [
         baseContractPrompt,
+        contractGuidance,
         answered,
         citation,
         planNote,
@@ -464,6 +470,7 @@ export async function compileLargeColdStart({
       const deltaWavePrompt = [
         MODULAR_DELTA_PROMPT,
         sharedPlatformGuidance('contract'),
+        contractGuidance,
         answered,
         planNote,
         `【分波次冷启动 · 第 ${i + 1}/${wavePlan.waves.length} 波次：${wave.title}】`,

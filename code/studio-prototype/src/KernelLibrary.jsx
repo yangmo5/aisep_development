@@ -5,7 +5,8 @@ import {
 import { api, base, blockedChange } from './kernel-client.mjs'
 import {
   catalogEntry, changedLines, deliveryPackages, fileGroups, libraryText, packageRelation, practiceKey, roundTime,
-  ruleLocation, searchPractices,
+  ruleLocation, searchPractices, searchTemplates, searchUiPatterns, summarizeGuidanceLayers, summarizeGuidanceMatrix,
+  templateCategoryCode, uiPatternEntries,
 } from './kernel-library.mjs'
 import { findingText, measurementText } from './ProductDesign.jsx'
 import './kernel-library.css'
@@ -95,46 +96,631 @@ function PracticeDetails({ row, t }) {
   )
 }
 
-function Catalog({ catalog, query, setQuery, edition, setEdition, chosen, t }) {
-  const rows = searchPractices(catalog, query, edition)
-  const target = useRef(null)
-  useEffect(() => {
-    if (chosen && target.current) target.current.scrollIntoView({ block: 'nearest' })
-  }, [chosen])
+function TemplateCatalogView({ templateCatalog, query, setQuery, category, setCategory, layer, setLayer, t }) {
+  const rows = searchTemplates(templateCatalog, query, category, layer)
   return <>
     <div className="kl-tools">
       <label className="kl-search">
         <MagnifyingGlass size={16} aria-hidden="true" />
         <input type="search" value={query} onChange={e => setQuery(e.target.value)}
-          aria-label={t('搜索实践', 'Search practices')} placeholder={t('搜索标题、条件或做法', 'Search titles, conditions or guidance')} />
+          aria-label={t('搜索模板', 'Search templates')}
+          placeholder={t('搜索模板 ID、类别、条款或适用条件', 'Search template ID, category, clauses or scope')} />
       </label>
-      <select value={edition} onChange={e => setEdition(e.target.value)} aria-label={t('实践版本', 'Practice edition')}>
-        <option value="current">{t('当前版', 'Current edition')} · {catalog.current}</option>
-        <option value="all">{t('全部版本', 'All editions')}</option>
-        <option value="ui">{t('界面实践', 'Interface practices')}</option>
-        {catalog.editions.map(version => <option key={version}>{version}</option>)}
+      <select value={category} onChange={e => setCategory(e.target.value)} aria-label={t('模板类别', 'Template category')}>
+        <option value="all">{t('全部类别 (A–E)', 'All categories (A–E)')}</option>
+        <option value="A">{t('A · 通用生命周期', 'A · Generic lifecycle')}</option>
+        <option value="B">{t('B · 项目类型', 'B · Project types')}</option>
+        <option value="C">{t('C · 阶段规范', 'C · Phase-specific')}</option>
+        <option value="D">{t('D · 质量安全运维', 'D · Quality / Security / DevOps')}</option>
+        <option value="E">{t('E · 企业领域', 'E · Domain enterprise')}</option>
+      </select>
+      <select value={layer} onChange={e => setLayer(e.target.value)} aria-label={t('归属层级', 'Target layer')}>
+        <option value="all">{t('全部模块层级', 'All layers')}</option>
+        <option value="module-a">{t('Module A · 需求与原型', 'Module A · Product & prototype')}</option>
+        <option value="module-bc">{t('Module B/C · 过程与交付', 'Module B/C · Process & delivery')}</option>
+        <option value="scope-review-only">{t('范围审阅专用', 'Scope review only')}</option>
       </select>
     </div>
-    <p className="kl-result-count" role="status">{t(`${rows.length} 条实践`, `${rows.length} practices`)}</p>
-    {rows.length ? <ul className="kl-rows">
-      {rows.map(row => {
-        const key = practiceKey(row)
-        return <li key={key} ref={key === chosen ? target : undefined}>
-          <details open={key === chosen}>
+    <p className="kl-result-count" role="status">
+      {t(`${rows.length} / ${templateCatalog?.total ?? rows.length} 份工程模板`, `${rows.length} / ${templateCatalog?.total ?? rows.length} engineering templates`)}
+    </p>
+    {rows.length ? <ul className="kl-rows" data-testid="template-catalog-list">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <details>
             <summary className="kl-practice-summary">
               <DisclosureTitle>
-                <span><strong>{libraryText(row.title, t)}</strong><code>{row.id}</code></span>
-                <Pill tone={row.version === catalog.current ? 'accent' : ''}>
-                  {row.version ?? t('界面实践', 'Interface practice')}
-                </Pill>
+                <span><strong>{row.title || row.id}</strong><code>{row.id}</code></span>
+                <span className="kl-badges">
+                  <Pill>{templateCategoryCode(row.category)}</Pill>
+                  <Pill tone={row.layer === 'module-a' ? 'accent' : row.layer === 'scope-review-only' ? 'warn' : ''}>
+                    {row.layer === 'module-a' ? 'Module A' : row.layer === 'module-bc' ? 'Module B/C' : t('范围审阅', 'Scope review')}
+                  </Pill>
+                </span>
               </DisclosureTitle>
             </summary>
-            <PracticeDetails {...{ row, t }} />
+            <div className="kl-detail">
+              <dl className="kl-pairs">
+                {(row.categoryLabel || row.category) && <div><dt>{t('类别', 'Category')}</dt><dd>{row.categoryLabel || row.category}</dd></div>}
+                {row.consumption && <div><dt>{t('消费级别', 'Consumption')}</dt><dd><code>{row.consumption}</code></dd></div>}
+                {(row.scope || row.appliesWhen) && <div><dt>{t('适用条件', 'Applies when')}</dt><dd>{row.scope || row.appliesWhen}</dd></div>}
+                {Array.isArray(row.sections) && row.sections.length > 0 && (
+                  <div><dt>{t('标准章节', 'Sections')}</dt><dd><code>{row.sections.join(', ')}</code></dd></div>
+                )}
+                {Array.isArray(row.extraClauses) && row.extraClauses.length > 0 && (
+                  <div><dt>{t('操作子条款', 'Extra clauses')}</dt><dd><code>{row.extraClauses.map((c) => (typeof c === 'string' ? c : (c.heading || c.slug || c.id))).join(', ')}</code></dd></div>
+                )}
+              </dl>
+            </div>
           </details>
         </li>
-      })}
-    </ul> : <p className="kl-empty">{t('没有匹配的实践。', 'No practices matched.')}</p>}
+      ))}
+    </ul> : <p className="kl-empty">{t('没有匹配的工程模板。', 'No templates matched.')}</p>}
   </>
+}
+
+function UiPatternCatalogView({ uiPatternCatalog, query, setQuery, t }) {
+  const allRows = uiPatternEntries(uiPatternCatalog)
+  const rows = searchUiPatterns(uiPatternCatalog, query)
+  return <>
+    <div className="kl-tools">
+      <label className="kl-search">
+        <MagnifyingGlass size={16} aria-hidden="true" />
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+          aria-label={t('搜索 UI 模式卡', 'Search UI patterns')}
+          placeholder={t('搜索模式 ID、导航布局、主题预设或适用条件', 'Search pattern ID, navigation, preset or rules')} />
+      </label>
+    </div>
+    <p className="kl-result-count" role="status">
+      {t(`${rows.length} / ${allRows.length} 套商业 UI 模式卡`, `${rows.length} / ${allRows.length} desktop UI pattern cards`)}
+    </p>
+    {rows.length ? <ul className="kl-rows" data-testid="ui-pattern-catalog-list">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <details>
+            <summary className="kl-practice-summary">
+              <DisclosureTitle>
+                <span><strong>{t(row.title || row.id, row.titleEn || row.title || row.id)}</strong><code>{row.id}</code></span>
+                <span className="kl-badges">
+                  {row.navigation && <Pill tone="accent">{row.navigation}</Pill>}
+                  {row.themePreset && <Pill>{row.themePreset}</Pill>}
+                </span>
+              </DisclosureTitle>
+            </summary>
+            <div className="kl-detail">
+              <div className="kl-pattern-tokens">
+                {row.themePreset && <Pill>{t(`预设 ${row.themePreset}`, `Preset ${row.themePreset}`)}</Pill>}
+                {row.accent && <Pill>{t(`主色 ${row.accent}`, `Accent ${row.accent}`)}</Pill>}
+                {row.density && <Pill>{t(`密度 ${row.density}`, `Density ${row.density}`)}</Pill>}
+                {row.radius && <Pill>{t(`圆角 ${row.radius}`, `Radius ${row.radius}`)}</Pill>}
+                {row.createPlacement && <Pill>{t(`创建入口 ${row.createPlacement}`, `Create ${row.createPlacement}`)}</Pill>}
+                {row.rowActionPlacement && <Pill>{t(`行内动作 ${row.rowActionPlacement}`, `Row actions ${row.rowActionPlacement}`)}</Pill>}
+              </div>
+              <dl className="kl-pairs" style={{ marginTop: 8 }}>
+                {row.appliesWhen && <div><dt>{t('适用特征', 'Applies when')}</dt><dd>{typeof row.appliesWhen === 'string' ? row.appliesWhen : JSON.stringify(row.appliesWhen)}</dd></div>}
+                {row.version && <div><dt>{t('版本', 'Version')}</dt><dd><code>{row.version}</code></dd></div>}
+              </dl>
+              {Array.isArray(row.layoutGuidelines) && row.layoutGuidelines.length > 0 && (
+                <ul className="kl-references">
+                  {row.layoutGuidelines.map((line, i) => <li key={i}>{line}</li>)}
+                </ul>
+              )}
+            </div>
+          </details>
+        </li>
+      ))}
+    </ul> : <p className="kl-empty">{t('没有匹配的 UI 模式卡。', 'No UI pattern cards matched.')}</p>}
+  </>
+}
+
+export function Catalog({ catalog, templateCatalog, uiPatternCatalog, query, setQuery, edition, setEdition, chosen, t, initialSubView = 'practices' }) {
+  const [subView, setSubView] = useState(initialSubView)
+  const [tplQuery, setTplQuery] = useState('')
+  const [tplCategory, setTplCategory] = useState('all')
+  const [tplLayer, setTplLayer] = useState('all')
+  const [patQuery, setPatQuery] = useState('')
+  const effectiveSubView = chosen ? 'practices' : subView
+  const rows = searchPractices(catalog, query, edition)
+  const target = useRef(null)
+  useEffect(() => {
+    if (chosen) {
+      setSubView('practices')
+      if (target.current) target.current.scrollIntoView({ block: 'nearest' })
+    }
+  }, [chosen])
+
+  const templateCount = templateCatalog?.total ?? templateCatalog?.entries?.length ?? 0
+  const uiPatternCount = uiPatternEntries(uiPatternCatalog).length
+  const currentPracticeCount = (catalog?.entries ?? []).filter(r => !r.version || r.version === catalog?.current).length
+  const hasExtendedCatalogs = templateCount > 0 || uiPatternCount > 0
+
+  return <>
+    {hasExtendedCatalogs && (
+      <div className="kl-subswitch" role="group" aria-label={t('全库分类视图', 'Catalog sections')}>
+        <button type="button" data-testid="catalog-view-practices" aria-pressed={effectiveSubView === 'practices'}
+          onClick={() => setSubView('practices')}>
+          {t(`工程实践 (${currentPracticeCount > 4 ? `${currentPracticeCount - 4}+4` : currentPracticeCount})`,
+            `Practices (${currentPracticeCount > 4 ? `${currentPracticeCount - 4}+4` : currentPracticeCount})`)}
+        </button>
+        {templateCount > 0 && (
+          <button type="button" data-testid="catalog-view-templates" aria-pressed={effectiveSubView === 'templates'}
+            onClick={() => setSubView('templates')}>
+            {t(`工程模板 (${templateCount})`, `Templates (${templateCount})`)}
+          </button>
+        )}
+        {uiPatternCount > 0 && (
+          <button type="button" data-testid="catalog-view-ui-patterns" aria-pressed={effectiveSubView === 'ui-patterns'}
+            onClick={() => setSubView('ui-patterns')}>
+            {t(`UI 模式卡 (${uiPatternCount})`, `UI Patterns (${uiPatternCount})`)}
+          </button>
+        )}
+      </div>
+    )}
+    {effectiveSubView === 'templates' && templateCount > 0 ? (
+      <TemplateCatalogView
+        templateCatalog={templateCatalog}
+        query={tplQuery}
+        setQuery={setTplQuery}
+        category={tplCategory}
+        setCategory={setTplCategory}
+        layer={tplLayer}
+        setLayer={setTplLayer}
+        t={t}
+      />
+    ) : effectiveSubView === 'ui-patterns' && uiPatternCount > 0 ? (
+      <UiPatternCatalogView
+        uiPatternCatalog={uiPatternCatalog}
+        query={patQuery}
+        setQuery={setPatQuery}
+        t={t}
+      />
+    ) : <>
+      <div className="kl-tools">
+        <label className="kl-search">
+          <MagnifyingGlass size={16} aria-hidden="true" />
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+            aria-label={t('搜索实践', 'Search practices')} placeholder={t('搜索标题、条件或做法', 'Search titles, conditions or guidance')} />
+        </label>
+        <select value={edition} onChange={e => setEdition(e.target.value)} aria-label={t('实践版本', 'Practice edition')}>
+          <option value="current">{t('当前版', 'Current edition')} · {catalog.current}</option>
+          <option value="all">{t('全部版本', 'All editions')}</option>
+          <option value="ui">{t('界面实践', 'Interface practices')}</option>
+          {catalog.editions.map(version => <option key={version}>{version}</option>)}
+        </select>
+      </div>
+      <p className="kl-result-count" role="status">{t(`${rows.length} 条实践`, `${rows.length} practices`)}</p>
+      {rows.length ? <ul className="kl-rows">
+        {rows.map(row => {
+          const key = practiceKey(row)
+          return <li key={key} ref={key === chosen ? target : undefined}>
+            <details open={key === chosen}>
+              <summary className="kl-practice-summary">
+                <DisclosureTitle>
+                  <span><strong>{libraryText(row.title, t)}</strong><code>{row.id}</code></span>
+                  <Pill tone={row.version === catalog.current ? 'accent' : ''}>
+                    {row.version ?? t('界面实践', 'Interface practice')}
+                  </Pill>
+                </DisclosureTitle>
+              </summary>
+              <PracticeDetails {...{ row, t }} />
+            </details>
+          </li>
+        })}
+      </ul> : <p className="kl-empty">{t('没有匹配的实践。', 'No practices matched.')}</p>}
+    </>}
+  </>
+}
+
+export function GuidancePackPanel({ guidancePack, templateCatalog, uiPatternCatalog, catalog, openPractice, t }) {
+  if (!guidancePack) {
+    return <p className="kl-empty" data-testid="guidance-pack-panel">
+      {t('当前项目尚未装配工程指导包 T_p。', 'No project guidance pack T_p has been assembled yet.')}
+    </p>
+  }
+  const summary = summarizeGuidanceLayers(guidancePack, templateCatalog, uiPatternCatalog)
+  const matrix = summarizeGuidanceMatrix(guidancePack)
+  const l2 = guidancePack.layers?.L2 ?? {}
+  const l3 = guidancePack.layers?.L3 ?? {}
+  const l4 = guidancePack.layers?.L4 ?? {}
+  const matchedTemplates = Array.isArray(l2.matchedTemplates) ? l2.matchedTemplates : []
+  const excludedTemplates = Array.isArray(l2.excludedTemplates) ? l2.excludedTemplates : []
+  const matchedPractices = Array.isArray(l2.matchedPractices) ? l2.matchedPractices : []
+  const activePractices = matchedPractices.filter((item) => item?.status !== 'excluded')
+  const excludedPractices = matchedPractices.filter((item) => item?.status === 'excluded')
+  const matchedUiPractices = Array.isArray(l2.matchedUiPractices) ? l2.matchedUiPractices : []
+  const matchedUiPattern = l2.matchedUiPattern ?? null
+  const localRules = Array.isArray(l3.localRules) ? l3.localRules : []
+  const matchedCurated = Array.isArray(l4.matchedCurated) ? l4.matchedCurated : []
+  const revisions = Array.isArray(guidancePack.revisions) ? guidancePack.revisions : []
+
+  return (
+    <div className="kl-guidance" data-testid="guidance-pack-panel">
+      <div className="kl-guidance-meta">
+        <Pill tone="accent">{`T_p^(r${summary.L3.round})`}</Pill>
+        <span>{t(`规格 V${guidancePack.specNumber ?? 0}`, `Spec V${guidancePack.specNumber ?? 0}`)}</span>
+        <span>SHA-256 <Hash value={guidancePack.packHash} /></span>
+        <span className="kl-precedence">
+          {t('优先级：L1 原话 > L2 实答 > L3 指导包 > L4 可逆默认', 'Precedence: L1 Request > L2 Answers > L3 T_p > L4 Defaults')}
+        </span>
+      </div>
+
+      {/* L1 - L4 Provenance Strip */}
+      <div className="kl-layer-bar" data-testid="guidance-l1-l4-bar" aria-label={t('L1 到 L4 分层溯源', 'L1 to L4 provenance')}>
+        <div className="kl-layer-card">
+          <div className="kl-layer-card-head">
+            <span className="kl-layer-tag">L1</span>
+            <span className="kl-layer-title">{t('共享基线', 'Shared baseline')}</span>
+          </div>
+          <div className="kl-layer-metric">
+            {t(`${summary.L1.totalTemplates} 模板 · ${summary.L1.totalPractices} 实践 · ${summary.L1.totalUiPractices} UI · ${summary.L1.totalUiPatterns} 模式卡`,
+              `${summary.L1.totalTemplates} templates · ${summary.L1.totalPractices} practices · ${summary.L1.totalUiPractices} UI · ${summary.L1.totalUiPatterns} patterns`)}
+          </div>
+          <div className="kl-layer-sub">
+            {t(`含 ${summary.L1.totalSkills} 项只读技能规范`, `${summary.L1.totalSkills} built-in skills`)}
+          </div>
+        </div>
+
+        <div className="kl-layer-card">
+          <div className="kl-layer-card-head">
+            <span className="kl-layer-tag">L2</span>
+            <span className="kl-layer-title">{t('本轮命中', 'Turn selection')}</span>
+          </div>
+          <div className="kl-layer-metric">
+            {t(`${summary.L2.matchedTemplatesCount} 模板 · ${summary.L2.matchedPracticesCount} 实践 · ${summary.L2.matchedUiPracticesCount} UI`,
+              `${summary.L2.matchedTemplatesCount} templates · ${summary.L2.matchedPracticesCount} practices · ${summary.L2.matchedUiPracticesCount} UI`)}
+          </div>
+          <div className="kl-layer-sub">
+            {summary.L2.matchedUiPatternId
+              ? t(`模式卡 ${summary.L2.matchedUiPatternId} · 排除 ${summary.L2.excludedTemplatesCount + summary.L2.excludedPracticesCount}`,
+                `Pattern ${summary.L2.matchedUiPatternId} · ${summary.L2.excludedTemplatesCount + summary.L2.excludedPracticesCount} excluded`)
+              : t(`显式排除 ${summary.L2.excludedTemplatesCount + summary.L2.excludedPracticesCount} 项`,
+                `${summary.L2.excludedTemplatesCount + summary.L2.excludedPracticesCount} explicitly excluded`)}
+          </div>
+        </div>
+
+        <div className="kl-layer-card">
+          <div className="kl-layer-card-head">
+            <span className="kl-layer-tag">L3</span>
+            <span className="kl-layer-title">{t('项目适配', 'Project adaptation')}</span>
+          </div>
+          <div className="kl-layer-metric">
+            {`Round ${summary.L3.round}`}
+          </div>
+          <div className="kl-layer-sub">
+            {t(`已覆盖 ${summary.L3.covered} · 待补充 ${summary.L3.missing} · 冲突 ${summary.L3.conflict}`,
+              `Covered ${summary.L3.covered} · Missing ${summary.L3.missing} · Conflict ${summary.L3.conflict}`)}
+          </div>
+        </div>
+
+        <div className="kl-layer-card">
+          <div className="kl-layer-card-head">
+            <span className="kl-layer-tag">L4</span>
+            <span className="kl-layer-title">{t('共享库演进', 'Shared evolution')}</span>
+          </div>
+          <div className="kl-layer-metric">
+            {`L^v${summary.L4.libraryEdition}`}
+          </div>
+          <div className="kl-layer-sub">
+            {t(`命中已沉淀 ${summary.L4.matchedCuratedCount} 条`, `${summary.L4.matchedCuratedCount} curated matched`)}
+          </div>
+        </div>
+      </div>
+
+      {/* 5-Module Coverage Matrix */}
+      <section className="kl-block" style={{ marginTop: 0 }} data-testid="guidance-module-matrix">
+        <h4>{t('全链路 5 处生效矩阵', 'End-to-end 5-module coverage matrix')}</h4>
+        <div className="kl-matrix">
+          {matrix.map((row) => (
+            <details key={row.key} className="kl-matrix-row" open={row.active && row.key === 'ui'}>
+              <summary className="kl-matrix-summary">
+                <DisclosureTitle>
+                  <span className="kl-matrix-head">
+                    <span className="kl-matrix-code">{row.code}</span>
+                    <strong>{t(row.labelZh, row.labelEn)}</strong>
+                    {row.key === 'ui' && row.patternId && <code>{row.patternId}</code>}
+                    {row.key === 'ui' && row.lockShell && <Pill tone="accent">{t('壳层锁定', 'Shell locked')}</Pill>}
+                  </span>
+                  <Pill tone={row.active ? 'good' : ''}>
+                    {row.active ? t(`生效 · ${row.count} 项`, `Active · ${row.count}`) : t('未触发', 'Inactive')}
+                  </Pill>
+                </DisclosureTitle>
+              </summary>
+              <div className="kl-matrix-body">
+                {row.key === 'ui' ? (
+                  <>
+                    <div className="kl-pattern-tokens">
+                      {row.navigationHint && <Pill>{t(`导航 ${row.navigationHint}`, `Nav ${row.navigationHint}`)}</Pill>}
+                      {row.themePreset && <Pill>{t(`预设 ${row.themePreset}`, `Preset ${row.themePreset}`)}</Pill>}
+                      {row.accent && <Pill>{t(`主色 ${row.accent}`, `Accent ${row.accent}`)}</Pill>}
+                      {row.density && <Pill>{t(`密度 ${row.density}`, `Density ${row.density}`)}</Pill>}
+                      {row.patterns.map((pat) => <Pill key={pat} tone="accent">{pat}</Pill>)}
+                    </div>
+                    {row.items.length > 0 ? (
+                      <ul className="kl-slice-list">
+                        {row.items.map((line, i) => <li key={i}>{typeof line === 'string' ? line : line.text}</li>)}
+                      </ul>
+                    ) : <p className="kl-muted" style={{ marginTop: 4 }}>{t('仅应用确定性模式卡壳层。', 'Deterministic pattern shell only.')}</p>}
+                  </>
+                ) : row.key === 'orchestration' ? (
+                  <>
+                    {row.methodologySignals.length > 0 && (
+                      <div style={{ marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12 }}>{t('方法论信号', 'Methodology signals')}</strong>
+                        <ul className="kl-slice-list">
+                          {row.methodologySignals.map((sig, i) => (
+                            <li key={i}>
+                              <code>{sig.methodologyId}</code>
+                              <Pill tone="accent">{`+${sig.boost ?? 1}`}</Pill>
+                              {sig.sourceId && <code>{sig.sourceId}</code>}
+                              {sig.reason && <span className="kl-muted">{sig.reason}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {row.templateEdges.length > 0 && (
+                      <div style={{ marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12 }}>
+                          {t(`模板先序依赖边 E_template (${row.templateEdges.length} 条规划 / ${row.activeWorkflowTemplateEdges} 条图谱生效)`,
+                            `Template edges E_template (${row.templateEdges.length} planned / ${row.activeWorkflowTemplateEdges} active)`)}
+                        </strong>
+                        <ul className="kl-slice-list">
+                          {row.templateEdges.map((edge, i) => (
+                            <li key={i}>
+                              <code>{`${edge.sourceComponent || edge.sourceTaskId} → ${edge.targetComponent || edge.targetTaskId}`}</code>
+                              {edge.sourceId && <Pill>{edge.sourceId}</Pill>}
+                              {edge.reason && <span className="kl-muted">{edge.reason}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {row.criteriaCount > 0 && (
+                      <div style={{ marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12 }}>{t(`组件任务验收增强 (${row.criteriaCount} 条)`, `Task acceptance criteria (${row.criteriaCount})`)}</strong>
+                        <ul className="kl-slice-list">
+                          {Object.entries(row.taskCriteriaByComponent).flatMap(([comp, list]) =>
+                            (Array.isArray(list) ? list : []).map((item, idx) => (
+                              <li key={`${comp}-${idx}`}>
+                                <code>{comp}</code>
+                                {item.sourceId && <Pill>{item.sourceId}</Pill>}
+                                <span>{item.text}</span>
+                              </li>
+                            )),
+                          )}
+                        </ul>
+                      </div>
+                    )}
+                    {row.deliveryEvidence.length > 0 && (
+                      <div>
+                        <strong style={{ fontSize: 12 }}>{t('交付证据清单', 'Delivery evidence')}</strong>
+                        <ul className="kl-slice-list">
+                          {row.deliveryEvidence.map((item, i) => (
+                            <li key={i}>
+                              {item.sourceId && <code>{item.sourceId}</code>}
+                              <span>{item.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {!row.active && <p className="kl-muted">{t('本轮未触发过程模板增强。', 'No process template hints active for this round.')}</p>}
+                  </>
+                ) : row.items.length > 0 ? (
+                  <ul className="kl-slice-list">
+                    {row.items.map((item, i) => (
+                      <li key={i}>
+                        {item.sourceId && <code>{item.sourceId}</code>}
+                        {item.kind && <Pill>{item.kind}</Pill>}
+                        <span>{item.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="kl-muted">{t('本轮无增量条目，沿用项目原话与基础契约规范。', 'No extra slice items for this round.')}</p>
+                )}
+              </div>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      {/* Matched & Excluded Provenance Details */}
+      <section className="kl-block" style={{ marginTop: 0 }} data-testid="guidance-matches-section">
+        <h4>{t('命中与显式排除明细', 'Matched items & explicit exclusions')}</h4>
+
+        {matchedTemplates.length > 0 && (
+          <div style={{ marginTop: 6 }}>
+            <p className="kl-result-count" style={{ padding: '2px 0 4px' }}>
+              {t(`命中工程模板 (${matchedTemplates.length})`, `Matched templates (${matchedTemplates.length})`)}
+            </p>
+            <ul className="kl-rows kl-trace">
+              {matchedTemplates.map((tpl) => (
+                <li key={tpl.id}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <strong>{tpl.title || tpl.id}</strong>
+                      <code>{tpl.id}{tpl.category ? ` · ${tpl.category}` : ''}</code>
+                      {tpl.reason && <p>{tpl.reason}</p>}
+                      {Array.isArray(tpl.clauses) && tpl.clauses.length > 0 && (
+                        <p className="kl-muted">{t('操作子条款：', 'Clauses: ')}<code>{tpl.clauses.join(', ')}</code></p>
+                      )}
+                    </div>
+                    <div className="kl-badges">
+                      <Pill tone="accent">{tpl.layer === 'module-a' ? 'Module A' : 'Module B/C'}</Pill>
+                      {(tpl.matchedBy ?? []).map((src) => <Pill key={src} tone="good">{src}</Pill>)}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {matchedUiPattern && (
+          <div style={{ marginTop: 8 }}>
+            <p className="kl-result-count" style={{ padding: '2px 0 4px' }}>{t('命中 UI 模式卡', 'Matched UI pattern card')}</p>
+            <div className="kl-trace-row" style={{ padding: '6px 0', borderBottom: '1px solid var(--kl-line)' }}>
+              <div>
+                <strong>{t(matchedUiPattern.title || matchedUiPattern.patternId || matchedUiPattern.id, matchedUiPattern.titleEn || matchedUiPattern.title || matchedUiPattern.patternId || matchedUiPattern.id)}</strong>
+                <code>{matchedUiPattern.patternId || matchedUiPattern.id}</code>
+                {matchedUiPattern.reason && <p>{matchedUiPattern.reason}</p>}
+              </div>
+              <div className="kl-badges">
+                {matchedUiPattern.navigation && <Pill tone="accent">{matchedUiPattern.navigation}</Pill>}
+                {matchedUiPattern.themePreset && <Pill>{matchedUiPattern.themePreset}</Pill>}
+                {guidancePack.slices?.uiHints?.lockShell && <Pill tone="good">{t('壳层锁定', 'Locked')}</Pill>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(activePractices.length > 0 || matchedUiPractices.length > 0) && (
+          <div style={{ marginTop: 8 }}>
+            <p className="kl-result-count" style={{ padding: '2px 0 4px' }}>
+              {t(`命中实践 (${activePractices.length + matchedUiPractices.length})`, `Matched practices (${activePractices.length + matchedUiPractices.length})`)}
+            </p>
+            <ul className="kl-rows kl-trace">
+              {activePractices.map((row, i) => (
+                <li key={`${row.id}-${row.version}-${i}`}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <strong>
+                        {catalog && openPractice
+                          ? <PracticeLink {...{ row, catalog, openPractice, t }} />
+                          : (row.title || row.id)}
+                      </strong>
+                      <code>{row.id}{row.version ? ` · ${row.version}` : ''}</code>
+                      {row.reason && <p>{row.reason}</p>}
+                    </div>
+                    <div className="kl-badges">
+                      {row.purpose && <Pill>{row.purpose}</Pill>}
+                      <Pill tone="good">{t('命中', 'Matched')}</Pill>
+                    </div>
+                  </div>
+                </li>
+              ))}
+              {matchedUiPractices.map((row) => (
+                <li key={`ui-${row.id}`}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <strong>{row.title || row.id}</strong>
+                      <code>{row.id}</code>
+                      {row.reason && <p>{row.reason}</p>}
+                    </div>
+                    <Pill tone="accent">{t('界面实践', 'UI practice')}</Pill>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {(localRules.length > 0 || matchedCurated.length > 0) && (
+          <div style={{ marginTop: 8 }}>
+            <p className="kl-result-count" style={{ padding: '2px 0 4px' }}>
+              {t(`L3 局部适配 (${localRules.length}) 与 L4 沉淀实践 (${matchedCurated.length})`,
+                `L3 local rules (${localRules.length}) & L4 curated (${matchedCurated.length})`)}
+            </p>
+            <ul className="kl-rows kl-trace">
+              {localRules.map((rule) => (
+                <li key={rule.id}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <strong>{rule.title}</strong>
+                      <code>{rule.id}</code>
+                      {rule.adaptedGuidance && <p>{rule.adaptedGuidance}</p>}
+                    </div>
+                    <Pill tone={rule.verdict === 'covered' ? 'good' : 'warn'}>L3-adapt</Pill>
+                  </div>
+                </li>
+              ))}
+              {matchedCurated.map((item) => (
+                <li key={item.id}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <strong>{item.title}</strong>
+                      <code>{item.id}{item.version ? ` · ${item.version}` : ''}</code>
+                      {item.guidance && <p>{item.guidance}</p>}
+                    </div>
+                    <Pill tone="accent">L4-curated</Pill>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {(excludedTemplates.length > 0 || excludedPractices.length > 0) && (
+          <div style={{ marginTop: 8 }} data-testid="guidance-exclusions">
+            <p className="kl-result-count" style={{ padding: '2px 0 4px' }}>
+              {t(`显式排除 (${excludedTemplates.length + excludedPractices.length})`, `Explicit exclusions (${excludedTemplates.length + excludedPractices.length})`)}
+            </p>
+            <ul className="kl-rows kl-trace">
+              {excludedTemplates.map((item, i) => (
+                <li key={`ex-tpl-${item.id}-${i}`}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <code>{item.id}</code>
+                      {item.reason && <p>{item.reason}</p>}
+                    </div>
+                    <Pill tone="warn">{t('模板排除', 'Excluded template')}</Pill>
+                  </div>
+                </li>
+              ))}
+              {excludedPractices.map((item, i) => (
+                <li key={`ex-pr-${item.id}-${i}`}>
+                  <div className="kl-trace-row">
+                    <div>
+                      <code>{item.id}</code>
+                      {item.reason && <p>{item.reason}</p>}
+                    </div>
+                    <Pill tone="warn">{t('实践排除', 'Excluded practice')}</Pill>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {/* Evolution History T_p^(0) -> T_p^(r) */}
+      <section className="kl-block" style={{ marginTop: 0 }} data-testid="guidance-revisions-section">
+        <h4>{t('指导包演进历史 T_p^(0) → T_p^(r)', 'Guidance pack evolution T_p^(0) → T_p^(r)')}</h4>
+        {revisions.length ? (
+          <ul className="kl-revision-list">
+            {revisions.map((rev, idx) => (
+              <li key={`${rev.kind}-${rev.round}-${rev.requestId || idx}`}>
+                <div className="kl-badges">
+                  <Pill tone={idx === revisions.length - 1 ? 'accent' : ''}>{`r${rev.round}`}</Pill>
+                  <Pill>
+                    {rev.kind === 'adapt' ? t('Adapt 适配', 'Adapt')
+                      : rev.kind === 'turn' ? t('轮次生成', 'Turn') : t('初始基线', 'Baseline')}
+                  </Pill>
+                  <span>{`V${rev.specNumber ?? 0}`}</span>
+                  {rev.packHash && <Hash value={rev.packHash} />}
+                </div>
+                <div className="kl-badges">
+                  {Array.isArray(rev.matchedTemplates) && rev.matchedTemplates.length > 0 && (
+                    <span className="kl-muted">{rev.matchedTemplates.join(', ')}</span>
+                  )}
+                  {rev.summary && (
+                    <span className="kl-muted">
+                      {t(`覆盖 ${rev.summary.covered} / 待补 ${rev.summary.missing} / 冲突 ${rev.summary.conflict}`,
+                        `Cov ${rev.summary.covered} / Miss ${rev.summary.missing} / Conf ${rev.summary.conflict}`)}
+                    </span>
+                  )}
+                  {rev.at && headingTime(rev.at, t)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="kl-muted">{t('尚未记录多轮指导包演进。', 'No multi-round guidance revisions recorded yet.')}</p>
+        )}
+      </section>
+    </div>
+  )
 }
 
 function PracticeLink({ row, catalog, openPractice, t }) {
@@ -506,7 +1092,7 @@ export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
     setTab(focus.requestId ? 'project' : '')
     setOpenRound(null)
   }, [focus.requestId, projectId])
-  const { catalog, rounds, adaptation, evolution } = result.data ?? {}
+  const { catalog, rounds, adaptation, evolution, guidancePack, templateCatalog, uiPatternCatalog } = result.data ?? {}
   const activeTab = tab || (rounds?.length ? 'project' : 'catalog')
   const active = openRound ?? focus.requestId ?? rounds?.at(-1)?.requestId
   function openPractice(row) {
@@ -521,14 +1107,18 @@ export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
     {catalog && <>
       <div className="kl-switch" role="group" aria-label={t('知识与技能视图', 'Knowledge & skills views')}>
         <button type="button" aria-pressed={activeTab === 'project'} onClick={() => setTab('project')}>{t('项目时间线', 'Project timeline')}</button>
+        <button type="button" data-testid="knowledge-guidance-tab" aria-pressed={activeTab === 'guidance'} onClick={() => setTab('guidance')}>
+          {t('指导包 T_p', 'Guidance T_p')}
+        </button>
         <button type="button" aria-pressed={activeTab === 'catalog'} onClick={() => setTab('catalog')}>{t('实践全库', 'Practice catalog')}</button>
         <button type="button" data-testid="knowledge-evolution-tab" aria-pressed={activeTab === 'evolution'} onClick={() => setTab('evolution')}>{t('演化与候选 (Adapt)', 'Evolution (Adapt)')}</button>
         <button type="button" data-testid="knowledge-skills-tab" aria-pressed={activeTab === 'skills'} onClick={() => setTab('skills')}>{t('内置技能 (Skills)', 'Skills')}</button>
       </div>
       {activeTab === 'project' ? <ProjectRounds {...{ rounds, active, catalog, openPractice, navigate, t }} choose={setOpenRound} />
-        : activeTab === 'evolution' ? <PracticeEvolutionPanel {...{ projectId, adaptation, evolution, onRefresh: result.retry, t }} />
-          : activeTab === 'skills' ? <SkillsManager t={t} />
-            : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
+        : activeTab === 'guidance' ? <GuidancePackPanel {...{ guidancePack, templateCatalog, uiPatternCatalog, catalog, openPractice, t }} />
+          : activeTab === 'evolution' ? <PracticeEvolutionPanel {...{ projectId, adaptation, evolution, onRefresh: result.retry, t }} />
+            : activeTab === 'skills' ? <SkillsManager t={t} />
+              : <Catalog {...{ catalog, templateCatalog, uiPatternCatalog, query, setQuery, edition, setEdition, chosen, t }} />}
     </>}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看知识库。', 'Open a Kernel project to browse the library.')}</p>}
   </section>

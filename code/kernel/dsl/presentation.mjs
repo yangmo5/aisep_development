@@ -630,11 +630,20 @@ function toneMapForEnum(values = []) {
  * from any rdl-k/1 contract (+ optional labels & design metadata).
  * Serves both as zero-LLM fallback and as the clean upgrade path for legacy projects.
  */
-export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
+export function deriveFallbackPresentation(contract, labels = {}, design = {}, uiHints = null) {
   const entities = contract?.entities || [];
   const queries = contract?.queries || [];
   const commands = contract?.commands || [];
   const roles = contract?.roles || [];
+  const hints = uiHints && typeof uiHints === 'object' ? uiHints : null;
+  const rawSubsystems = Array.isArray(design?.subsystems) ? design.subsystems : [];
+  const validSubsystems = rawSubsystems.length >= 2
+    ? rawSubsystems.filter((s) => s && typeof s.id === 'string' && s.id.trim())
+    : [];
+  const entityToGroup = new Map();
+  for (const s of validSubsystems) {
+    for (const eid of Array.isArray(s.entities) ? s.entities : []) entityToGroup.set(eid, s.id.trim());
+  }
 
   const views = [];
 
@@ -724,7 +733,7 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
           ...(Array.isArray(inp.values) ? { options: inp.values.map((v) => ({ value: v, label: displayLabel(labels, 'values', v, v) })) } : {}),
         })),
       };
-      if (idx === 0 && entities.length === 1) {
+      if (idx === 0 && entities.length === 1 && hints?.createPlacement !== 'modal') {
         rootChildren.push({
           id: `card_form_${cmd.id}`,
           type: 'card',
@@ -735,8 +744,8 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
         });
       } else {
         headerActions.push({
-          id: `drw_${cmd.id}`,
-          type: 'drawer',
+          id: `modal_${cmd.id}`,
+          type: 'modal',
           title: cmdLabel,
           triggerLabel: cmdLabel,
           triggerVariant: 'primary',
@@ -794,9 +803,11 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
       });
     }
 
+    const groupId = validSubsystems.length >= 2 ? (entityToGroup.get(entity.id) || validSubsystems[0].id.trim()) : undefined;
     views.push({
       id: `view_${entity.id}`,
       title: entityTitle,
+      ...(groupId && { group: groupId }),
       roles: viewRoles.length ? viewRoles : [...roles],
       root: {
         id: `root_${entity.id}`,
@@ -808,7 +819,22 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
     });
   }
 
-  const navigation = views.length > 1 ? 'sidebar' : 'single';
+  const hintedNav = typeof hints?.navigationHint === 'string' && ALLOWED_NAVIGATION.has(hints.navigationHint)
+    ? hints.navigationHint
+    : null;
+  const navigation = views.length > 1 ? (hintedNav || 'sidebar') : 'single';
+  const preset = typeof hints?.themePreset === 'string' && ALLOWED_PRESETS.has(hints.themePreset)
+    ? hints.themePreset
+    : (views.length > 1 ? 'compact-erp' : 'clean-saas');
+  const accent = typeof hints?.accent === 'string' && ALLOWED_ACCENTS.has(hints.accent)
+    ? hints.accent
+    : 'indigo';
+  const density = typeof hints?.density === 'string' && ALLOWED_DENSITIES.has(hints.density)
+    ? hints.density
+    : (views.length > 1 ? 'compact' : 'comfortable');
+  const radius = typeof hints?.radius === 'string' && ALLOWED_RADII.has(hints.radius)
+    ? hints.radius
+    : 'medium';
   const homeByRole = {};
   for (const r of roles) {
     const firstForRole = views.find((v) => !v.roles?.length || v.roles.includes(r)) || views[0];
@@ -819,11 +845,14 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}) {
     version: PRESENTATION_VERSION,
     brandTitle: typeof design?.title === 'string' && design.title.trim() ? design.title.trim() : (views[0]?.title || 'Workspace'),
     navigation,
+    ...(validSubsystems.length >= 2 && {
+      subsystems: validSubsystems.map((s) => ({ id: s.id.trim(), title: (s.title || s.label || s.id).trim() })),
+    }),
     theme: {
-      preset: views.length > 1 ? 'compact-erp' : 'clean-saas',
-      accent: 'indigo',
-      density: views.length > 1 ? 'compact' : 'comfortable',
-      radius: 'medium',
+      preset,
+      accent,
+      density,
+      radius,
     },
     homeByRole,
     views,

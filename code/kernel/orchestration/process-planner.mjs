@@ -2,9 +2,10 @@
 // Directly derived from formal AISEP-RDL M = <R, S, C, Q, I, K, A, P> (zero keyword guesswork).
 // Zero external dependencies, zero domain literals.
 
-import { METHODOLOGY_CATALOG } from './catalogs.mjs';
+import { COMPONENT_CATALOG, METHODOLOGY_CATALOG } from './catalogs.mjs';
 
 const list = v => (Array.isArray(v) ? v : []);
+const MAX_METHODOLOGY_GUIDANCE_BOOST = 2;
 
 function collectExprEntities(expr, out = new Set()) {
   if (!Array.isArray(expr) || !expr.length) return out;
@@ -126,10 +127,143 @@ export function characterizeProject(spec = {}, options = {}) {
   };
 }
 
+function bindStagePractices(stages, guidancePack) {
+  const stageByComponent = new Map(COMPONENT_CATALOG.map(c => [c.id, c.stage]));
+  const matchedTemplates = list(guidancePack?.layers?.L2?.matchedTemplates);
+  const matchedPractices = list(guidancePack?.layers?.L2?.matchedPractices).filter(p => p?.status !== 'excluded');
+  const matchedUiPractices = list(guidancePack?.layers?.L2?.matchedUiPractices);
+  const localRules = list(guidancePack?.layers?.L3?.localRules);
+  const matchedCurated = list(guidancePack?.layers?.L4?.matchedCurated);
+
+  const templateIds = new Set();
+  const practiceIds = new Set();
+  const titleById = new Map();
+
+  for (const t of matchedTemplates) {
+    const id = typeof t === 'string' ? t : t?.id;
+    if (!id) continue;
+    templateIds.add(id);
+    if (typeof t === 'object' && t.title) titleById.set(id, t.title);
+  }
+  for (const p of [...matchedPractices, ...matchedUiPractices, ...localRules, ...matchedCurated]) {
+    const id = typeof p === 'string' ? p : p?.id;
+    if (!id) continue;
+    practiceIds.add(id);
+    if (typeof p === 'object' && p.title) titleById.set(id, p.title);
+  }
+
+  const buckets = new Map();
+  for (const stage of stages) {
+    buckets.set(stage, {
+      stage,
+      templates: new Set(),
+      practices: new Set(),
+      sourceIds: new Set(),
+      items: [],
+      seenKeys: new Set(),
+    });
+  }
+
+  const boundAnywhere = new Set();
+  const addBinding = (stage, { sourceId, kind, title = null, component = null }) => {
+    const sid = typeof sourceId === 'string' ? sourceId.trim() : '';
+    if (!sid || !buckets.has(stage)) return;
+    const bucket = buckets.get(stage);
+    bucket.sourceIds.add(sid);
+    boundAnywhere.add(sid);
+    const isPracticeKind = kind === 'practice' || kind === 'ui_practice' || kind === 'local_adaptation' || kind === 'curated_practice';
+    if (practiceIds.has(sid) || (isPracticeKind && !templateIds.has(sid))) {
+      bucket.practices.add(sid);
+    } else {
+      bucket.templates.add(sid);
+    }
+    const itemKey = `${kind}:${sid}:${component ?? ''}`;
+    if (!bucket.seenKeys.has(itemKey)) {
+      bucket.seenKeys.add(itemKey);
+      const resolvedTitle = title || titleById.get(sid) || null;
+      bucket.items.push({
+        sourceId: sid,
+        kind,
+        ...(resolvedTitle ? { title: resolvedTitle } : {}),
+        ...(component ? { component } : {}),
+      });
+    }
+  };
+
+  const slices = guidancePack?.slices ?? {};
+  const processHints = slices.processHints ?? {};
+
+  for (const item of list(slices.intakeChecks)) {
+    addBinding('requirement', { sourceId: item?.sourceId, kind: 'intake_check' });
+  }
+  for (const item of list(slices.contractRules)) {
+    addBinding('requirement', { sourceId: item?.sourceId, kind: 'contract_rule' });
+    if (item?.kind === 'rule' || item?.kind === 'boundary') {
+      addBinding('architecture', { sourceId: item?.sourceId, kind: 'contract_rule' });
+    }
+  }
+  for (const item of list(slices.verificationChecks)) {
+    addBinding('verification', { sourceId: item?.sourceId, kind: 'verification_check' });
+  }
+  for (const pat of list(slices.uiHints?.patterns)) {
+    const id = typeof pat === 'string' ? pat : pat?.id;
+    addBinding('implementation', { sourceId: id, kind: 'ui_practice' });
+  }
+  for (const sig of list(processHints.methodologySignals)) {
+    addBinding('requirement', { sourceId: sig?.sourceId, kind: 'methodology_signal' });
+  }
+  if (processHints.taskCriteriaByComponent && typeof processHints.taskCriteriaByComponent === 'object') {
+    for (const [compId, entries] of Object.entries(processHints.taskCriteriaByComponent)) {
+      const stage = stageByComponent.get(compId);
+      if (!stage) continue;
+      for (const entry of list(entries)) {
+        addBinding(stage, { sourceId: entry?.sourceId, kind: 'task_criterion', component: compId });
+      }
+    }
+  }
+  for (const edge of list(processHints.templateEdges)) {
+    const targetStage = stageByComponent.get(edge?.targetComponent) ?? stageByComponent.get(edge?.sourceComponent);
+    if (targetStage) {
+      addBinding(targetStage, { sourceId: edge?.sourceId, kind: 'template_edge', component: edge?.targetComponent ?? edge?.sourceComponent ?? null });
+    }
+  }
+  for (const ev of list(processHints.deliveryEvidence)) {
+    addBinding('verification', { sourceId: ev?.sourceId, kind: 'delivery_evidence' });
+    addBinding('delivery', { sourceId: ev?.sourceId, kind: 'delivery_evidence' });
+  }
+  for (const p of matchedPractices) {
+    addBinding('requirement', { sourceId: p?.id, kind: 'practice', title: p?.title });
+  }
+  for (const p of matchedUiPractices) {
+    addBinding('implementation', { sourceId: p?.id, kind: 'ui_practice', title: p?.title });
+  }
+  for (const r of localRules) {
+    addBinding('requirement', { sourceId: r?.id, kind: 'local_adaptation', title: r?.title });
+  }
+  for (const c of matchedCurated) {
+    addBinding('requirement', { sourceId: c?.id, kind: 'curated_practice', title: c?.title });
+  }
+  for (const t of matchedTemplates) {
+    const id = typeof t === 'string' ? t : t?.id;
+    if (!id || boundAnywhere.has(id)) continue;
+    const fallbackStage = t?.layer === 'module-bc' && buckets.has('delivery') ? 'delivery' : 'requirement';
+    addBinding(fallbackStage, { sourceId: id, kind: 'template', title: t?.title });
+  }
+
+  return [...buckets.values()].map(b => ({
+    stage: b.stage,
+    templates: [...b.templates],
+    practices: [...b.practices],
+    sourceIds: [...b.sourceIds],
+    items: b.items,
+  }));
+}
+
 /**
  * Controlled Methodology Selector (Module B Step 2): auditable deterministic scoring over METHODOLOGY_CATALOG.
  */
-export function selectMethodology(characterization) {
+export function selectMethodology(characterization, { guidancePack = null } = {}) {
+  const methodologySignals = list(guidancePack?.slices?.processHints?.methodologySignals);
   const scores = [];
   for (const meth of METHODOLOGY_CATALOG) {
     let score = 0;
@@ -152,6 +286,23 @@ export function selectMethodology(characterization) {
       if (characterization.primaryNature === 'enhancement') { score += 2; reasons.push('regression_preserving_upgrade'); }
       if (characterization.secondaryNatures.includes('cross_entity_coupling')) { score += 2; reasons.push('cross_entity_coupling'); }
     }
+
+    if (methodologySignals.length) {
+      let appliedBoost = 0;
+      for (const sig of methodologySignals) {
+        if (sig?.methodologyId !== meth.id) continue;
+        const raw = Number(sig.boost ?? 1);
+        if (!Number.isFinite(raw) || raw <= 0) continue;
+        const remaining = MAX_METHODOLOGY_GUIDANCE_BOOST - appliedBoost;
+        if (remaining <= 0) break;
+        const delta = Math.min(remaining, raw);
+        appliedBoost += delta;
+        score += delta;
+        const reasonTag = `template_guidance:${sig.sourceId || 'pack'}`;
+        if (!reasons.includes(reasonTag)) reasons.push(reasonTag);
+      }
+    }
+
     scores.push({ id: meth.id, label: meth.label, labelZh: meth.labelZh, family: meth.family, score, reasons, catalog: meth });
   }
 
@@ -173,8 +324,15 @@ export function selectMethodology(characterization) {
  * Compiles the full Module B Process Plan from a confirmed AISEP-RDL specification.
  */
 export function compileProcessPlan(spec = {}, options = {}) {
+  const guidancePack = options.guidancePack ?? spec?.guidancePack ?? null;
   const characterization = characterizeProject(spec, options);
-  const methodology = selectMethodology(characterization);
+  const methodology = selectMethodology(characterization, { guidancePack });
+  const matchedTemplates = guidancePack
+    ? list(guidancePack.layers?.L2?.matchedTemplates)
+        .map(t => (typeof t === 'string' ? t : t?.id))
+        .filter(Boolean)
+    : [];
+
   return {
     version: 'aisep-process-plan/1',
     specVersion: Number.isInteger(spec.number) ? spec.number : 1,
@@ -182,5 +340,13 @@ export function compileProcessPlan(spec = {}, options = {}) {
     methodology,
     stages: methodology.stages,
     gates: methodology.gates,
+    ...(guidancePack ? {
+      boundPractices: bindStagePractices(methodology.stages, guidancePack),
+      guidanceProvenance: {
+        packHash: guidancePack.packHash ?? null,
+        round: Number.isInteger(guidancePack.round) ? guidancePack.round : 0,
+        matchedTemplates,
+      },
+    } : {}),
   };
 }

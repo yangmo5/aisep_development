@@ -158,7 +158,12 @@ export function createMeter(dir, simulatedClient) {
       autoLowView = stage === 'ui' && simple && !light;
       const retryAutoClipped = stage === 'ui' && retry > 0 && clippedAutoViews.has(level);
       const wantsJson = options.responseFormat === 'json_object' || (stage !== 'ui' && stage !== 'productDraft');
+      const liveOrDeepSeek = !simulatedClient || client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro';
       request = { maxTokens, ...(wantsJson && { responseFormat: 'json_object' }) };
+      if (Number.isSafeInteger(options.seed)) request.seed = options.seed;
+      else if ((wantsJson || stage === 'productDraft') && options.seed !== null && liveOrDeepSeek) request.seed = 42;
+      if (stage === 'productDraft' && options.temperature === undefined) request.temperature = 0;
+      else if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) request.temperature = options.temperature;
       if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' ||
           client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro') {
         const lockEffort = options.lockEffort === true && Boolean(fixed);

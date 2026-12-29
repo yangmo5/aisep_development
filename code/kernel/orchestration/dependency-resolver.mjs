@@ -16,21 +16,23 @@ export const EDGE_FAMILIES = Object.freeze([
 
 const EXTERNAL_ARTIFACTS = new Set(['contract.json', 'presentation.json']);
 
-function addEdge(edgeMap, source, target, family, reason) {
+function addEdge(edgeMap, source, target, family, reason, sourceId = null) {
   if (!source || !target || source === target) return;
   const key = `${source}->${target}`;
   if (!edgeMap.has(key)) {
-    edgeMap.set(key, { source, target, rules: new Set(), reasons: [] });
+    edgeMap.set(key, { source, target, rules: new Set(), reasons: [], sourceIds: [] });
   }
   const entry = edgeMap.get(key);
   entry.rules.add(family);
   if (reason && !entry.reasons.includes(reason)) entry.reasons.push(reason);
+  if (sourceId && !entry.sourceIds.includes(sourceId)) entry.sourceIds.push(sourceId);
 }
 
 /**
  * Resolves all 6 dependency edge families and computes topological ordering & parallel waves.
  */
-export function resolveDependencies(tasks = [], { spec = null, externalArtifacts = EXTERNAL_ARTIFACTS } = {}) {
+export function resolveDependencies(tasks = [], { spec = null, externalArtifacts = EXTERNAL_ARTIFACTS, guidancePack = null } = {}) {
+  const effectiveGuidance = guidancePack ?? spec?.guidancePack ?? null;
   const byId = new Map(tasks.map(t => [t.id, t]));
   const edgeMap = new Map();
   const diagnostics = {
@@ -38,6 +40,7 @@ export function resolveDependencies(tasks = [], { spec = null, externalArtifacts
     competingProducers: [],
     unknownHints: [],
     unresolvedAmbiguities: [],
+    ...(effectiveGuidance ? { skippedTemplateEdges: [] } : {}),
   };
 
   // 1. Artifact producer index — Paper Eq. (19)
@@ -72,6 +75,55 @@ export function resolveDependencies(tasks = [], { spec = null, externalArtifacts
       } else {
         diagnostics.unknownHints.push({ taskId: t.id, hint });
       }
+    }
+  }
+
+  // 2b. Project Guidance Template Rules (Paper Eq. 18: E_template from T_p^(r))
+  const templateEdges = Array.isArray(effectiveGuidance?.slices?.processHints?.templateEdges)
+    ? effectiveGuidance.slices.processHints.templateEdges
+    : [];
+  if (templateEdges.length > 0) {
+    const byComponent = new Map();
+    for (const t of tasks) {
+      if (t.component && !byComponent.has(t.component)) byComponent.set(t.component, t);
+    }
+    for (const rule of templateEdges) {
+      if (!rule || typeof rule !== 'object') continue;
+      const srcTask = rule.sourceTaskId
+        ? byId.get(rule.sourceTaskId)
+        : (rule.sourceComponent ? byComponent.get(rule.sourceComponent) : null);
+      const dstTask = rule.targetTaskId
+        ? byId.get(rule.targetTaskId)
+        : (rule.targetComponent ? byComponent.get(rule.targetComponent) : null);
+      const sourceId = typeof rule.sourceId === 'string' && rule.sourceId.trim() ? rule.sourceId.trim() : null;
+      if (!srcTask || !dstTask) {
+        diagnostics.skippedTemplateEdges.push({
+          ...(rule.sourceComponent ? { sourceComponent: rule.sourceComponent } : {}),
+          ...(rule.targetComponent ? { targetComponent: rule.targetComponent } : {}),
+          ...(rule.sourceTaskId ? { sourceTaskId: rule.sourceTaskId } : {}),
+          ...(rule.targetTaskId ? { targetTaskId: rule.targetTaskId } : {}),
+          ...(sourceId ? { sourceId } : {}),
+          reason: !srcTask && !dstTask
+            ? 'both_endpoints_inactive'
+            : !srcTask
+              ? 'source_inactive'
+              : 'target_inactive',
+        });
+        continue;
+      }
+      if (srcTask.id === dstTask.id) {
+        diagnostics.skippedTemplateEdges.push({
+          ...(rule.sourceComponent ? { sourceComponent: rule.sourceComponent } : {}),
+          ...(rule.targetComponent ? { targetComponent: rule.targetComponent } : {}),
+          ...(rule.sourceTaskId ? { sourceTaskId: rule.sourceTaskId } : {}),
+          ...(rule.targetTaskId ? { targetTaskId: rule.targetTaskId } : {}),
+          ...(sourceId ? { sourceId } : {}),
+          reason: 'self_loop_ignored',
+        });
+        continue;
+      }
+      const reason = rule.reason || `Template guidance (${sourceId || 'pack'}) requires ${srcTask.id} before ${dstTask.id}.`;
+      addEdge(edgeMap, srcTask.id, dstTask.id, 'template', reason, sourceId);
     }
   }
 
@@ -139,6 +191,7 @@ export function resolveDependencies(tasks = [], { spec = null, externalArtifacts
     rules: [...e.rules],
     primaryRule: [...e.rules][0],
     reasons: e.reasons,
+    ...(e.sourceIds.length ? { sourceId: e.sourceIds[0], sourceIds: e.sourceIds } : {}),
   }));
 
   // Build adjacency & in-degree for Kahn topological ordering & strict cycle detection

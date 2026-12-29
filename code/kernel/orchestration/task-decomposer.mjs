@@ -80,7 +80,11 @@ function mapRequirementRefs(compId, objects) {
 /**
  * Paper Eq. (16)-(17) Task Decomposer: emits deliverable-level task contracts with full Gamma traceability.
  */
-export function decomposeTasks(spec = {}, processPlan = null) {
+export function decomposeTasks(spec = {}, processPlan = null, { guidancePack = null } = {}) {
+  const effectiveGuidance = guidancePack ?? processPlan?.guidancePack ?? spec?.guidancePack ?? null;
+  const criteriaByComponent = effectiveGuidance?.slices?.processHints?.taskCriteriaByComponent ?? null;
+  const deliveryEvidence = list(effectiveGuidance?.slices?.processHints?.deliveryEvidence);
+
   const objects = extractRequirementObjects(spec);
   const selection = selectComponents(spec, processPlan);
   const activeTaskIds = new Set(selection.selected.map(s => s.component.taskTemplate));
@@ -105,6 +109,37 @@ export function decomposeTasks(spec = {}, processPlan = null) {
         .map(c => c.taskTemplate);
     }
 
+    const acceptanceCriteria = [...component.acceptanceCriteria];
+    const seenCriteria = new Set(acceptanceCriteria.map(item => String(item).trim()));
+    const templateGuidanceRefs = [];
+
+    const appendGuidanceItem = (entry) => {
+      const text = typeof entry === 'string' ? entry.trim() : String(entry?.text ?? '').trim();
+      if (!text) return false;
+      const sourceId = typeof entry === 'object' && typeof entry?.sourceId === 'string' && entry.sourceId.trim()
+        ? entry.sourceId.trim()
+        : null;
+      if (sourceId && !templateGuidanceRefs.includes(sourceId)) templateGuidanceRefs.push(sourceId);
+      if (seenCriteria.has(text)) return false;
+      seenCriteria.add(text);
+      acceptanceCriteria.push(text);
+      return true;
+    };
+
+    if (criteriaByComponent && typeof criteriaByComponent === 'object') {
+      for (const entry of list(criteriaByComponent[component.id])) {
+        appendGuidanceItem(entry);
+      }
+    }
+
+    if ((component.id === 'ASM-SYSTEM' || component.id === 'QA-SCENARIOS') && deliveryEvidence.length) {
+      let addedEvidence = 0;
+      for (const entry of deliveryEvidence) {
+        if (addedEvidence >= 3) break;
+        if (appendGuidanceItem(entry)) addedEvidence++;
+      }
+    }
+
     const task = {
       id: component.taskTemplate,
       component: component.id,
@@ -116,7 +151,8 @@ export function decomposeTasks(spec = {}, processPlan = null) {
       requirementRefs: reqRefs,
       inputs,
       outputs: [...component.outputs],
-      acceptanceCriteria: [...component.acceptanceCriteria],
+      acceptanceCriteria,
+      ...(templateGuidanceRefs.length ? { templateGuidanceRefs } : {}),
       ownerHint: component.ownerHint,
       companionSkills: [...component.companionSkills],
       dependencyHints: [...new Set(dependencyHints)],

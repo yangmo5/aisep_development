@@ -11,7 +11,15 @@ import {
   deriveFallbackPresentation,
   verifyChangeStability,
 } from '../dsl/index.mjs';
+import {
+  ALLOWED_NAVIGATION,
+  ALLOWED_PRESETS,
+  ALLOWED_ACCENTS,
+  ALLOWED_DENSITIES,
+  ALLOWED_RADII,
+} from '../dsl/presentation.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
+import { formatUiGuidance } from './guidance-prompt.mjs';
 
 const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契约与设计线索，生成 8 元组原生展示层 Presentation (P) 的严格 JSON。严禁编写任何 HTML、CSS 或 JavaScript。
 
@@ -131,12 +139,16 @@ function preserveOverrides(nextPresentation, previousPresentation) {
   return next;
 }
 
+function slimBasePresentationForRefinement(base) {
+  if (!base || typeof base !== 'object') return undefined;
+  const { overrides, ...rest } = base;
+  return Array.isArray(overrides) && overrides.length ? { ...rest, overrides } : rest;
+}
+
 function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems) {
   if (!Array.isArray(recommendedSubsystems) || recommendedSubsystems.length < 2) return presentation;
   const next = structuredClone(presentation);
-  if (!Array.isArray(next.subsystems) || next.subsystems.length < 2) {
-    next.subsystems = recommendedSubsystems.map((s) => ({ id: s.id, title: s.title || s.label || s.id }));
-  }
+  next.subsystems = recommendedSubsystems.map((s) => ({ id: s.id, title: s.title || s.label || s.id }));
   const entityToGroup = new Map();
   for (const s of recommendedSubsystems) {
     for (const eid of s.entities || []) entityToGroup.set(eid, s.id);
@@ -159,6 +171,35 @@ function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems
     scan(v.root);
     v.group = inferred || firstGroup;
   }
+  return next;
+}
+
+function stabilizePresentationShell(presentation, contract, effectiveSubsystems, uiHints) {
+  let next = Array.isArray(effectiveSubsystems) && effectiveSubsystems.length >= 2
+    ? attachSubsystemsIfMissing(presentation, contract, effectiveSubsystems)
+    : structuredClone(presentation);
+
+  // Eliminate random subsystem hallucination when no multi-subsystem plan exists.
+  if (!Array.isArray(effectiveSubsystems) || effectiveSubsystems.length < 2) {
+    delete next.subsystems;
+    for (const v of next.views || []) {
+      if (v && typeof v === 'object') delete v.group;
+    }
+  }
+
+  // Deterministically lock L3 pattern shell tokens while preserving LLM business refinements.
+  if (uiHints && typeof uiHints === 'object' && uiHints.lockShell === true) {
+    if (typeof uiHints.navigationHint === 'string' && ALLOWED_NAVIGATION.has(uiHints.navigationHint)) {
+      next.navigation = (next.views?.length ?? 0) > 1 ? uiHints.navigationHint : 'single';
+    }
+    const lockedTheme = { ...(next.theme || {}) };
+    if (typeof uiHints.themePreset === 'string' && ALLOWED_PRESETS.has(uiHints.themePreset)) lockedTheme.preset = uiHints.themePreset;
+    if (typeof uiHints.accent === 'string' && ALLOWED_ACCENTS.has(uiHints.accent)) lockedTheme.accent = uiHints.accent;
+    if (typeof uiHints.density === 'string' && ALLOWED_DENSITIES.has(uiHints.density)) lockedTheme.density = uiHints.density;
+    if (typeof uiHints.radius === 'string' && ALLOWED_RADII.has(uiHints.radius)) lockedTheme.radius = uiHints.radius;
+    next.theme = lockedTheme;
+  }
+
   return next;
 }
 
@@ -224,11 +265,20 @@ export async function generateNativePresentation({
   selectedTarget = null,
   subsystems = null,
   lang = 'zh-CN',
+  guidancePack = null,
+  direction = null,
 }) {
+  const uiHints = guidancePack?.slices?.uiHints && typeof guidancePack.slices.uiHints === 'object'
+    ? guidancePack.slices.uiHints
+    : null;
   const effectiveSubsystems = Array.isArray(subsystems) && subsystems.length
     ? subsystems
     : (Array.isArray(design?.subsystems) && design.subsystems.length ? design.subsystems : null);
-  const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design) : null);
+  const baseDesign = effectiveSubsystems?.length
+    ? { ...(design || {}), subsystems: effectiveSubsystems }
+    : design;
+  const basePresentation = deriveFallbackPresentation(contract, labels, baseDesign, uiHints);
+  const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design, uiHints) : null);
 
   // Path A: Cosmetic / Style / Layout surgical patch on existing Presentation (P)
   if ((cosmetic || selectedTarget) && prevP && typeof ask === 'function' && request) {
@@ -280,19 +330,28 @@ export async function generateNativePresentation({
     };
   }
 
-  // Path B: Full 8-tuple Presentation (P) authoring (initial build or business rule evolution)
+  // Path B: Full 8-tuple Presentation (P) authoring (bounded refinement over deterministic base)
   let presentation = null;
   let attempts = 0;
   let lastErrors = null;
 
   if (typeof ask === 'function') {
+    const tpUiGuide = formatUiGuidance(guidancePack);
+    const refinementNote = '已提供确定性基底 basePresentation（含稳定视图骨架、导航与主题壳层）。请基于 basePresentation 做有界业务精修（优化中文标题、KPI metric 指标卡、状态徽章 toneMap、列序与表单标签），保留每个实体视图、新建放 modal 与目标操作放 table.rowActions；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致；仅当输入提供 subsystems(>=2) 时保留 subsystems 与 view.group，否则不要自造 subsystems。';
+    const authorGuide = [PRESENTATION_AUTHOR_GUIDE, tpUiGuide, refinementNote].filter(Boolean).join('\n');
+    const slimBase = slimBasePresentationForRefinement(basePresentation);
+    const uiPractices = Array.isArray(direction?.practices) && direction.practices.length ? direction.practices : undefined;
+
     for (let retry = 0; retry < 2; retry++) {
       attempts++;
       try {
-        const raw = await ask('ui', PRESENTATION_AUTHOR_GUIDE, {
+        const raw = await ask('ui', authorGuide, {
           contract: slimContractForPresentation(contract),
+          basePresentation: slimBase,
           ...(labels && Object.keys(labels).length ? { labels } : {}),
           ...(design && Object.keys(design).length ? { design } : {}),
+          ...(uiHints ? { uiHints } : {}),
+          ...(uiPractices ? { uiPractices } : {}),
           ...(Array.isArray(effectiveSubsystems) && effectiveSubsystems.length ? { subsystems: effectiveSubsystems } : {}),
           ...(request ? { request } : {}),
           ...(prevP ? { previousPresentation: prevP } : {}),
@@ -302,7 +361,7 @@ export async function generateNativePresentation({
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
         const withOverrides = normalizePresentation(
           contract,
-          attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, effectiveSubsystems),
+          stabilizePresentationShell(preserveOverrides(parsed, prevP), contract, effectiveSubsystems, uiHints),
           labels,
         );
         const check = validatePresentation(contract, withOverrides);
@@ -319,7 +378,7 @@ export async function generateNativePresentation({
 
   let mode = 'native';
   if (!presentation) {
-    presentation = attachSubsystemsIfMissing(preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP), contract, effectiveSubsystems);
+    presentation = stabilizePresentationShell(preserveOverrides(basePresentation, prevP), contract, effectiveSubsystems, uiHints);
     mode = 'fallback';
   }
 

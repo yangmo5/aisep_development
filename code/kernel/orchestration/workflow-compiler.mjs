@@ -254,6 +254,15 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
   }));
   const unifiedWaveCount = graph.acyclic ? computeTopologicalWaves(unifiedTasks).length : graph.waves.length;
 
+  const guidancePack = options?.guidancePack ?? null;
+  const matchedTemplateIds = guidancePack
+    ? (Array.isArray(guidancePack.layers?.L2?.matchedTemplates)
+        ? guidancePack.layers.L2.matchedTemplates
+            .map(entry => (typeof entry === 'string' ? entry : entry?.id))
+            .filter(Boolean)
+        : [])
+    : [];
+
   return {
     version: 'aisep-workflow/1',
     mode: EXECUTION_MODES.STATIC,
@@ -264,6 +273,11 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
       contractHash,
       methodologyId: processPlan.methodology.selectedId,
       catalogVersion: 'component-catalog-v1.1/capability-registry-v2',
+      ...(guidancePack ? {
+        guidancePackHash: guidancePack.packHash ?? null,
+        guidanceRound: Number.isInteger(guidancePack.round) ? guidancePack.round : 0,
+        matchedTemplateIds,
+      } : {}),
     },
     processPlan,
     decomposition,
@@ -292,27 +306,29 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
  * Synchronous deterministic Module B + Module C Compilation Facade (for handoff export & live Studio inspection).
  */
 export function compileDeliveryWorkflowSync(spec, options = {}) {
-  const processPlan = compileProcessPlan(spec, options);
-  const decomposition = decomposeTasks(spec, processPlan);
-  const graph = resolveDependencies(decomposition.tasks, { spec });
+  const guidancePack = options.guidancePack ?? spec?.guidancePack ?? null;
+  const processPlan = compileProcessPlan(spec, { ...options, guidancePack });
+  const decomposition = decomposeTasks(spec, processPlan, { guidancePack });
+  const graph = resolveDependencies(decomposition.tasks, { spec, guidancePack });
   const routing = routeTasksSync(graph, {
     registry: options.registry,
     riskLevel: processPlan.characterization.riskLevel,
   });
-  return finalizeWorkflow(spec, processPlan, decomposition, graph, routing, options);
+  return finalizeWorkflow(spec, processPlan, decomposition, graph, routing, { ...options, guidancePack });
 }
 
 /**
  * Unified Module B + Module C Compilation Facade (supports async LLM judge & reverse decomposition).
  */
 export async function compileDeliveryWorkflow(spec, options = {}) {
-  const processPlan = compileProcessPlan(spec, options);
-  const decomposition = decomposeTasks(spec, processPlan);
-  const graph = resolveDependencies(decomposition.tasks, { spec });
+  const guidancePack = options.guidancePack ?? spec?.guidancePack ?? null;
+  const processPlan = compileProcessPlan(spec, { ...options, guidancePack });
+  const decomposition = decomposeTasks(spec, processPlan, { guidancePack });
+  const graph = resolveDependencies(decomposition.tasks, { spec, guidancePack });
   const routing = await routeTasks(graph, {
     registry: options.registry,
     riskLevel: processPlan.characterization.riskLevel,
     judge: options.judge,
   });
-  return finalizeWorkflow(spec, processPlan, decomposition, graph, routing, options);
+  return finalizeWorkflow(spec, processPlan, decomposition, graph, routing, { ...options, guidancePack });
 }

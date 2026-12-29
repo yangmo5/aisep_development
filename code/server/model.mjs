@@ -341,6 +341,11 @@ export class OpenAIChatClient {
     if (options.responseFormat === 'json_object') {
       body.response_format = { type: 'json_object' };
     }
+    if (Number.isSafeInteger(options.seed)) {
+      body.seed = options.seed;
+    } else if (options.responseFormat === 'json_object' && options.seed !== null) {
+      body.seed = 42;
+    }
 
     if (Number.isSafeInteger(options.maxTokens) && options.maxTokens > 0) body.max_tokens = options.maxTokens;
 

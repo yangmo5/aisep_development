@@ -7,6 +7,9 @@ import {
   readCuratedLibraryState,
   readProjectAdaptations,
 } from '../knowledge/practice-adaptation.mjs';
+import { readOrAssembleGuidancePack } from '../knowledge/guidance-pack.mjs';
+import { getTemplateCatalogSummary } from '../knowledge/template-index.mjs';
+import { getUiPatternCatalog } from '../knowledge/ui-pattern-library.mjs';
 import { fileHash } from '../../kernel/export/release-record.mjs';
 import { items, libraryState } from './kernel-library-state.mjs';
 
@@ -148,7 +151,128 @@ function recommendations(owner, turn) {
   });
 }
 
-export function readKernelKnowledge(directory, { dataRoot = null, projectId = '', activeSpec = null, deliveryWorkflow = null } = {}) {
+function buildModuleCoverage(pack, workflow) {
+  const slices = pack?.slices ?? {};
+  const intakeItems = items(slices.intakeChecks);
+  const contractItems = items(slices.contractRules);
+  const verifyItems = items(slices.verificationChecks);
+  const uiHints = slices.uiHints ?? {};
+  const uiGuidelines = items(uiHints.layoutGuidelines);
+  const uiPatterns = items(uiHints.patterns);
+  const processHints = slices.processHints ?? {};
+  const signals = items(processHints.methodologySignals);
+  const templateEdges = items(processHints.templateEdges);
+  const criteriaByComponent = processHints.taskCriteriaByComponent && typeof processHints.taskCriteriaByComponent === 'object'
+    ? processHints.taskCriteriaByComponent
+    : {};
+  const criteriaCount = Object.values(criteriaByComponent).reduce((sum, list) => sum + items(list).length, 0);
+  const deliveryEvidence = items(processHints.deliveryEvidence);
+  const workflowTemplateEdges = items(workflow?.graph?.edges).filter((edge) => edge?.family === 'template').length;
+
+  return {
+    intake: {
+      id: 'module-a1',
+      active: intakeItems.length > 0,
+      count: intakeItems.length,
+      items: intakeItems,
+    },
+    contract: {
+      id: 'module-a2',
+      active: contractItems.length > 0,
+      count: contractItems.length,
+      items: contractItems,
+    },
+    verification: {
+      id: 'module-a3',
+      active: verifyItems.length > 0,
+      count: verifyItems.length,
+      items: verifyItems,
+    },
+    ui: {
+      id: 'module-a4',
+      active: Boolean(uiHints.patternId || uiHints.themePreset || uiGuidelines.length || uiPatterns.length),
+      count: uiGuidelines.length + uiPatterns.length + (uiHints.patternId ? 1 : 0),
+      patternId: uiHints.patternId ?? null,
+      lockShell: uiHints.lockShell === true,
+      themePreset: uiHints.themePreset ?? null,
+      accent: uiHints.accent ?? null,
+      density: uiHints.density ?? null,
+      radius: uiHints.radius ?? null,
+      navigationHint: uiHints.navigationHint ?? null,
+      patterns: uiPatterns,
+      items: uiGuidelines,
+    },
+    orchestration: {
+      id: 'module-bc',
+      active: signals.length > 0 || templateEdges.length > 0 || criteriaCount > 0 || deliveryEvidence.length > 0,
+      count: signals.length + templateEdges.length + criteriaCount + deliveryEvidence.length,
+      methodologySignals: signals,
+      templateEdges,
+      activeWorkflowTemplateEdges: workflowTemplateEdges,
+      criteriaCount,
+      taskCriteriaByComponent: criteriaByComponent,
+      deliveryEvidence,
+    },
+  };
+}
+
+function buildGuidanceRevisions(turns, projectAdaptations, currentPack) {
+  const revisions = [];
+  const seen = new Set();
+  for (const turn of items(turns)) {
+    const summary = turn?.result?.guidanceSummary;
+    if (!summary?.packHash) continue;
+    const key = `turn:${turn.requestId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    revisions.push({
+      kind: 'turn',
+      requestId: turn.requestId,
+      round: Number.isInteger(summary.round) ? summary.round : 0,
+      specNumber: Number.isInteger(summary.specNumber) ? summary.specNumber : 0,
+      at: turn.finishedAt ?? turn.createdAt ?? null,
+      packHash: summary.packHash,
+      matchedTemplates: items(summary.matchedTemplates),
+      matchedPractices: items(summary.matchedPractices),
+      ...((summary.patternId || summary.matchedUiPattern) && { matchedUiPattern: summary.patternId || summary.matchedUiPattern }),
+      slicesActive: items(summary.slicesActive),
+    });
+  }
+  for (const rev of items(projectAdaptations?.revisions)) {
+    const key = `adapt:${rev.round}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    revisions.push({
+      kind: 'adapt',
+      round: rev.round,
+      specNumber: rev.specNumber ?? 0,
+      at: rev.at ?? null,
+      ...(currentPack?.round === rev.round && currentPack?.packHash ? { packHash: currentPack.packHash } : {}),
+      feedback: rev.feedback || '',
+      summary: rev.diff?.summary ?? null,
+      methodologyId: rev.methodologyId ?? null,
+    });
+  }
+  if (!revisions.length && currentPack?.packHash) {
+    const matchedPatternId = currentPack.layers?.L2?.matchedUiPattern?.patternId
+      ?? currentPack.layers?.L2?.matchedUiPattern?.id
+      ?? currentPack.slices?.uiHints?.patternId;
+    revisions.push({
+      kind: 'baseline',
+      round: Number.isInteger(currentPack.round) ? currentPack.round : 0,
+      specNumber: Number.isInteger(currentPack.specNumber) ? currentPack.specNumber : 0,
+      at: currentPack.assembledAt ?? null,
+      packHash: currentPack.packHash,
+      matchedTemplates: items(currentPack.layers?.L2?.matchedTemplates).map((item) => item.id).filter(Boolean),
+      matchedPractices: items(currentPack.layers?.L2?.matchedPractices).filter((item) => item.status !== 'excluded').map((item) => item.id).filter(Boolean),
+      ...(matchedPatternId && { matchedUiPattern: matchedPatternId }),
+      summary: currentPack.layers?.L3?.summary ?? null,
+    });
+  }
+  return revisions;
+}
+
+export function readKernelKnowledge(directory, { dataRoot = null, projectId = '', activeSpec = null, deliveryWorkflow = null, guidancePack = null } = {}) {
   const { turns, snapshots, current, previews, interrupted } = libraryState(directory);
   const versions = [...snapshots, ...previews];
   const ruleLinks = new Map();
@@ -186,6 +310,7 @@ export function readKernelKnowledge(directory, { dataRoot = null, projectId = ''
       rules: ruleLinks.get(turn.requestId) ?? [],
       questions, unmatchedAnswers,
       visual: items(turn.result?.visualReview?.practices).filter(value => text(value)),
+      ...(turn.result?.guidanceSummary && { guidanceSummary: turn.result.guidanceSummary }),
       ...(snapshot && { number: snapshot.number, presentationOnly: snapshot.presentationOnly === true,
         state: previews.includes(snapshot) ? 'preview' : snapshot === current ? 'current' : 'history' }),
       ...(turn.requestId === interrupted && { interrupted: true }),
@@ -198,6 +323,14 @@ export function readKernelKnowledge(directory, { dataRoot = null, projectId = ''
   const liveDiff = spec?.contract ? computePracticeDiff(spec, deliveryWorkflow) : null;
   const liveSuggestions = spec?.contract ? extractCandidateSuggestions(spec, projectId || '', deliveryWorkflow) : [];
   const evolution = dataRoot ? readCuratedLibraryState(dataRoot) : null;
+  const effectivePack = guidancePack ?? readOrAssembleGuidancePack(directory, {
+    dataRoot,
+    activeSpec: spec,
+    turns,
+    workflow: deliveryWorkflow,
+  });
+  const templateCatalog = getTemplateCatalogSummary();
+  const uiPatternCatalog = getUiPatternCatalog();
   return {
     catalog,
     rounds,
@@ -207,5 +340,12 @@ export function readKernelKnowledge(directory, { dataRoot = null, projectId = ''
       liveSuggestions,
     },
     evolution,
+    guidancePack: effectivePack ? {
+      ...effectivePack,
+      moduleCoverage: buildModuleCoverage(effectivePack, deliveryWorkflow),
+      revisions: buildGuidanceRevisions(turns, projectAdaptations, effectivePack),
+    } : null,
+    templateCatalog,
+    uiPatternCatalog,
   };
 }

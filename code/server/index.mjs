@@ -14,6 +14,11 @@ import {
   proposeLibraryCandidate,
   reviewLibraryCandidate,
 } from './knowledge/practice-adaptation.mjs';
+import {
+  assembleGuidancePack,
+  persistGuidancePack,
+  readOrAssembleGuidancePack,
+} from './knowledge/guidance-pack.mjs';
 import { resolveDeepSeekHarnessRuntime } from '../kernel/adapters/deepseek-harness-runner.mjs';
 import { createReleaseManager } from './core/release-manager.mjs';
 import { send as sendKernelPage } from '../kernel/http.mjs';
@@ -218,6 +223,17 @@ function kernelHttpError(error, trial) {
   const code = /^[A-Z_]+$/u.test(error?.code) ? error.code : 'KERNEL_ERROR';
   const hint = KERNEL_ERROR_HINTS[code];
   return new HttpError(409, hint ?? `本次操作未完成（${code}），请检查后重试。`, code, trial?.recovery?.(error));
+}
+
+function readTurnsReadOnly(directory) {
+  const journalFile = path.join(directory, 'kernel', 'conversation.json');
+  if (!fs.existsSync(journalFile)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8'));
+    return Array.isArray(parsed?.turns) ? parsed.turns : [];
+  } catch {
+    return [];
+  }
 }
 
 export function createApp(options = {}) {
@@ -764,7 +780,16 @@ export function createApp(options = {}) {
           try {
             const trial = kernelForProject(pid);
             const activeSpec = trial?.view?.()?.kernel?.current ?? null;
-            const deliveryWorkflow = activeSpec?.contract ? compileDeliveryWorkflowSync(activeSpec) : null;
+            const turns = trial?.turns?.() ?? readTurnsReadOnly(directory);
+            const latestText = turns.findLast((row) => typeof row?.text === 'string' && row.text.trim())?.text ?? '';
+            let guidancePack = readOrAssembleGuidancePack(directory, {
+              dataRoot: store.dataDir,
+              activeSpec,
+              turns,
+            });
+            const deliveryWorkflow = activeSpec?.contract
+              ? compileDeliveryWorkflowSync(activeSpec, { guidancePack })
+              : null;
             if (act === 'adapt') {
               if (!activeSpec?.contract) throw Object.assign(new Error('当前项目尚无已采用规格，无法执行实践适配。'), { code: 'NO_ACTIVE_SPEC', status: 400 });
               const adaptation = adaptProjectPractices(directory, {
@@ -773,7 +798,15 @@ export function createApp(options = {}) {
                 feedback: body?.feedback || '',
                 projectId: project.id,
               });
-              return sendJson(res, 200, { ok: true, adaptation });
+              guidancePack = assembleGuidancePack({
+                text: latestText,
+                spec: activeSpec,
+                projectDir: directory,
+                dataRoot: store.dataDir,
+                workflow: deliveryWorkflow,
+              });
+              persistGuidancePack(directory, guidancePack);
+              return sendJson(res, 200, { ok: true, adaptation, guidancePack });
             }
             if (act === 'proposeCandidate') {
               const out = proposeLibraryCandidate(store.dataDir, body?.candidate || {});
@@ -784,7 +817,17 @@ export function createApp(options = {}) {
                 decision: body?.decision,
                 note: body?.note || '',
               });
-              return sendJson(res, 200, { ok: true, ...out });
+              if (out.promoted && activeSpec?.contract) {
+                guidancePack = assembleGuidancePack({
+                  text: latestText,
+                  spec: activeSpec,
+                  projectDir: directory,
+                  dataRoot: store.dataDir,
+                  workflow: deliveryWorkflow,
+                });
+                persistGuidancePack(directory, guidancePack);
+              }
+              return sendJson(res, 200, { ok: true, ...out, guidancePack });
             }
             throw new HttpError(400, 'Unknown knowledge action.', 'KNOWLEDGE_ACTION_INVALID');
           } catch (error) {
@@ -813,12 +856,20 @@ export function createApp(options = {}) {
           }
           let deliveryWorkflow = null;
           let qualityContracts = [];
+          let guidancePack = null;
           try {
-            const trial = kernelForProject(pid);
+            const hasKernelDb = fs.existsSync(path.join(directory, 'kernel', 'working.sqlite'));
+            const trial = hasKernelDb ? kernelForProject(pid) : null;
             const snap = trial?.view?.();
             const activeSpec = snap?.kernel?.current ?? snap?.current ?? null;
+            const turns = trial?.turns?.() ?? readTurnsReadOnly(directory);
+            guidancePack = readOrAssembleGuidancePack(directory, {
+              dataRoot: store.dataDir,
+              activeSpec,
+              turns,
+            });
             if (activeSpec?.contract) {
-              deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
+              deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec, { guidancePack });
               qualityContracts = Array.isArray(activeSpec.contract.qualityContracts) && activeSpec.contract.qualityContracts.length
                 ? activeSpec.contract.qualityContracts
                 : deriveBaselineQualityContracts(activeSpec.contract);
@@ -829,6 +880,7 @@ export function createApp(options = {}) {
             harnesses: harnessRegistry.list(),
             deliveryWorkflow,
             qualityContracts,
+            guidancePack,
           });
         }
         if (method === 'POST') {
@@ -890,10 +942,23 @@ export function createApp(options = {}) {
             if (view === 'knowledge') {
               let activeSpec = null;
               let deliveryWorkflow = null;
-              if (fs.existsSync(path.join(directory, 'kernel', 'working.sqlite'))) {
+              const hasKernelDb = fs.existsSync(path.join(directory, 'kernel', 'working.sqlite'));
+              if (hasKernelDb) {
                 try {
                   activeSpec = kernelForProject(pid)?.view?.()?.kernel?.current ?? null;
-                  if (activeSpec?.contract) deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
+                } catch { /* non-fatal */ }
+              }
+              const turns = hasKernelDb
+                ? (kernelForProject(pid)?.turns?.() ?? [])
+                : readTurnsReadOnly(directory);
+              const guidancePack = readOrAssembleGuidancePack(directory, {
+                dataRoot: store.dataDir,
+                activeSpec,
+                turns,
+              });
+              if (activeSpec?.contract) {
+                try {
+                  deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec, { guidancePack });
                 } catch { /* non-fatal */ }
               }
               result = readKernelKnowledge(directory, {
@@ -901,6 +966,7 @@ export function createApp(options = {}) {
                 projectId: project.id,
                 activeSpec,
                 deliveryWorkflow,
+                guidancePack,
               });
             } else {
               result = {

@@ -13,6 +13,7 @@ import { approvedPlanGuidance } from './thinking-mode.mjs';
 import { applyScopedStyles, uiCapabilityGuidance } from './route-view.mjs';
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
+import { formatUiGuidance } from './guidance-prompt.mjs';
 import { checked, nonempty, problem, save } from './contract-helpers.mjs';
 
 // Compare the two authored contracts outside the requested projection and its
@@ -108,28 +109,31 @@ export function visualReview(direction, display) {
   if (Object.keys(review).length) return review;
 }
 
-export async function generateUi({ ask, contract, labels, design: rawDesign, brief, dir, externDir, inspect = validateUi, previous, uiRequested, request, cosmetic = false, authoredHtml, scoped = false, inspectionParent, retainStyle, viewFailure, approvedPlan, native = false, selectedTarget = null }) {
+export async function generateUi({ ask, contract, labels, design: rawDesign, brief, dir, externDir, inspect = validateUi, previous, uiRequested, request, cosmetic = false, authoredHtml, scoped = false, inspectionParent, retainStyle, viewFailure, approvedPlan, native = false, selectedTarget = null, guidancePack = null }) {
   const design = productDesign(contract, rawDesign);
-  if (native && authoredHtml && previous?.presentation) {
-    mkdirSync(join(dir, 'ui'), { recursive: true });
-    const uiFile = join(dir, 'ui', 'index.html');
-    writeFileSync(uiFile, authoredHtml);
-    save(dir, 'presentation.json', previous.presentation);
-    save(dir, 'ui-check.json', { native: true, mode: 'reused', ...(previous.title && { title: previous.title }), controls: [] });
-    return {
-      html: authoredHtml,
-      presentation: previous.presentation,
-      ...(previous.title && { title: previous.title }),
-      attempts: 0,
-      mode: 'reused',
-      uiFile,
-    };
-  }
-  if (native && !authoredHtml) {
+  if (native) {
+    if (authoredHtml && previous?.presentation) {
+      mkdirSync(join(dir, 'ui'), { recursive: true });
+      const uiFile = join(dir, 'ui', 'index.html');
+      writeFileSync(uiFile, authoredHtml);
+      save(dir, 'presentation.json', previous.presentation);
+      save(dir, 'ui-check.json', { native: true, mode: 'reused', ...(previous.title && { title: previous.title }), controls: [] });
+      return {
+        html: authoredHtml,
+        presentation: previous.presentation,
+        ...(previous.title && { title: previous.title }),
+        attempts: 0,
+        mode: 'reused',
+        uiFile,
+      };
+    }
+    const direction = viewDirection({ contract, design, labels });
     const out = await generateNativePresentation({
       ask, contract, labels, design, previous, request, cosmetic, selectedTarget,
       subsystems: Array.isArray(rawDesign?.subsystems) ? rawDesign.subsystems
         : (Array.isArray(design?.subsystems) ? design.subsystems : undefined),
+      guidancePack,
+      direction,
     });
     mkdirSync(join(dir, 'ui'), { recursive: true });
     const uiFile = join(dir, 'ui', 'index.html');
@@ -194,7 +198,7 @@ export async function generateUi({ ask, contract, labels, design: rawDesign, bri
     const changes = previousHtml && previous.contract
       ? diffRules(previous, { contract, extern: previous.extern }).map(({ group, id, kind }) => ({ group, id, kind })) : [];
     const instruction = [uiPrompt, uiCapabilityGuidance, viewBindings(contract), useBriefFallback && uiBriefGuidance,
-      previousHtml && viewRevisionGuidance, approvedPlanGuidance(approvedPlan)].filter(Boolean).join('\n');
+      previousHtml && viewRevisionGuidance, approvedPlanGuidance(approvedPlan), formatUiGuidance(guidancePack)].filter(Boolean).join('\n');
     const parse = raw => {
       const updated = scoped ? applyScopedStyles(previousHtml, parseUnique(raw)?.edits)
         : previousHtml && raw.trimStart().startsWith('{') ? applyViewEdits(previousHtml, raw) : raw;

@@ -4,12 +4,13 @@ import { label as fallbackLabel, term } from '../../shared/kernel-vocabulary.js'
 import { readDraftTranslations } from './dsl-translations.mjs';
 import { createTranslator } from '../../shared/i18n.js';
 import { adviseQuestions, productReviewContext, reviewReady } from '../knowledge/decision-guidance.mjs';
-import { readCuratedLibraryState, readProjectAdaptations } from '../knowledge/practice-adaptation.mjs';
+import { adaptProjectPractices, readCuratedLibraryState, readProjectAdaptations } from '../knowledge/practice-adaptation.mjs';
+import { assembleGuidancePack, persistGuidancePack, summarizeGuidancePack } from '../knowledge/guidance-pack.mjs';
 import { locateTrialAgent } from '../../shared/studio/kernel-locate.js';
 import { trialFormAgent, trialRecordInputs } from '../../shared/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateTurn, generateUi, intakeEvidence, materialize, missingCreationPaths, missingTargetProjections } from '../../kernel/gen/pipeline.mjs';
@@ -257,15 +258,42 @@ function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
   return { kind: 'structured', summary, text, tokens, durationMs };
 }
 
+function syncGuidancePackInPlace(target, next) {
+  if (!target || !next || typeof next !== 'object') return next ?? target;
+  for (const key of Object.keys(target)) {
+    if (!(key in next)) delete target[key];
+  }
+  Object.assign(target, next);
+  return target;
+}
+
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
   designReview = modelClient === undefined, orchestration = modelClient === undefined,
   nativePresentation = modelClient === undefined,
   modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000, dataRoot = null } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
-  const scopedReviewContext = (text, notes = {}) => {
+  const scopedReviewContext = (text, notes = {}, guidanceState = null) => {
     const promotedPractices = dataRoot ? (readCuratedLibraryState(dataRoot)?.promoted || []) : [];
     const projectLocalRules = readProjectAdaptations(projectDir)?.current?.localRules || [];
-    return trialReviewContext(text, { ...notes, promotedPractices, projectLocalRules });
+    const base = trialReviewContext(text, { ...notes, promotedPractices, projectLocalRules });
+    if (guidanceState?.pack) {
+      const concepts = Array.isArray(notes?.concepts) ? notes.concepts : [];
+      const refreshed = assembleGuidancePack({
+        text,
+        concepts,
+        previous: guidanceState.previous ?? null,
+        spec: guidanceState.spec ?? guidanceState.previous ?? null,
+        projectDir,
+        dataRoot,
+      });
+      syncGuidancePackInPlace(guidanceState.pack, refreshed);
+      guidanceState.concepts = concepts;
+      return {
+        ...base,
+        templateChecks: guidanceState.pack?.slices?.intakeChecks ?? [],
+      };
+    }
+    return base;
   };
   mkdirSync(root, { recursive: true });
   let state = readJsonFile(journal, { turns: [], authoring });
@@ -772,9 +800,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             mkdirSync(exports, { recursive:true });
             return exportApplication(exportSpec, directory);
           } });
+          const latestText = state.turns.findLast((t) => typeof t.text === 'string' && t.text.trim())?.text ?? '';
+          const exportGuidancePack = assembleGuidancePack({
+            text: latestText,
+            spec: exportSpec,
+            projectDir,
+            dataRoot,
+          });
           const handoff = writeHandoffBundle(exportSpec, directory, {
             strategy: requestedStrategy,
             customPrompt,
+            guidancePack: exportGuidancePack,
           });
           const compiledWf = handoff?.workflow ?? handoff?.compiledWorkflow;
           const wfSummary = compiledWf?.summary;
@@ -951,8 +987,27 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               state.formDraftBase = formDraftBase;
             }
           }
+          const wasPresentationOnly = Boolean(draft.entry?.presentationOnly);
           const adopted=draft.change.adopt(head());
           changePreview(undefined,[],{adopted});
+          try {
+            const latestText = state.turns.findLast((t) => typeof t.text === 'string' && t.text.trim())?.text ?? '';
+            if (!wasPresentationOnly && adopted?.contract) {
+              adaptProjectPractices(projectDir, {
+                spec: adopted,
+                feedback: latestText,
+                projectId: basename(projectDir),
+              });
+            }
+            const adaptedPack = assembleGuidancePack({
+              text: latestText,
+              previous: current,
+              spec: adopted,
+              projectDir,
+              dataRoot,
+            });
+            persistGuidancePack(projectDir, adaptedPack);
+          } catch { /* non-fatal */ }
         } else if (method === 'discard') {
           changePreview(undefined,[],{candidate:previewRecipe(draft.entry,previewSteps())});
         } else {
@@ -1192,7 +1247,36 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         return {mode:usageMode,calls:after.calls-before.calls,retries:after.retries-before.retries,
           knownTokens:after.knownTokens-before.knownTokens,unknown:after.unknown-before.unknown};
       }
+      const guidancePack = assembleGuidancePack({
+        text,
+        previous,
+        spec: previous,
+        projectDir,
+        dataRoot,
+        concepts: [],
+      });
+      const guidanceState = { pack: guidancePack, previous, spec: previous, concepts: [] };
+      const turnReviewContext = (reviewText, notes = {}) => scopedReviewContext(reviewText, notes, guidanceState);
       function finish(next) {
+        const resultSpec = next?.spec ?? (turn.initial ? working() : undefined);
+        if (guidancePack) {
+          if (resultSpec?.contract) {
+            try {
+              const refreshedPack = assembleGuidancePack({
+                text,
+                concepts: guidanceState.concepts,
+                previous,
+                spec: resultSpec,
+                projectDir,
+                dataRoot,
+              });
+              syncGuidancePackInPlace(guidancePack, refreshedPack);
+            } catch { /* retain latest guidancePack */ }
+          }
+          try { persistGuidancePack(projectDir, guidancePack); } catch { /* non-fatal */ }
+          const guidanceSummary = summarizeGuidancePack(guidancePack);
+          if (guidanceSummary) turn.result.guidanceSummary = guidanceSummary;
+        }
         turn.result.trialWork=trialWork();
         if (!turn.result.thinking) {
           const thinking = buildTurnThinking({
@@ -1230,7 +1314,6 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         // A completed, explicitly bound submission has used its own budget.
         // Transport and usage stops still obey the meter's existing recovery rules.
         if (guarded && !meter.summary().stopped) meter=undefined;
-        const resultSpec = next?.spec ?? (turn.initial ? working() : undefined);
         run?.finish((turn.status === 'clarification' || turn.status === 'plan_pending') ? 'waiting' : turn.status === 'blocked' ? 'blocked' : 'completed',
           pending?.code, resultSpec ? { resultRevision: resultSpec.number, resultHash: digest(resultSpec.contract) } : undefined);
         return turn;
@@ -1322,7 +1405,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         : null;
       const useNativePresentation = Boolean(previous?.presentation || selectedTarget || (nativePresentation && !previous));
       const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
-      const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: scopedReviewContext,
+      const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: turnReviewContext, guidancePack,
         enablePlanGate: policy.routing.enablePlanGate !== false,
         teamworkMinModules: policy.routing.teamworkMinModules || 2,
         maxSelfHealRounds: policy.routing.maxSelfHealRounds ?? 2,
@@ -1471,7 +1554,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               inspectPage(contract,html,{ ...options, parentId:rendering }) : inspectPage;
             page = await generateUi({ ask:askView, contract, labels, design, brief:turn.result.brief, dir, externDir:location,
               inspect:inspectView, previous, uiRequested:restyle || !!cached, cosmetic:presentationOnly && generated.cosmetic,
-              native: useNativePresentation, ...(selectedTarget && { selectedTarget }),
+              native: useNativePresentation, ...(selectedTarget && { selectedTarget }), guidancePack,
               request:previous ? originals.slice(0,resume ? 2 : 1).join('\n') : undefined });
             trace?.end(rendering, { status:'completed', artifact:'ui/index.html' });
           }

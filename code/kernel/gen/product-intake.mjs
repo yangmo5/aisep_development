@@ -116,7 +116,22 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
   writeFileSync(join(dir, 'product-draft.md'), draft);
 
   const notes = draftNotes(draft);
-  const { practices, checks, decisionGuidance, trace } = await reviewContext?.(text, { concepts:notes.concepts }) ?? {};
+  const { practices, checks: rawChecks, templateChecks, decisionGuidance, trace } = await reviewContext?.(text, { concepts:notes.concepts }) ?? {};
+  let checks = rawChecks;
+  if (Array.isArray(templateChecks) && templateChecks.length) {
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...(Array.isArray(rawChecks) ? rawChecks : []), ...templateChecks]) {
+      const textValue = typeof item === 'string' ? item : item?.text;
+      if (!nonempty(textValue)) continue;
+      const key = textValue.trim();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(typeof item === 'string' ? item : key);
+      if (merged.length >= 8) break;
+    }
+    if (merged.length) checks = merged;
+  }
   const open = notes.open.map((topic, index) => ({ n:index+1, text:topic }));
   const data = { text, draft, ...(open.length && { open }),
     ...(practices !== undefined && { practices }), ...(checks !== undefined && { checks }),

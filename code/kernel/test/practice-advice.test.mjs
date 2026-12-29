@@ -4,7 +4,6 @@ import {dirname} from 'node:path';
 import {tempFile} from './database.mjs';
 import {createKernelTrial} from '../../server/core/kernel-trial.mjs';
 import {validRecommendation} from '../../server/core/question-group.mjs';
-import {choicePolicy} from '../../shared/space/clarification-card.js';
 import {decisionPractices,practiceEntries,applicablePracticeEntries} from '../../server/knowledge/practices.mjs';
 import {adviseQuestions} from '../../server/knowledge/decision-guidance.mjs';
 
@@ -63,7 +62,8 @@ test('scoped first choices keep their pinned source, one metered review and no a
     assert.deepEqual(q.recommendation.practice,{id:entry.id,version:entry.version,hash:entry.hash});
     assert.ok(validRecommendation(q.recommendation,q.options));
     assert.notEqual(q.recommendation.reason,question(row).reason);
-    assert.equal(choicePolicy(q).source,name+'@'+entry.version);
+    assert.equal(q.recommendation.kind,'practice');
+    assert.equal(q.recommendation.practice.id.split('.').at(-1)+'@'+q.recommendation.practice.version,name+'@'+entry.version);
     if(text.startsWith('What') || text.startsWith('How'))assert.match(q.recommendation.reason,/^[A-Z]/);
     k.close();assert.deepEqual(open().turns()[0].result.intake,turn.result.intake);assert.equal(calls.length,2);
   }
@@ -78,7 +78,7 @@ test('a recommendation needs a supported, unique choice and a trusted practice, 
     const {open,calls}=session(t,[q],review);const k=open();
     const {result:{intake}}=await k.submit({requestId:'q',text:cases[0][4]});
     const [stored]=intake.questions;assert.equal(stored.recommendation.kind,'ai');
-    assert.deepEqual(stored.options.map(o=>o.text),q.options);assert.equal(choicePolicy(stored).source,null);
+    assert.deepEqual(stored.options.map(o=>o.text),q.options);assert.equal(stored.recommendation.practice,undefined);
     assert.equal(calls.length,2);assert.equal(k.turns().length,1);
   }
 });

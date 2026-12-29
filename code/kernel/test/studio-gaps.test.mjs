@@ -4,7 +4,8 @@ import { dirname,join } from 'node:path';
 import { existsSync,readFileSync } from 'node:fs';
 import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { kernelReply } from '../../shared/studio/kernel-understanding.js';
-import { questionTurn,receiptFor } from '../../shared/space/clarification-card.js';
+import { receiptFor } from '../../shared/conversation-content.js';
+import { currentCard } from '../../studio-prototype/src/kernel-client.mjs';
 import { exampleExpectations } from './expectation-simulation.mjs';
 import { tempFile } from './database.mjs';
 
@@ -92,7 +93,7 @@ for(const existing of [false,true])test(`an unresolved ${existing?'feedback':'in
   assert.deepEqual({kernel:{...visible,unimplemented:beforeKernel.unimplemented},workingDraft},{kernel:beforeKernel,workingDraft:beforeDraft});
   assert.deepEqual(unimplemented,existing ? [{requestId:'blocked',...failed.result.unimplemented}] : []);
   assert.equal(receiptFor(ask,trial.turns()),undefined);
-  assert.equal(questionTurn(trial.turns(),before.workingDraft),ask);
+  assert.deepEqual(currentCard(trial.turns(),before.kernel),ask.result.intake||ask.result.clarification);
   if(existing){
     assert.match(kernelReply(failed,before.kernel,zh),/V1/);
     const read=trial.action({method:'query',session:before.kernel.session,actor:'guest-1',id:'feed',input:{}});
@@ -110,7 +111,7 @@ for(const existing of [false,true])test(`an unresolved ${existing?'feedback':'in
   assert.equal(Boolean(resumed.view().kernel.preview),existing);
   const owner=resumed.turns().find(t=>t.requestId==='ask');
   assert.equal(receiptFor(owner,resumed.turns()).requestId,'corrected');
-  assert.equal(questionTurn(resumed.turns(),resumed.view().workingDraft),null);
+  assert.equal(currentCard(resumed.turns(),resumed.view().kernel),null);
   if(existing) resumed.action({method:'discard',session:resumed.view().kernel.session});
   await assert.rejects(resumed.submit({...reply,requestId:'after'}),{code:'STALE_CARD'});
 });

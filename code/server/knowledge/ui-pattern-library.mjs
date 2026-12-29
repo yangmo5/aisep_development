@@ -70,6 +70,7 @@ const EXPLICIT_STYLE_PATTERNS = [
   ['hex-color', /#[0-9a-f]{6}\b/iu],
 ];
 
+const EXPLICIT_SUBSYSTEM_RE = /子系统|【子系统|\bsubsystems?\b/iu;
 const REVIEW_WORKFLOW_TEXT_RE = /审批|审核|复核|质检|盲审|双盲|盲检|仲裁|评委|评审|驳回|退回|升级处理|多级审批|会签|\b(?:approvals?|review\s+workflow|blind\s+(?:review|inspection)|independent\s+reviews?|arbitration|escalat(?:e|ion)|multi[- ]?stage\s+review)\b/iu;
 const MULTI_ROLE_TEXT_RE = /不同角色|多角色|两名|双人|主管|经理|审批人|审核人|复核人|质检员|管理员|申请人|提交人|采购员|仓管|财务|评委|裁判|操作员|\b(?:multi[- ]?role|roles?|reviewers?|approvers?|inspectors?|supervisors?|managers?|admins?|requesters?|operators?)\b/iu;
 const STATEFUL_TEXT_RE = /状态|流转|待审批|待审核|待复核|待处理|已通过|已驳回|已完成|终态|锁定|开启|关闭|启用|停用|\b(?:status|states?|transitions?|workflow|lifecycle|pending|approved|rejected|locked|terminal)\b/iu;
@@ -183,8 +184,15 @@ export function getUiPatternCatalog() {
 }
 
 export function selectUiPattern({ text = '', contract = null, design = null } = {}) {
-  const metrics = deriveUiMetrics({ text, contract, design });
-  const { userExplicitStyle, explicitStyleSignals } = detectExplicitUserStyle(text, design);
+  const input = String(text ?? '').normalize('NFKC');
+  const metrics = deriveUiMetrics({ text: input, contract, design });
+  const { userExplicitStyle, explicitStyleSignals } = detectExplicitUserStyle(input, design);
+  const explicitSubsystems = EXPLICIT_SUBSYSTEM_RE.test(input);
+  const subsystemPolicy = explicitSubsystems
+    ? 'design'
+    : metrics.entities <= 5
+      ? 'flat'
+      : 'fk-tier';
 
   let selectedId = 'record-ledger-crud';
   let reason = 'Standard multi-record desktop workspace without multi-role review workflow.';
@@ -227,6 +235,8 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
     rowActionPlacement: pattern.rowActionPlacement,
     layoutGuidelines: [...pattern.layoutGuidelines],
     lockShell: !userExplicitStyle,
+    explicitSubsystems,
+    subsystemPolicy,
     userExplicitStyle,
     explicitStyleSignals,
     metrics,

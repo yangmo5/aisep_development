@@ -819,6 +819,7 @@ async function generateCoordinated(candidate, options) {
       page: publishedPage,
       design: final.design,
       reusedView: Boolean(viewInput(final).authoredHtml),
+      suppressSubsystems: options.guidancePack?.slices?.uiHints?.subsystemPolicy === 'flat',
     });
     const readyPage = inherited.page;
     if (inherited.design) final = { ...final, design: inherited.design };

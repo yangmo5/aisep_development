@@ -9,6 +9,7 @@ export {
   normalizePresentation,
   validatePresentation,
   applyPresentationPatch,
+  deriveDeterministicFkSubsystems,
   deriveFallbackPresentation,
 } from './presentation.mjs';
 

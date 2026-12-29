@@ -1152,6 +1152,7 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
   const activeLane = lane ?? ledger?.latestLane() ?? 'lane-4-structural';
   let peerFixes = 0;
   let blindAuditAttempted = false;
+  let interfaceRejected = false;
   async function tryBlindVerifierFallback(tag, activeDisagreements) {
     if (blindAuditAttempted || comparison.verifierSelfAudit || !activeDisagreements?.length) return null;
     blindAuditAttempted = true;
@@ -1223,14 +1224,44 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
       disagreements,
       scenarios:plan.scenarios,
       ...(round > 1 && { fixRound: round }),
+      ...(interfaceRejected && { interfaceRejected: true }),
       ...(ce && { ledgerSeq: ce.seq, ledgerSummary: ledger.formatRefs([ce.seq]) }),
     }, candidate);
+    interfaceRejected = false;
     if (fixed.error) {
+      if (orchestration && !comparison.verifierSelfAudit && !blindAuditAttempted) {
+        const audited = await tryBlindVerifierFallback(`audit-err-r${round}`, disagreements);
+        if (audited?.auditClean) {
+          fixHandle?.finish({
+            status: 'completed',
+            summary: `Blind verifier self-audit corrected ${audited.audit.applied} scenario expectation(s) after ${fixed.error} and aligned.`,
+          });
+          break;
+        }
+      }
       comparison.revisionError = fixed.error;
       fixHandle?.finish({ status: 'failed', summary: `Peer fix round ${round} failed: ${fixed.error}` });
       break;
     }
     if (!isDeepStrictEqual(interfaceSignature, publicInput(fixed.contract, sources))) {
+      if (orchestration && !comparison.verifierSelfAudit && !blindAuditAttempted) {
+        const audited = await tryBlindVerifierFallback(`audit-iface-r${round}`, disagreements);
+        if (audited?.auditClean) {
+          fixHandle?.finish({
+            status: 'completed',
+            summary: `Blind verifier self-audit corrected ${audited.audit.applied} scenario expectation(s) after INTERFACE_CHANGED and aligned.`,
+          });
+          break;
+        }
+      }
+      if (round < limitRounds) {
+        interfaceRejected = true;
+        fixHandle?.finish({
+          status: 'failed',
+          summary: `Peer fix round ${round} rejected: INTERFACE_CHANGED; retrying round ${round + 1} with strict signature constraint.`,
+        });
+        continue;
+      }
       comparison.revisionError = 'INTERFACE_CHANGED';
       fixHandle?.finish({ status: 'failed', summary: `Peer fix round ${round} rejected: INTERFACE_CHANGED` });
       break;

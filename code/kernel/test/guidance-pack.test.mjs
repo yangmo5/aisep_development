@@ -368,3 +368,44 @@ test('readOrAssembleGuidancePack never creates kernel/ directory on empty projec
   assert.equal(summary.patternId, 'role-workflow-review');
   assert.ok(summary.matchedTemplates.includes('security_review'));
 });
+
+test('uiHints sets deterministic subsystemPolicy (flat / fk-tier / design) and canonicalViews under lockShell', () => {
+  // 1. <= 5 entities without explicit subsystem wording -> flat + canonicalViews
+  const s1Sel = selectUiPattern({ text: SAMPLE_1_TEXT, contract: SAMPLE_1_CONTRACT });
+  assert.equal(s1Sel.explicitSubsystems, false);
+  assert.equal(s1Sel.subsystemPolicy, 'flat');
+  const s1Pack = assembleGuidancePack({ text: SAMPLE_1_TEXT, spec: { number: 1, contract: SAMPLE_1_CONTRACT } });
+  assert.equal(s1Pack.slices.uiHints.subsystemPolicy, 'flat');
+  assert.equal(s1Pack.slices.uiHints.canonicalViews, true);
+
+  // 2. >= 6 entities without explicit subsystem wording -> fk-tier + canonicalViews
+  const s2Sel = selectUiPattern({ text: SAMPLE_2_TEXT, contract: SAMPLE_2_CONTRACT });
+  assert.equal(s2Sel.explicitSubsystems, false);
+  assert.equal(s2Sel.subsystemPolicy, 'fk-tier');
+  const s2Pack = assembleGuidancePack({ text: SAMPLE_2_TEXT, spec: { number: 1, contract: SAMPLE_2_CONTRACT } });
+  assert.equal(s2Pack.slices.uiHints.subsystemPolicy, 'fk-tier');
+  assert.equal(s2Pack.slices.uiHints.canonicalViews, true);
+
+  // 3. Explicit subsystem wording (zh or en) -> design (preserves design.subsystems)
+  const explicitZh = selectUiPattern({
+    text: `${SAMPLE_1_TEXT} 请按【子系统】划分为收货子系统与质检子系统。`,
+    contract: SAMPLE_1_CONTRACT,
+  });
+  assert.equal(explicitZh.explicitSubsystems, true);
+  assert.equal(explicitZh.subsystemPolicy, 'design');
+
+  const explicitEn = selectUiPattern({
+    text: 'Build a platform split into two subsystems for procurement and stock.',
+    contract: SAMPLE_2_CONTRACT,
+  });
+  assert.equal(explicitEn.explicitSubsystems, true);
+  assert.equal(explicitEn.subsystemPolicy, 'design');
+
+  // 4. Explicit user style unlocks shell (lockShell=false -> canonicalViews omitted)
+  const unlockedPack = assembleGuidancePack({
+    text: `${SAMPLE_1_TEXT} 界面主题色用玫红色。`,
+    spec: { number: 1, contract: SAMPLE_1_CONTRACT },
+  });
+  assert.equal(unlockedPack.slices.uiHints.lockShell, false);
+  assert.equal(unlockedPack.slices.uiHints.canonicalViews, undefined);
+});

@@ -14,8 +14,9 @@ import { reviewProduct } from '../gen/product-intake.mjs';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
 import { compileLargeColdStart } from '../gen/cold-start-decomposer.mjs';
 import { publicInput, verifyExpectations } from '../gen/expectation.mjs';
-import { generateNativePresentation } from '../gen/presentation-gen.mjs';
-import { deriveFallbackPresentation, validatePresentation } from '../dsl/presentation.mjs';
+import { generateNativePresentation, reconcileCanonicalEntityViews } from '../gen/presentation-gen.mjs';
+import { deriveDeterministicFkSubsystems, deriveFallbackPresentation, validatePresentation } from '../dsl/presentation.mjs';
+import { reviseContractForAlignment } from '../gen/plan-and-revise.mjs';
 import { checked, materialize, receive } from '../gen/contract-helpers.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { OpenAIChatClient } from '../../server/model.mjs';
@@ -602,4 +603,561 @@ test('low-entropy sampling: model.mjs defaults json_object to temperature=0 & se
   assert.equal(seenOpts[1].seed, 42);
   assert.equal(seenOpts[2].responseFormat, 'json_object');
   assert.equal(seenOpts[2].seed, 42);
+});
+
+test('Phase 3.5 Fix 1: usage.mjs grants intake the 300000ms long-stage timeout without altering short stages', async t => {
+  const dir = dirname(tempFile(t));
+  const deadlines = {};
+  const meter = createMeter(dir, {
+    async chat(_turns, _tools, opts) {
+      deadlines.last = opts.requestTimeoutMs;
+      return { content: '{}', finishReason: 'stop', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } };
+    },
+  });
+  const ask = meter.forLevel('L0');
+  await ask('intake', 'p', {});
+  const intakeTimeout = deadlines.last;
+  await ask('contract', 'p', {});
+  const contractTimeout = deadlines.last;
+  await ask('question', 'p', {});
+  const questionTimeout = deadlines.last;
+  assert.equal(intakeTimeout, 300000);
+  assert.equal(contractTimeout, 300000);
+  assert.equal(questionTimeout, undefined);
+});
+
+test('Phase 3.5 Fix 2: surgicalPrompt locks retry=0 to low effort, escalates retry=1 only on non-truncation, and carries interfaceRejected hint', async t => {
+  const contract = makeTwoEntityContract();
+  const baseArgs = {
+    current: { contract, extern: {}, labels: {}, design: {} },
+    result: { contract, extern: {}, labels: {}, design: {} },
+    state: {},
+    orchestration: {},
+    compact: false,
+    thin: false,
+    data: { text: contract.sources[0].text },
+    fullContext: () => ({}),
+    effectiveFullPrompt: '',
+    ready: true,
+    answered: '',
+    citation: '',
+    guidanceRules: '',
+    planNote: '',
+    drafting: '',
+    boostEffort: undefined,
+    check: (parsed) => {
+      if (parsed?.badPatch) throw Object.assign(new Error('CONTRACT_INVALID'), { code: 'CONTRACT_INVALID', diagnostic: { reason: 'bad patch' } });
+      return { contract, extern: {} };
+    },
+  };
+
+  // Case A: retry=0 fails with non-truncation -> retry=0 stays low (lockEffort: true), retry=1 unlocks (lockEffort: false -> high on deepseek-flash)
+  const dirA = dirname(tempFile(t));
+  const effortsA = [];
+  const promptsA = [];
+  let callA = 0;
+  const meterA = createMeter(dirA, {
+    model: 'deepseek-flash',
+    async chat(turns, _tools, opts) {
+      callA++;
+      effortsA.push(opts.reasoningEffort);
+      promptsA.push(turns[0].content);
+      return {
+        content: callA === 1 ? JSON.stringify({ badPatch: true }) : JSON.stringify({ ruleEdits: [], reason: 'verified' }),
+        finishReason: 'stop',
+        usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+      };
+    },
+  });
+  const resA = await reviseContractForAlignment({
+    ...baseArgs,
+    dir: dirA,
+    failure: { code: 'EXPECTATION_MISMATCH', interfaceRejected: true, disagreements: [] },
+    send: meterA.forLevel('L0'),
+  });
+  assert.equal(resA.defended, true);
+  assert.deepEqual(effortsA, ['low', 'high']);
+  assert.match(promptsA[0], /严禁修改任何实体\/角色\/入参\/查询投影签名/u);
+
+  // Case B: retry=0 fails with OUTPUT_TRUNCATED -> both retry=0 and retry=1 remain locked at low effort
+  const dirB = dirname(tempFile(t));
+  const effortsB = [];
+  let callB = 0;
+  const meterB = createMeter(dirB, {
+    model: 'deepseek-flash',
+    async chat(_turns, _tools, opts) {
+      callB++;
+      effortsB.push(opts.reasoningEffort);
+      if (callB === 1) {
+        return { content: '{"ruleEdits":[', finishReason: 'length', usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
+      }
+      return { content: JSON.stringify({ ruleEdits: [], reason: 'verified' }), finishReason: 'stop', usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
+    },
+  });
+  const resB = await reviseContractForAlignment({
+    ...baseArgs,
+    dir: dirB,
+    failure: { code: 'EXPECTATION_MISMATCH', disagreements: [] },
+    send: meterB.forLevel('L0'),
+  });
+  assert.equal(resB.defended, true);
+  assert.deepEqual(effortsB, ['low', 'low']);
+});
+
+test('Phase 3.5 Fix 3: expectation.mjs runs blind audit on fixed.error / INTERFACE_CHANGED and retries Round 2 with interfaceRejected=true', async () => {
+  const contract = makeTwoEntityContract();
+
+  // Case A: revise returns fixed.error -> blind audit catches expectation typo on valid candidate & aligns cleanly
+  const dirA = mkdtempSync(join(tmpdir(), 'aisep-fix3-err-'));
+  try {
+    let askCalls = 0;
+    const res = await verifyExpectations({
+      dir: dirA,
+      candidate: { contract, extern: {} },
+      sources: contract.sources,
+      orchestration: {},
+      async ask(_stage, _prompt, data) {
+        askCalls++;
+        if (askCalls === 1) {
+          return JSON.stringify({
+            actors: { i1: { roles: ['inspector'] }, a1: { roles: ['arbitrator'] } },
+            scenarios: [{
+              id: 'sc_typo',
+              sources: ['s1'],
+              steps: [
+                { actor: 'i1', command: 'createInspection', input: { serial: 'SN-1' }, expect: { id: 1 } },
+                { actor: 'i1', command: 'markDisputed', input: { id: 1 }, expect: { id: 1 } },
+                { actor: 'a1', query: 'listInspections', expect: { rows: [{ _id: 1, serial: 'SN-1', status: 'open' }] } },
+                { actor: 'a1', command: 'markDisputed', input: { id: 1 }, expect: { reject: 'ROLE' } },
+              ],
+            }],
+          });
+        }
+        assert.equal(data.contract, undefined);
+        return JSON.stringify({
+          verdict: 'expectation_bug',
+          reason: 'markDisputed transitions status to disputed.',
+          patchedSteps: [{ scenario: 'sc_typo', step: 3, expect: { status: 'ok', rows: [{ _id: 1, serial: 'SN-1', status: 'disputed' }] } }],
+        });
+      },
+      async revise() {
+        return { error: 'CONTRACT_INVALID' };
+      },
+    });
+    assert.equal(askCalls, 2);
+    assert.equal(res.verification.aligned, true);
+    assert.equal(res.verification.revisionError, undefined);
+    assert.equal(res.verification.verifierSelfAudit?.status, 'corrected');
+  } finally {
+    rmSync(dirA, { recursive: true, force: true });
+  }
+
+  // Case B: Round 1 triggers INTERFACE_CHANGED & blind audit says contract_wrong -> does NOT break; Round 2 gets interfaceRejected=true and succeeds
+  const dirB = mkdtempSync(join(tmpdir(), 'aisep-fix3-iface-retry-'));
+  try {
+    let askCalls = 0;
+    const reviseFailures = [];
+    const res = await verifyExpectations({
+      dir: dirB,
+      candidate: { contract, extern: {} },
+      sources: contract.sources,
+      orchestration: {},
+      async ask() {
+        askCalls++;
+        if (askCalls === 1) {
+          return JSON.stringify({
+            actors: { i1: { roles: ['inspector'] }, a1: { roles: ['arbitrator'] } },
+            scenarios: [{
+              id: 'sc_need_guard',
+              sources: ['s1'],
+              steps: [
+                { actor: 'i1', command: 'createInspection', input: { serial: 'S'.repeat(65) }, expect: { reject: 'GUARD' } },
+                { actor: 'i1', command: 'createInspection', input: { serial: 'SN-1' }, expect: { id: 1 } },
+                { actor: 'i1', query: 'listInspections', expect: { rows: [{ _id: 1, serial: 'SN-1', status: 'open' }] } },
+                { actor: 'a1', command: 'createInspection', input: { serial: 'SN-2' }, expect: { reject: 'ROLE' } },
+              ],
+            }],
+          });
+        }
+        return JSON.stringify({ verdict: 'contract_wrong', reason: 'Long serial must be rejected by guard.' });
+      },
+      async revise(failure) {
+        reviseFailures.push(failure);
+        if (reviseFailures.length === 1) {
+          // Round 1 illegally changes public interface (adds a role -> INTERFACE_CHANGED)
+          const badIface = structuredClone(contract);
+          badIface.roles.push('auditor');
+          return { contract: badIface, extern: {} };
+        }
+        // Round 2 obeys interfaceRejected=true and fixes only the guard
+        const fixed = structuredClone(contract);
+        fixed.commands[0].guard = ['and', ['gt', ['len', ['input', 'serial']], 0], ['lte', ['len', ['input', 'serial']], 64]];
+        return { contract: fixed, extern: {} };
+      },
+    });
+    assert.equal(askCalls, 2);
+    assert.equal(reviseFailures.length, 2);
+    assert.equal(reviseFailures[0].interfaceRejected, undefined);
+    assert.equal(reviseFailures[1].interfaceRejected, true);
+    assert.equal(reviseFailures[1].fixRound, 2);
+    assert.equal(res.verification.aligned, true);
+    assert.equal(res.verification.revisionError, undefined);
+  } finally {
+    rmSync(dirB, { recursive: true, force: true });
+  }
+
+  // Case C: Both Round 1 and Round 2 trigger INTERFACE_CHANGED -> ends cleanly with revisionError='INTERFACE_CHANGED'
+  const dirC = mkdtempSync(join(tmpdir(), 'aisep-fix3-iface-fail-'));
+  try {
+    let askCalls = 0;
+    let reviseCalls = 0;
+    const res = await verifyExpectations({
+      dir: dirC,
+      candidate: { contract, extern: {} },
+      sources: contract.sources,
+      orchestration: {},
+      async ask() {
+        askCalls++;
+        if (askCalls === 1) {
+          return JSON.stringify({
+            actors: { i1: { roles: ['inspector'] }, a1: { roles: ['arbitrator'] } },
+            scenarios: [{
+              id: 'sc_need_guard',
+              sources: ['s1'],
+              steps: [
+                { actor: 'i1', command: 'createInspection', input: { serial: 'S'.repeat(65) }, expect: { reject: 'GUARD' } },
+                { actor: 'i1', command: 'createInspection', input: { serial: 'SN-1' }, expect: { id: 1 } },
+                { actor: 'i1', query: 'listInspections', expect: { rows: [{ _id: 1, serial: 'SN-1', status: 'open' }] } },
+                { actor: 'a1', command: 'createInspection', input: { serial: 'SN-2' }, expect: { reject: 'ROLE' } },
+              ],
+            }],
+          });
+        }
+        return JSON.stringify({ verdict: 'contract_wrong', reason: 'Still wrong.' });
+      },
+      async revise() {
+        reviseCalls++;
+        const badIface = structuredClone(contract);
+        badIface.roles.push(`extra_${reviseCalls}`);
+        return { contract: badIface, extern: {} };
+      },
+    });
+    assert.equal(askCalls, 2);
+    assert.equal(reviseCalls, 2);
+    assert.equal(res.verification.aligned, false);
+    assert.equal(res.verification.revisionError, 'INTERFACE_CHANGED');
+  } finally {
+    rmSync(dirC, { recursive: true, force: true });
+  }
+
+  // Case D: Round 1 triggers INTERFACE_CHANGED while verifier has a typo -> blind audit resolves immediately on valid candidate
+  const dirD = mkdtempSync(join(tmpdir(), 'aisep-fix3-iface-audit-'));
+  try {
+    let askCalls = 0;
+    let reviseCalls = 0;
+    const res = await verifyExpectations({
+      dir: dirD,
+      candidate: { contract, extern: {} },
+      sources: contract.sources,
+      orchestration: {},
+      async ask(_stage, _prompt, data) {
+        askCalls++;
+        if (askCalls === 1) {
+          return JSON.stringify({
+            actors: { i1: { roles: ['inspector'] }, a1: { roles: ['arbitrator'] } },
+            scenarios: [{
+              id: 'sc_iface_typo',
+              sources: ['s1'],
+              steps: [
+                { actor: 'i1', command: 'createInspection', input: { serial: 'SN-1' }, expect: { id: 1 } },
+                { actor: 'i1', command: 'markDisputed', input: { id: 1 }, expect: { id: 1 } },
+                { actor: 'a1', query: 'listInspections', expect: { rows: [{ _id: 1, serial: 'SN-1', status: 'open' }] } },
+                { actor: 'a1', command: 'markDisputed', input: { id: 1 }, expect: { reject: 'ROLE' } },
+              ],
+            }],
+          });
+        }
+        assert.equal(data.contract, undefined);
+        return JSON.stringify({
+          verdict: 'expectation_bug',
+          reason: 'Status became disputed after markDisputed.',
+          patchedSteps: [{ scenario: 'sc_iface_typo', step: 3, expect: { status: 'ok', rows: [{ _id: 1, serial: 'SN-1', status: 'disputed' }] } }],
+        });
+      },
+      async revise() {
+        reviseCalls++;
+        const badIface = structuredClone(contract);
+        badIface.roles.push('extra_role');
+        return { contract: badIface, extern: {} };
+      },
+    });
+    assert.equal(askCalls, 2);
+    assert.equal(reviseCalls, 1);
+    assert.equal(res.verification.aligned, true);
+    assert.equal(res.verification.revisionError, undefined);
+    assert.equal(res.verification.verifierSelfAudit?.status, 'corrected');
+  } finally {
+    rmSync(dirD, { recursive: true, force: true });
+  }
+});
+
+test('Phase 3.5 Fix 4: deriveDeterministicFkSubsystems, subsystemPolicy enforcement, and reconcileCanonicalEntityViews converge layout deterministically', async () => {
+  // 1. Pure FK-tier derivation: 6-entity 3-tier DAG is 100% deterministic regardless of entity order
+  const sixEntityContract = {
+    version: 'rdl-k/1',
+    roles: ['buyer', 'manager', 'warehouse'],
+    entities: [
+      { id: 'supplier', fields: [{ id: 'name', type: 'text', required: true }] },
+      { id: 'material', fields: [{ id: 'sku', type: 'text', required: true }, { id: 'supplier_id', type: 'ref(supplier)', required: true }] },
+      { id: 'warehouse_stock', fields: [{ id: 'material_id', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true }] },
+      { id: 'budget_pool', fields: [{ id: 'dept', type: 'text', required: true }] },
+      { id: 'purchase_request', fields: [{ id: 'budget_id', type: 'ref(budget_pool)', required: true }] },
+      { id: 'goods_receipt', fields: [{ id: 'request_id', type: 'ref(purchase_request)', required: true }] },
+    ],
+    commands: [],
+    queries: [
+      { id: 'q_supplier', roles: ['buyer'], entity: 'supplier', where: true, fields: ['_id', 'name'] },
+      { id: 'q_material', roles: ['buyer'], entity: 'material', where: true, fields: ['_id', 'sku', 'supplier_id'] },
+      { id: 'q_stock', roles: ['warehouse'], entity: 'warehouse_stock', where: true, fields: ['_id', 'material_id', 'qty'] },
+      { id: 'q_budget', roles: ['manager'], entity: 'budget_pool', where: true, fields: ['_id', 'dept'] },
+      { id: 'q_request', roles: ['buyer', 'manager'], entity: 'purchase_request', where: true, fields: ['_id', 'budget_id'] },
+      { id: 'q_receipt', roles: ['warehouse'], entity: 'goods_receipt', where: true, fields: ['_id', 'request_id'] },
+    ],
+  };
+
+  const tiers = deriveDeterministicFkSubsystems(sixEntityContract);
+  assert.deepEqual(tiers, [
+    { id: 'sub_tier_0', title: '基础资料', entities: ['supplier', 'budget_pool'] },
+    { id: 'sub_tier_1', title: '核心单据', entities: ['material', 'purchase_request'] },
+    { id: 'sub_tier_2', title: '关联流转', entities: ['warehouse_stock', 'goods_receipt'] },
+  ]);
+
+  // Reversed entity order yields exact same tier IDs, titles, and entity sets
+  const reversedTiers = deriveDeterministicFkSubsystems({
+    ...sixEntityContract,
+    entities: [...sixEntityContract.entities].reverse(),
+  });
+  assert.deepEqual(
+    reversedTiers.map((t) => ({ id: t.id, title: t.title, entities: [...t.entities].sort() })),
+    tiers.map((t) => ({ id: t.id, title: t.title, entities: [...t.entities].sort() })),
+  );
+
+  // Flat (no FK) and pure-cycle graphs return undefined (< 2 tiers)
+  assert.equal(deriveDeterministicFkSubsystems({
+    entities: [{ id: 'a', fields: [{ id: 'x', type: 'text' }] }, { id: 'b', fields: [{ id: 'y', type: 'text' }] }],
+  }), undefined);
+  assert.equal(deriveDeterministicFkSubsystems({
+    entities: [
+      { id: 'a', fields: [{ id: 'b_id', type: 'ref(b)' }] },
+      { id: 'b', fields: [{ id: 'a_id', type: 'ref(a)' }] },
+    ],
+  }), undefined);
+
+  // 2. subsystemPolicy='fk-tier' overrides drifted LLM/design subsystems and force-binds every view.group
+  const fkPack = makeSampleGuidancePack({
+    uiHints: {
+      patternId: 'multi-subsystem-platform',
+      navigationHint: 'sidebar',
+      themePreset: 'compact-erp',
+      accent: 'blue',
+      density: 'compact',
+      radius: 'medium',
+      lockShell: true,
+      subsystemPolicy: 'fk-tier',
+      canonicalViews: true,
+    },
+  });
+  const fkOut = await generateNativePresentation({
+    contract: sixEntityContract,
+    design: { subsystems: [{ id: 'random_a', title: '随机A', entities: ['supplier'] }, { id: 'random_b', title: '随机B', entities: ['material'] }] },
+    guidancePack: fkPack,
+    async ask(_stage, _prompt, data) {
+      const drifted = structuredClone(data.basePresentation);
+      drifted.subsystems = [{ id: 'llm_1', title: '漂移1' }, { id: 'llm_2', title: '漂移2' }];
+      drifted.views.forEach((v) => { v.group = 'llm_1'; });
+      return JSON.stringify(drifted);
+    },
+  });
+  assert.deepEqual(fkOut.presentation.subsystems.map((s) => s.id), ['sub_tier_0', 'sub_tier_1', 'sub_tier_2']);
+  assert.equal(fkOut.presentation.views.length, 6);
+  const groupByView = Object.fromEntries(fkOut.presentation.views.map((v) => [v.id, v.group]));
+  assert.deepEqual(groupByView, {
+    view_supplier: 'sub_tier_0',
+    view_budget_pool: 'sub_tier_0',
+    view_material: 'sub_tier_1',
+    view_purchase_request: 'sub_tier_1',
+    view_warehouse_stock: 'sub_tier_2',
+    view_goods_receipt: 'sub_tier_2',
+  });
+  assert.equal(validatePresentation(sixEntityContract, fkOut.presentation).ok, true);
+
+  // 3. subsystemPolicy='flat' clears design & LLM subsystems; canonicalViews merges split entity views (3 -> 2)
+  const twoEnt = makeTwoEntityContract();
+  twoEnt.queries.push({
+    id: 'listMyInspections',
+    sources: ['s1'],
+    roles: ['inspector'],
+    entity: 'inspection',
+    where: ['eq', ['row', '_createdBy'], ['actor', 'id']],
+    fields: ['_id', 'serial', 'status'],
+  });
+  const flatPack = makeSampleGuidancePack({
+    uiHints: {
+      ...makeSampleGuidancePack().slices.uiHints,
+      subsystemPolicy: 'flat',
+      canonicalViews: true,
+      lockShell: true,
+    },
+  });
+  const splitOut = await generateNativePresentation({
+    contract: twoEnt,
+    design: { subsystems: [{ id: 's1', title: '子1', entities: ['inspection'] }, { id: 's2', title: '子2', entities: ['verdict'] }] },
+    guidancePack: flatPack,
+    async ask() {
+      return JSON.stringify({
+        version: 'aisep-p/1',
+        brandTitle: '双盲质检台',
+        navigation: 'sidebar',
+        subsystems: [{ id: 'hallucinated_1', title: '幻觉1' }, { id: 'hallucinated_2', title: '幻觉2' }],
+        theme: { preset: 'clean-saas', accent: 'indigo', density: 'comfortable', radius: 'medium' },
+        homeByRole: { inspector: 'view_my_inspection', arbitrator: 'view_all_inspection' },
+        views: [
+          {
+            id: 'view_my_inspection',
+            title: '我的质检',
+            group: 'hallucinated_1',
+            roles: ['inspector'],
+            root: {
+              id: 'root_my_insp',
+              type: 'stack',
+              dir: 'v',
+              gap: 'md',
+              children: [
+                { id: 'm_my_cnt', type: 'metric', label: '我的单数', query: 'listMyInspections', aggregate: 'count' },
+                { id: 'card_my_tbl', type: 'card', title: '我的质检表', children: [{ id: 'tbl_my', type: 'table', query: 'listMyInspections', columns: [{ field: '_id', label: '#' }, { field: 'serial', label: '编号' }] }] },
+              ],
+            },
+          },
+          {
+            id: 'view_all_inspection',
+            title: '全部质检',
+            group: 'hallucinated_1',
+            roles: ['arbitrator'],
+            root: {
+              id: 'root_all_insp',
+              type: 'stack',
+              dir: 'v',
+              gap: 'md',
+              children: [
+                { id: 'card_all_tbl', type: 'card', title: '全部质检表', children: [{ id: 'tbl_all', type: 'table', query: 'listInspections', columns: [{ field: '_id', label: '#' }, { field: 'status', label: '状态' }] }] },
+              ],
+            },
+          },
+          {
+            id: 'view_verdict',
+            title: '裁决记录',
+            group: 'hallucinated_2',
+            roles: ['arbitrator'],
+            root: {
+              id: 'root_verdict',
+              type: 'stack',
+              dir: 'v',
+              gap: 'md',
+              children: [
+                { id: 'card_verdict', type: 'card', title: '裁决列表', children: [{ id: 'tbl_verdict', type: 'table', query: 'listVerdicts', columns: [{ field: '_id', label: '#' }, { field: 'note', label: '意见' }] }] },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  });
+  assert.equal(splitOut.presentation.subsystems, undefined);
+  assert.ok(splitOut.presentation.views.every((v) => v.group === undefined));
+  assert.equal(splitOut.presentation.views.length, twoEnt.entities.length);
+  const mergedInspView = splitOut.presentation.views[0];
+  assert.deepEqual([...mergedInspView.roles].sort(), ['arbitrator', 'inspector']);
+  const mergedChildIds = mergedInspView.root.children.map((c) => c.id);
+  assert.ok(mergedChildIds.includes('m_my_cnt'));
+  assert.ok(mergedChildIds.includes('card_my_tbl'));
+  assert.ok(mergedChildIds.includes('card_all_tbl'));
+  assert.equal(splitOut.presentation.homeByRole.inspector, mergedInspView.id);
+  assert.equal(splitOut.presentation.homeByRole.arbitrator, mergedInspView.id);
+  assert.equal(validatePresentation(twoEnt, splitOut.presentation).ok, true);
+
+  // 4. Negative case: lockShell=false does NOT forcibly merge split views & subsystemPolicy='design' preserves design.subsystems
+  const designUnlockedPack = makeSampleGuidancePack({
+    uiHints: {
+      ...makeSampleGuidancePack().slices.uiHints,
+      lockShell: false,
+      subsystemPolicy: 'design',
+    },
+  });
+  const keptSplit = await generateNativePresentation({
+    contract: twoEnt,
+    design: { subsystems: [{ id: 'd1', title: '设计子1', entities: ['inspection'] }, { id: 'd2', title: '设计子2', entities: ['verdict'] }] },
+    guidancePack: designUnlockedPack,
+    async ask() {
+      return JSON.stringify({
+        version: 'aisep-p/1',
+        brandTitle: '自定义工作台',
+        navigation: 'top-tabs',
+        theme: { preset: 'editorial', accent: 'rose', density: 'compact', radius: 'soft' },
+        views: [
+          { id: 'v1', title: '我的', roles: ['inspector'], root: { id: 'r1', type: 'stack', dir: 'v', children: [{ id: 't1', type: 'table', query: 'listMyInspections', columns: [{ field: '_id', label: '#' }] }] } },
+          { id: 'v2', title: '全部', roles: ['arbitrator'], root: { id: 'r2', type: 'stack', dir: 'v', children: [{ id: 't2', type: 'table', query: 'listInspections', columns: [{ field: '_id', label: '#' }] }] } },
+          { id: 'v3', title: '裁决', roles: ['arbitrator'], root: { id: 'r3', type: 'stack', dir: 'v', children: [{ id: 't3', type: 'table', query: 'listVerdicts', columns: [{ field: '_id', label: '#' }] }] } },
+        ],
+      });
+    },
+  });
+  assert.equal(keptSplit.presentation.views.length, 3);
+  assert.deepEqual(keptSplit.presentation.subsystems.map((s) => s.id), ['d1', 'd2']);
+  assert.equal(typeof reconcileCanonicalEntityViews, 'function');
+
+  // 5. Regression: inheritPreservedArtifacts must NOT backfill design.subsystems when suppressSubsystems=true or views are ungrouped
+  const { inheritPreservedArtifacts } = await import('../orchestration/execution-core.mjs');
+  const flatPage = {
+    html: '<html></html>',
+    presentation: {
+      version: 'aisep-p/1',
+      navigation: 'sidebar',
+      views: [{ id: 'v_insp', title: '记录', roles: ['inspector'], root: { id: 'r1', type: 'stack', dir: 'v', children: [] } }],
+    },
+  };
+  const designWithRandomSubs = {
+    subsystems: [
+      { id: 's1', title: '子1', entities: ['inspection'] },
+      { id: 's2', title: '子2', entities: ['verdict'] },
+    ],
+  };
+  const flatInherited = inheritPreservedArtifacts({
+    page: flatPage,
+    design: designWithRandomSubs,
+    reusedView: false,
+    suppressSubsystems: true,
+  });
+  assert.equal(flatInherited.page.presentation.subsystems, undefined);
+  const ungroupedInherited = inheritPreservedArtifacts({
+    page: flatPage,
+    design: designWithRandomSubs,
+    reusedView: false,
+    suppressSubsystems: false,
+  });
+  assert.equal(ungroupedInherited.page.presentation.subsystems, undefined);
+  const groupedPage = {
+    html: '<html></html>',
+    presentation: {
+      version: 'aisep-p/1',
+      navigation: 'sidebar',
+      views: [{ id: 'v_insp', title: '记录', group: 's1', roles: ['inspector'], root: { id: 'r1', type: 'stack', dir: 'v', children: [] } }],
+    },
+  };
+  const groupedInherited = inheritPreservedArtifacts({
+    page: groupedPage,
+    design: designWithRandomSubs,
+    reusedView: false,
+    suppressSubsystems: false,
+  });
+  assert.deepEqual(groupedInherited.page.presentation.subsystems.map((s) => s.id), ['s1', 's2']);
 });

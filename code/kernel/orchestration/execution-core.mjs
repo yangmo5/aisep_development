@@ -102,7 +102,7 @@ export function computeTopologicalWaves(nodes = []) {
  * Ensures reusing an unchanged HTML view never drops `presentation` or `subsystems`
  * metadata needed by downstream 1-hop picked-element edits and blueprint rendering.
  */
-export function inheritPreservedArtifacts({ previous = null, page = null, design = null, reusedView = false } = {}) {
+export function inheritPreservedArtifacts({ previous = null, page = null, design = null, reusedView = false, suppressSubsystems = false } = {}) {
   const inheritedSubsystems = Array.isArray(design?.subsystems) && design.subsystems.length
     ? design.subsystems
     : (Array.isArray(previous?.design?.subsystems) && previous.design.subsystems.length
@@ -118,7 +118,11 @@ export function inheritPreservedArtifacts({ previous = null, page = null, design
       presentation: structuredClone(previous.presentation),
     };
   }
-  if (nextPage?.presentation && inheritedSubsystems && (!Array.isArray(nextPage.presentation.subsystems) || !nextPage.presentation.subsystems.length)) {
+  const hasGroupedViews = Boolean(nextPage?.presentation?.views?.some((v) => typeof v?.group === 'string' && v.group));
+  const shouldBackfillPresentationSubsystems = !suppressSubsystems
+    && Array.isArray(inheritedSubsystems)
+    && (reusedView ? inheritedSubsystems.length >= 1 : (inheritedSubsystems.length >= 2 && hasGroupedViews));
+  if (nextPage?.presentation && shouldBackfillPresentationSubsystems && (!Array.isArray(nextPage.presentation.subsystems) || !nextPage.presentation.subsystems.length)) {
     nextPage = {
       ...nextPage,
       presentation: {

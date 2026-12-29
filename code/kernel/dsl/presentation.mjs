@@ -625,6 +625,59 @@ function toneMapForEnum(values = []) {
   return map;
 }
 
+const FK_TIER_META = [
+  { id: 'sub_tier_0', title: '基础资料' },
+  { id: 'sub_tier_1', title: '核心单据' },
+  { id: 'sub_tier_2', title: '关联流转' },
+];
+const REF_TYPE_RE = /^ref\(([^)]+)\)$/u;
+
+/**
+ * Pure, deterministic foreign-key topological tier partition for multi-entity contracts.
+ * Tier 0: entities with no outgoing FK refs; Tier 1: direct refs to Tier 0; Tier 2: depth >= 2.
+ * Returns undefined when fewer than 2 non-empty tiers exist. Zero domain vocabulary.
+ */
+export function deriveDeterministicFkSubsystems(contract) {
+  const entities = Array.isArray(contract?.entities) ? contract.entities.filter((e) => e && typeof e.id === 'string' && e.id.trim()) : [];
+  if (entities.length < 2) return undefined;
+  const entityIds = new Set(entities.map((e) => e.id));
+  const deps = new Map();
+  for (const entity of entities) {
+    const refs = new Set();
+    for (const field of entity.fields || []) {
+      const m = typeof field?.type === 'string' ? REF_TYPE_RE.exec(field.type.trim()) : null;
+      if (m && m[1] !== entity.id && entityIds.has(m[1])) refs.add(m[1]);
+    }
+    deps.set(entity.id, [...refs]);
+  }
+  // Synchronous fixed-point relaxation capped at tier 2 (order-independent & cycle-safe).
+  let depth = new Map(entities.map((e) => [e.id, 0]));
+  for (let iter = 0; iter < entities.length; iter++) {
+    const next = new Map();
+    let changed = false;
+    for (const entity of entities) {
+      const refs = deps.get(entity.id) || [];
+      let d = 0;
+      for (const target of refs) {
+        const candidate = Math.min(2, (depth.get(target) ?? 0) + 1);
+        if (candidate > d) d = candidate;
+      }
+      next.set(entity.id, d);
+      if (d !== depth.get(entity.id)) changed = true;
+    }
+    depth = next;
+    if (!changed) break;
+  }
+  const buckets = [[], [], []];
+  for (const entity of entities) {
+    buckets[Math.min(2, depth.get(entity.id) ?? 0)].push(entity.id);
+  }
+  const tiers = FK_TIER_META
+    .map((meta, idx) => (buckets[idx].length ? { id: meta.id, title: meta.title, entities: buckets[idx] } : null))
+    .filter(Boolean);
+  return tiers.length >= 2 ? tiers : undefined;
+}
+
 /**
  * Deterministically derives a clean, fully-valid Composable Native Presentation (P)
  * from any rdl-k/1 contract (+ optional labels & design metadata).
@@ -636,7 +689,12 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
   const commands = contract?.commands || [];
   const roles = contract?.roles || [];
   const hints = uiHints && typeof uiHints === 'object' ? uiHints : null;
-  const rawSubsystems = Array.isArray(design?.subsystems) ? design.subsystems : [];
+  const policy = hints?.subsystemPolicy;
+  const rawSubsystems = policy === 'flat'
+    ? []
+    : policy === 'fk-tier'
+      ? (deriveDeterministicFkSubsystems(contract) ?? [])
+      : (Array.isArray(design?.subsystems) ? design.subsystems : []);
   const validSubsystems = rawSubsystems.length >= 2
     ? rawSubsystems.filter((s) => s && typeof s.id === 'string' && s.id.trim())
     : [];

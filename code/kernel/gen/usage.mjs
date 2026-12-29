@@ -7,7 +7,7 @@ export const limits = Object.freeze({ calls: 20, tokens: 400000 });
 const failure = code => Object.assign(new Error(code), { code });
 const empty = () => ({ calls: 0, tokens: 0, retries: 0, ms: 0, unknown: 0 });
 const automaticStages = new Set(['ui', 'contract', 'expectation']);
-const longStages = new Set(['ui', 'contract', 'expectation', 'semanticMap']);
+const longStages = new Set(['intake', 'ui', 'contract', 'expectation', 'semanticMap']);
 const sharedScope = new Set(['count', 'exists', 'sum', 'actor.attr']);
 
 function notifyCall(callback, facts) {

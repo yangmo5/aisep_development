@@ -5,9 +5,11 @@
 
 import {
   PRESENTATION_VERSION,
+  walkPresentationNode,
   normalizePresentation,
   validatePresentation,
   applyPresentationPatch,
+  deriveDeterministicFkSubsystems,
   deriveFallbackPresentation,
   verifyChangeStability,
 } from '../dsl/index.mjs';
@@ -145,7 +147,47 @@ function slimBasePresentationForRefinement(base) {
   return Array.isArray(overrides) && overrides.length ? { ...rest, overrides } : rest;
 }
 
-function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems) {
+function inferViewPrimaryEntity(view, contract) {
+  const entities = Array.isArray(contract?.entities) ? contract.entities : [];
+  if (!entities.length || !view || typeof view !== 'object') return null;
+  const entityIds = new Set(entities.map((e) => e.id));
+  const queryToEntity = new Map((contract.queries || []).map((q) => [q.id, q.entity]));
+  const commandToEntity = new Map();
+  for (const cmd of contract.commands || []) {
+    const targetEnt = cmd?.target?.entity || (cmd?.effects || []).find((e) => e?.entity)?.entity;
+    if (cmd?.id && targetEnt) commandToEntity.set(cmd.id, targetEnt);
+  }
+  const scores = new Map();
+  const add = (eid, weight) => {
+    if (!eid || !entityIds.has(eid)) return;
+    scores.set(eid, (scores.get(eid) || 0) + weight);
+  };
+  for (const e of entities) {
+    if (view.id === `view_${e.id}` || view.id === e.id) add(e.id, 2);
+  }
+  walkPresentationNode(view.root, (node) => {
+    if (node.query && queryToEntity.has(node.query)) {
+      const weight = node.type === 'table' || node.type === 'repeat' || node.type === 'tree'
+        ? 5
+        : node.type === 'workflow' ? 3 : 1;
+      add(queryToEntity.get(node.query), weight);
+    }
+    if (node.entity && entityIds.has(node.entity)) add(node.entity, 3);
+    if (node.command && commandToEntity.has(node.command)) add(commandToEntity.get(node.command), 2);
+  });
+  let best = null;
+  let bestScore = -1;
+  for (const e of entities) {
+    const sc = scores.get(e.id) || 0;
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = sc > 0 ? e.id : best;
+    }
+  }
+  return best;
+}
+
+function attachSubsystems(presentation, contract, recommendedSubsystems, { forceRebind = false } = {}) {
   if (!Array.isArray(recommendedSubsystems) || recommendedSubsystems.length < 2) return presentation;
   const next = structuredClone(presentation);
   next.subsystems = recommendedSubsystems.map((s) => ({ id: s.id, title: s.title || s.label || s.id }));
@@ -153,34 +195,234 @@ function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems
   for (const s of recommendedSubsystems) {
     for (const eid of s.entities || []) entityToGroup.set(eid, s.id);
   }
-  const queryToEntity = new Map((contract.queries || []).map((q) => [q.id, q.entity]));
   const firstGroup = next.subsystems[0]?.id;
   for (const v of next.views || []) {
-    if (v.group && next.subsystems.some((s) => s.id === v.group)) continue;
-    let inferred = null;
-    const scan = (node) => {
-      if (!node || typeof node !== 'object' || inferred) return;
-      if (node.query && queryToEntity.has(node.query)) {
-        const g = entityToGroup.get(queryToEntity.get(node.query));
-        if (g) { inferred = g; return; }
-      }
-      for (const child of node.children || []) scan(child);
-      if (node.content) scan(node.content);
-      if (node.item) scan(node.item);
-    };
-    scan(v.root);
+    if (!forceRebind && v.group && next.subsystems.some((s) => s.id === v.group)) continue;
+    const primaryEntity = inferViewPrimaryEntity(v, contract);
+    const inferred = primaryEntity ? entityToGroup.get(primaryEntity) : null;
     v.group = inferred || firstGroup;
   }
   return next;
 }
 
-function stabilizePresentationShell(presentation, contract, effectiveSubsystems, uiHints) {
-  let next = Array.isArray(effectiveSubsystems) && effectiveSubsystems.length >= 2
-    ? attachSubsystemsIfMissing(presentation, contract, effectiveSubsystems)
-    : structuredClone(presentation);
+/**
+ * Enforces canonical 1-entity-1-view convergence when shell locking is active:
+ * - Merges secondary views targeting the same entity into that entity's primary view
+ *   (preserving all KPIs/cards/tables/labels and narrowing role visibility cleanly).
+ * - Supplies fallback views with collision-free node IDs for any missing contract entity.
+ * - Remaps homeByRole & overrides and re-verifies validatePresentation(contract, next).
+ */
+export function reconcileCanonicalEntityViews(presentation, contract, labels = {}, design = {}, uiHints = null) {
+  const entities = Array.isArray(contract?.entities) ? contract.entities : [];
+  if (!entities.length || !Array.isArray(presentation?.views) || !presentation.views.length) {
+    return presentation;
+  }
 
-  // Eliminate random subsystem hallucination when no multi-subsystem plan exists.
-  if (!Array.isArray(effectiveSubsystems) || effectiveSubsystems.length < 2) {
+  const next = structuredClone(presentation);
+  const usedNodeIds = new Set();
+  for (const v of next.views) {
+    walkPresentationNode(v?.root, (node) => {
+      if (typeof node.id === 'string' && node.id) usedNodeIds.add(node.id);
+    });
+  }
+  const allocNodeId = (base) => {
+    const clean = String(base || 'node').replace(/[^a-zA-Z0-9_-]/gu, '_');
+    if (!usedNodeIds.has(clean)) { usedNodeIds.add(clean); return clean; }
+    let n = 2;
+    while (usedNodeIds.has(`${clean}_${n}`)) n++;
+    const id = `${clean}_${n}`;
+    usedNodeIds.add(id);
+    return id;
+  };
+  const ensureUniqueNodeIds = (root) => {
+    walkPresentationNode(root, (node) => {
+      if (typeof node.id === 'string' && node.id) {
+        if (usedNodeIds.has(node.id)) node.id = allocNodeId(node.id);
+        else usedNodeIds.add(node.id);
+      }
+    });
+  };
+
+  const buckets = new Map(entities.map((e) => [e.id, []]));
+  const unassigned = [];
+  next.views.forEach((view, idx) => {
+    const eid = inferViewPrimaryEntity(view, contract);
+    if (eid && buckets.has(eid)) buckets.get(eid).push({ view, idx });
+    else unassigned.push({ view, idx });
+  });
+
+  if (unassigned.length) {
+    const fallbackOwner = entities.find((e) => buckets.get(e.id).length > 0)?.id || entities[0].id;
+    buckets.get(fallbackOwner).push(...unassigned);
+  }
+
+  // Already strictly 1 view per entity: preserve existing structure untouched.
+  if (next.views.length === entities.length && entities.every((e) => buckets.get(e.id).length === 1)) {
+    return presentation;
+  }
+
+  const primaryQueriesByEntity = new Map();
+  for (const e of entities) {
+    const eq = (contract.queries || []).filter((q) => q.entity === e.id);
+    const prim = eq.find((q) => !q.input?.length) || eq[0];
+    if (prim) primaryQueriesByEntity.set(e.id, prim.id);
+  }
+
+  const fallbackP = deriveFallbackPresentation(contract, labels, design, uiHints);
+  const fallbackViewByEntity = new Map();
+  entities.forEach((e, idx) => {
+    const fb = fallbackP.views.find((v) => v.id === `view_${e.id}`) || fallbackP.views[idx];
+    if (fb) fallbackViewByEntity.set(e.id, fb);
+  });
+
+  const viewIdRemap = new Map();
+  const usedViewIds = new Set();
+  const finalViews = [];
+
+  for (const e of entities) {
+    const group = buckets.get(e.id) || [];
+    if (!group.length) {
+      const fb = fallbackViewByEntity.get(e.id);
+      if (fb) {
+        const cloned = structuredClone(fb);
+        if (usedViewIds.has(cloned.id)) {
+          let n = 2;
+          while (usedViewIds.has(`${cloned.id}_${n}`)) n++;
+          cloned.id = `${cloned.id}_${n}`;
+        }
+        usedViewIds.add(cloned.id);
+        ensureUniqueNodeIds(cloned.root);
+        finalViews.push(cloned);
+      }
+      continue;
+    }
+
+    const primQueryId = primaryQueriesByEntity.get(e.id);
+    const scoreCandidate = ({ view, idx }) => {
+      let score = 0;
+      if (view.id === `view_${e.id}` || view.id === e.id) score += 100;
+      let hasPrimaryQuery = false;
+      let interactiveNodes = 0;
+      walkPresentationNode(view.root, (node) => {
+        if (primQueryId && node.query === primQueryId) hasPrimaryQuery = true;
+        if (node.type === 'table' || node.type === 'form' || node.type === 'modal') interactiveNodes++;
+      });
+      if (hasPrimaryQuery) score += 20;
+      score += interactiveNodes * 5;
+      score -= idx * 0.001;
+      return score;
+    };
+
+    group.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    const primary = group[0].view;
+    const secondaries = group.slice(1).map((g) => g.view);
+
+    if (secondaries.length) {
+      if (primary.root?.type !== 'stack' || !Array.isArray(primary.root.children)) {
+        primary.root = {
+          id: allocNodeId(`root_${e.id}`),
+          type: 'stack',
+          dir: 'v',
+          gap: 'md',
+          children: primary.root ? [primary.root] : [],
+        };
+      }
+      const allViews = [primary, ...secondaries];
+      const hasOpenRoles = allViews.some((v) => !Array.isArray(v.roles) || v.roles.length === 0);
+      const mergedRoles = hasOpenRoles
+        ? null
+        : [...new Set(allViews.flatMap((v) => v.roles))];
+      const origPrimaryRoles = Array.isArray(primary.roles) && primary.roles.length ? primary.roles : null;
+      if (origPrimaryRoles && (!mergedRoles || origPrimaryRoles.length < mergedRoles.length)) {
+        for (const child of primary.root.children) {
+          if (child && typeof child === 'object' && !child.visibleTo) {
+            child.visibleTo = [...origPrimaryRoles];
+          }
+        }
+      }
+      for (const sec of secondaries) {
+        viewIdRemap.set(sec.id, primary.id);
+        const secChildren = sec.root?.type === 'stack' && Array.isArray(sec.root.children)
+          ? sec.root.children
+          : (sec.root ? [sec.root] : []);
+        const secRoles = Array.isArray(sec.roles) && sec.roles.length ? sec.roles : null;
+        for (const child of secChildren) {
+          if (!child || typeof child !== 'object') continue;
+          if (secRoles && (!mergedRoles || secRoles.length < mergedRoles.length) && !child.visibleTo) {
+            child.visibleTo = [...secRoles];
+          }
+          primary.root.children.push(child);
+        }
+      }
+      if (mergedRoles) primary.roles = mergedRoles;
+      else delete primary.roles;
+    }
+
+    usedViewIds.add(primary.id);
+    finalViews.push(primary);
+  }
+
+  next.views = finalViews;
+  const validViewIds = new Set(finalViews.map((v) => v.id));
+
+  if (next.homeByRole && typeof next.homeByRole === 'object') {
+    for (const [role, vId] of Object.entries(next.homeByRole)) {
+      if (viewIdRemap.has(vId)) {
+        next.homeByRole[role] = viewIdRemap.get(vId);
+      } else if (!validViewIds.has(vId)) {
+        const fb = finalViews.find((v) => !v.roles?.length || v.roles.includes(role)) || finalViews[0];
+        if (fb) next.homeByRole[role] = fb.id;
+        else delete next.homeByRole[role];
+      }
+    }
+  }
+
+  if (Array.isArray(next.overrides) && viewIdRemap.size) {
+    for (const ovr of next.overrides) {
+      if (!ovr || typeof ovr.target !== 'string') continue;
+      for (const [oldId, newId] of viewIdRemap.entries()) {
+        if (ovr.target === `app::nav.${oldId}`) ovr.target = `app::nav.${newId}`;
+        else if (ovr.target.startsWith(`view.${oldId}::`)) ovr.target = `view.${newId}::${ovr.target.slice(`view.${oldId}::`.length)}`;
+      }
+    }
+  }
+
+  const recheck = validatePresentation(contract, next);
+  return recheck.ok ? next : presentation;
+}
+
+function resolveSubsystemPolicy(uiHints, guidancePack, contract) {
+  const rawPolicy = uiHints?.subsystemPolicy;
+  const isTextEstimate = guidancePack?.layers?.L2?.matchedUiPattern?.metrics?.source === 'text-estimate';
+  if (isTextEstimate && rawPolicy && rawPolicy !== 'design' && Array.isArray(contract?.entities) && contract.entities.length > 0) {
+    return contract.entities.length <= 5 ? 'flat' : 'fk-tier';
+  }
+  return rawPolicy;
+}
+
+function stabilizePresentationShell(presentation, contract, effectiveSubsystems, uiHints, subsystemPolicy = uiHints?.subsystemPolicy) {
+  let next;
+  if (subsystemPolicy === 'flat') {
+    next = structuredClone(presentation);
+    delete next.subsystems;
+    for (const v of next.views || []) {
+      if (v && typeof v === 'object') delete v.group;
+    }
+  } else if (subsystemPolicy === 'fk-tier') {
+    const fkSubsystems = deriveDeterministicFkSubsystems(contract);
+    if (Array.isArray(fkSubsystems) && fkSubsystems.length >= 2) {
+      next = attachSubsystems(presentation, contract, fkSubsystems, { forceRebind: true });
+    } else {
+      next = structuredClone(presentation);
+      delete next.subsystems;
+      for (const v of next.views || []) {
+        if (v && typeof v === 'object') delete v.group;
+      }
+    }
+  } else if (Array.isArray(effectiveSubsystems) && effectiveSubsystems.length >= 2) {
+    next = attachSubsystems(presentation, contract, effectiveSubsystems);
+  } else {
+    next = structuredClone(presentation);
     delete next.subsystems;
     for (const v of next.views || []) {
       if (v && typeof v === 'object') delete v.group;
@@ -271,14 +513,29 @@ export async function generateNativePresentation({
   const uiHints = guidancePack?.slices?.uiHints && typeof guidancePack.slices.uiHints === 'object'
     ? guidancePack.slices.uiHints
     : null;
-  const effectiveSubsystems = Array.isArray(subsystems) && subsystems.length
+  const subsystemPolicy = resolveSubsystemPolicy(uiHints, guidancePack, contract);
+  const effectiveUiHints = uiHints && subsystemPolicy !== uiHints.subsystemPolicy
+    ? { ...uiHints, subsystemPolicy }
+    : uiHints;
+  const rawSubsystems = Array.isArray(subsystems) && subsystems.length
     ? subsystems
     : (Array.isArray(design?.subsystems) && design.subsystems.length ? design.subsystems : null);
-  const baseDesign = effectiveSubsystems?.length
-    ? { ...(design || {}), subsystems: effectiveSubsystems }
+  const effectiveSubsystems = subsystemPolicy === 'flat'
+    ? null
+    : subsystemPolicy === 'fk-tier'
+      ? (deriveDeterministicFkSubsystems(contract) ?? null)
+      : rawSubsystems;
+  const payloadDesign = design && typeof design === 'object'
+    ? (subsystemPolicy === 'flat' || subsystemPolicy === 'fk-tier'
+        ? (() => { const { subsystems: _drop, ...rest } = design; return rest; })()
+        : design)
     : design;
-  const basePresentation = deriveFallbackPresentation(contract, labels, baseDesign, uiHints);
-  const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design, uiHints) : null);
+  const baseDesign = effectiveSubsystems?.length
+    ? { ...(payloadDesign || {}), subsystems: effectiveSubsystems }
+    : payloadDesign;
+  const basePresentation = deriveFallbackPresentation(contract, labels, baseDesign, effectiveUiHints);
+  const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design, effectiveUiHints) : null);
+  const enforceCanonicalViews = Boolean(effectiveUiHints?.lockShell === true && effectiveUiHints?.canonicalViews !== false);
 
   // Path A: Cosmetic / Style / Layout surgical patch on existing Presentation (P)
   if ((cosmetic || selectedTarget) && prevP && typeof ask === 'function' && request) {
@@ -349,8 +606,8 @@ export async function generateNativePresentation({
           contract: slimContractForPresentation(contract),
           basePresentation: slimBase,
           ...(labels && Object.keys(labels).length ? { labels } : {}),
-          ...(design && Object.keys(design).length ? { design } : {}),
-          ...(uiHints ? { uiHints } : {}),
+          ...(payloadDesign && Object.keys(payloadDesign).length ? { design: payloadDesign } : {}),
+          ...(effectiveUiHints ? { uiHints: effectiveUiHints } : {}),
           ...(uiPractices ? { uiPractices } : {}),
           ...(Array.isArray(effectiveSubsystems) && effectiveSubsystems.length ? { subsystems: effectiveSubsystems } : {}),
           ...(request ? { request } : {}),
@@ -359,10 +616,16 @@ export async function generateNativePresentation({
         }, retry, { effort: 'low', responseFormat: 'json_object' });
         const parsed = parseJsonObject(raw);
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
-        const withOverrides = normalizePresentation(
+        const normalized = normalizePresentation(contract, preserveOverrides(parsed, prevP), labels);
+        const reconciled = enforceCanonicalViews
+          ? reconcileCanonicalEntityViews(normalized, contract, labels, baseDesign, effectiveUiHints)
+          : normalized;
+        const withOverrides = stabilizePresentationShell(
+          reconciled,
           contract,
-          stabilizePresentationShell(preserveOverrides(parsed, prevP), contract, effectiveSubsystems, uiHints),
-          labels,
+          effectiveSubsystems,
+          effectiveUiHints,
+          subsystemPolicy,
         );
         const check = validatePresentation(contract, withOverrides);
         if (check.ok) {
@@ -378,7 +641,17 @@ export async function generateNativePresentation({
 
   let mode = 'native';
   if (!presentation) {
-    presentation = stabilizePresentationShell(preserveOverrides(basePresentation, prevP), contract, effectiveSubsystems, uiHints);
+    const fallbackWithOverrides = preserveOverrides(basePresentation, prevP);
+    const fallbackReconciled = enforceCanonicalViews
+      ? reconcileCanonicalEntityViews(fallbackWithOverrides, contract, labels, baseDesign, effectiveUiHints)
+      : fallbackWithOverrides;
+    presentation = stabilizePresentationShell(
+      fallbackReconciled,
+      contract,
+      effectiveSubsystems,
+      effectiveUiHints,
+      subsystemPolicy,
+    );
     mode = 'fallback';
   }
 

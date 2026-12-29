@@ -293,7 +293,7 @@ const TEMPLATE_SIGNALS = {
     medium: /文档|版本历史|指南|条目|\b(?:documents?|revisions?|articles?)\b/iu,
   },
   ticket_service_desk: {
-    strong: /工单|服务台|派单|响应时效|SLA|升级工单|故障单|报修单|\b(?:service\s+desk|helpdesk|tickets?|sla|escalation|assign\s+request)\b/iu,
+    strong: /工单|服务台|派单|响应时效|SLA|升级工单|故障单|报修单|Bug\s*(?:跟踪|追踪|管理)|缺陷(?:跟踪|追踪|管理)|\b(?:service\s+desk|helpdesk|tickets?|sla|escalation|assign\s+request|bug\s*track(?:er|ing))\b/iu,
     medium: /受理|分派|处理时效|转派|\b(?:triage|reassignment|response\s+time)\b/iu,
   },
   crud_admin_system: {

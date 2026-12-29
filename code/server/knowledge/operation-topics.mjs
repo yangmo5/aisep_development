@@ -1,7 +1,7 @@
 // Match operations rather than industry names. A later exclusion can suppress
 // a pinned suggestion without enrolling a project in unrelated new practices.
 const operationsByPractice={
-  'interval-policy':/排班|排期|排课|排重|跨(?:零点|天|日|午夜)|时间.{0,3}(?:撞|冲突|不能重叠)|(?:预约|预订|场地|场馆).{0,10}(?:时段|重叠|冲突|时间|时长|撞期)|时段.{0,8}(?:占用|冲突|重叠|安排)|轮值|\b(?:shifts?|rota|bookings?|time slots?|overlapping (?:times?|intervals?))\b/iu,
+  'interval-policy':/排班|排期|排课|排重|撞期|跨(?:零点|天|日|午夜)|时间.{0,3}(?:撞|冲突|不能重叠)|(?:会议室|房间|工位|场地|场馆|设备).{0,8}(?:预约|预订|订)|(?:日期|时间段|时段).{0,10}(?:预约|预订|订|占用|冲突|重叠|撞期)|(?:预约|预订|场地|场馆).{0,10}(?:时段|重叠|冲突|时间|时长|撞期)|时段.{0,8}(?:占用|冲突|重叠|安排)|轮值|\b(?:shifts?|rota|bookings?|time slots?|overlapping (?:times?|intervals?))\b/iu,
   'record-identity':/同名|重名|重号|前导零|按(?:单号|编号).{0,6}(?:选|改|删|查)|\b(?:same name|names? repeat|repeated names?|namesakes?|duplicate (?:names?|identifiers?)|leading zeros?|stable (?:id|key)s?)\b/iu,
   'reserve-release':/预占|冻结(?:货品|库存|物料)|解冻余量|预留(?:物料|库存|数量)|锁库|释放(?:余量|库存)|\b(?:reserv(?:e|ing) (?:the )?(?:stock|materials?|inventory)|(?:stock|material|inventory) reservations?|partial fulfillment)\b/iu,
   'allocation-total':/分摊|(?:运费|账单|费用|快递费|成本|款项).{0,12}(?:重量|人数|比例|份额).{0,3}分|按(?:比例|重量|人数|份额).{0,4}分(?:给|配|担)|均摊|平摊|分账|尾差|余分|\b(?:split(?:ting)? (?:a |the )?(?:(?:shipping|delivery|freight|shared|transport) )?(?:bills?|costs?|expenses?|fees?|charges?)|apportion(?:ment)?|weighted (?:shares?|split)|cost allocation)\b/iu,
@@ -15,7 +15,7 @@ const operationsByPractice={
 export function requestedOperations(text) {
   const decisions=new Map();
   for(const phrase of text.split(/[，,。；;！!？?\n]|\.\s+|但是|但要|改为|\bbut\b|\s+(?=without\b)/iu)) {
-    const split=phrase.search(/不需要|不再|不做|不预占|无[需须]|取消(?![^，。]{0,10}(?:后|时|则|释放))|不涉及|去掉|不用|不要|排除|\b(?:without|exclude|no(?!\s+overlapping\b)|remove|do not|don't)\b/iu);
+    const split=phrase.search(/不需要|不再|不做|不预占|无[需须]|取消(?![^，。]{0,10}(?:后|时|则|释放))|不涉及|去掉|不用|不要(?!\s*(?:撞期|重叠|冲突))|排除|\b(?:without|exclude|no(?!\s+overlapping\b)|remove|do not|don't)\b/iu);
     for(const [id,re] of Object.entries(operationsByPractice)) {
       const hit=phrase.match(re);
       if(hit)decisions.set(id,split<0||hit.index<split);

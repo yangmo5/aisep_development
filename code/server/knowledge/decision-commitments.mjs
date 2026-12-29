@@ -13,24 +13,29 @@ const phrase = (template, ...parts) =>
 
 // The two scoring clauses must describe a single rule. Only the documented
 // final-score lock and restart behavior may accompany it as interaction advice.
-const scoreIntroZh = /(?:(?:按|采用)\s*(?:标准(?:单局|乒乓球)规则|乒乓球常规)\s*[:,]\s*)?/u;
+const scoreIntroZh = /(?:(?:按|采用)\s*(?:标准(?:(?:乒乓球)?(?:单局)?)?规则|乒乓球(?:标准|单局)?(?:规则|常规))\s*[:,，]\s*)?/u;
 const targetZh = /(?:一方\s*)?先(?:到|得|拿到)\s*11\s*分/u;
-const winZh = /赢|获胜|判胜|结束(?:本局)?/u;
-const targetResultZh = phrase`\s*(?:的一方|者|就|即|则)?\s*${winZh}`;
+const winZh = /赢(?:下(?:本局|该局|一局)?)?|获胜|胜出|判胜|胜|(?:自动)?(?:判定|判)?(?:本局|该局|单局|当前局|一局)?结束(?:本局|该局)?/u;
+const targetResultZh = phrase`\s*(?:的一方|者|就|即|则|时)?\s*(?:自动(?:判定|判)?)?${winZh}`;
 const leadZh = /(?:领先|净胜)\s*[2两二]\s*分/u;
+const leadClauseZh = phrase`(?:\s*且\s*(?:至少\s*)?${leadZh})?`;
 const leadResultZh = phrase`\s*(?:才(?:能|算)?|方可|就|即)?\s*${winZh}`;
 const winByTwoZh = phrase`(?:须|需要?|要|必须)\s*${leadZh}${leadResultZh}?|${leadZh}${leadResultZh}|(?:继续\s*)?(?:打到|打至|直到)\s*${leadZh}`;
 const tiedScoreZh = /10\s*(?:分?\s*平|[:比-]\s*10)\s*(?:后|时)/u;
 const deuceZh = phrase`${tiedScoreZh}${pause}${winByTwoZh}`;
 // A parenthetical deuce clause can qualify a threshold stated with the lead.
 const deuceAsideZh = phrase`\s*\(\s*${deuceZh}\s*\)`;
-const scoringRuleZh = phrase`${targetZh}(?:${targetResultZh}?${join}${deuceZh}|(?:\s*且\s*${leadZh})?${targetResultZh}${deuceAsideZh})`;
+const scoringRuleZh = phrase`${targetZh}${leadClauseZh}(?:${targetResultZh}?${join}${deuceZh}|${targetResultZh}${deuceAsideZh}|${deuceAsideZh}${targetResultZh}?)`;
 
-const lockAfterWinZh = /(?:(?:比赛|一局|本局)?结束|终局|出现胜者|胜负确定|获胜)后\s*(?:锁定|冻结)\s*(?:比分|分数)/u;
+const lockActionZh = /(?:锁定|冻结)\s*(?:本局|该局|当前局|单局|最终)?\s*(?:比分|分数)/u;
+const lockTriggerZh = /(?:(?:比赛|一局|本局|该局|单局|当前局)?结束|终局|出现胜者|胜负确定|获胜|胜出|赢下(?:本局|该局)?)(?:后|时)/u;
+const lockAfterWinZh = phrase`${lockTriggerZh}\s*(?:自动)?\s*${lockActionZh}`;
+const lockClauseZh = phrase`${join}${lockAfterWinZh}|\s*并(?:且)?\s*(?:自动)?\s*${lockActionZh}`;
 const ignoredPointsZh = /再点(?:击)?加分(?:也)?不再变化/u;
-const restartZh = /重新(?:开(?:一)?局|开始)|重开(?:一)?局/u;
-const resetZh = phrase`直到\s*${restartZh}|点(?:击)?\s*[“"]?${restartZh}[”"]?\s*才归零|${restartZh}(?:后)?才(?:能|可以|允许)继续(?:加分|记分)`;
-const lockZh = phrase`(?:${join}${lockAfterWinZh}(?:${join}${ignoredPointsZh})?(?:(?:${join}|\s*)${resetZh})?)?`;
+const restartZh = /重新(?:开(?:一)?局|开始)|重开(?:一)?局|开新(?:一)?局|开始新(?:一)?局/u;
+const resetActionZh = /归零|进入下一局|继续(?:加分|记分|计分)?|重新(?:开始|记分|计分)/u;
+const resetZh = phrase`直到\s*(?:点(?:击)?\s*[“"「『]?)?${restartZh}[”"」』]?|(?:点(?:击)?\s*[“"「『]?)?${restartZh}[”"」』]?\s*(?:后)?(?:才(?:能|可以|允许)?|再)\s*${resetActionZh}`;
+const lockZh = phrase`(?:(?:${lockClauseZh})(?:${join}${ignoredPointsZh})?(?:(?:${join}|\s*)${resetZh})?)?`;
 
 const pauseEn = /[,:]\s*| /u;
 const targetEn = /(?:the )?first(?: (?:side|player))? to 11(?: points)?(?: wins| is the winner| takes the game)?|award the game at 11(?: points)?/u;
@@ -49,8 +54,8 @@ const lockEn = phrase`(?:${join}(?:then )?${lockAfterWinEn})?`;
 
 const gameQuestion = question => {
   const text = normalize(question);
-  const subject = /(?:本局|一局|比赛|比分|记分器|game|scoreboard|score)/iu.test(text);
-  const decision = /(?:结束|胜负|判胜|获胜|胜者|后续得分|继续加分|game end|winner|winning|continue scoring|score after)/iu.test(text);
+  const subject = /(?:本局|一局|单局|当前局|每局|比赛|比分|[记计]分[器牌板]|game|scoreboard|score)/iu.test(text);
+  const decision = /(?:结束|胜负|胜局|判胜|获胜|胜者|自动判定|自动结束|判定方式|规则|开新(?:一)?局|后续得分|继续加分|game end|winner|winning|continue scoring|score after)/iu.test(text);
   return subject && decision;
 };
 

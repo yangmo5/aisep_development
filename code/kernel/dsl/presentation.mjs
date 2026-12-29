@@ -349,6 +349,13 @@ export function validatePresentation(contract, presentation) {
               detail: `Metric ${node.id} field "${node.field}" is not projected by query "${q.id}".`,
             });
           }
+          if ((node.type === 'text' || node.type === 'badge') && node.field && !projected.has(node.field)) {
+            errors.push({
+              code: 'UNPROJECTED_FIELD',
+              path: `${np}.field`,
+              detail: `${node.type === 'text' ? 'Text' : 'Badge'} ${node.id} field "${node.field}" is not projected by query "${q.id}".`,
+            });
+          }
           if (node.type === 'chart') {
             for (const key of ['xField', 'yField']) {
               if (node[key] && !projected.has(node[key])) {
@@ -704,6 +711,15 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
   }
 
   const views = [];
+  const isInlineConsole = hints?.createPlacement === 'inline-console' && entities.length === 1;
+  const hasNoExtraRequiredInputs = (cmd) => {
+    const targetBy = cmd?.target?.by;
+    return (cmd?.input || []).every((inp) => {
+      if (!inp || typeof inp !== 'object') return true;
+      if (targetBy && inp.id === targetBy) return true;
+      return !inp.required || inp.default !== undefined;
+    });
+  };
 
   for (const entity of entities) {
     const entityTitle = displayLabel(labels, 'entities', entity.id, entity.id);
@@ -719,6 +735,281 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
     ])];
 
     const rootChildren = [];
+
+    if (isInlineConsole) {
+      const entityCmds = commands.filter(
+        (c) => c.target?.entity === entity.id || c.effects?.some((e) => e.entity === entity.id),
+      );
+      const directCmds = entityCmds.filter(hasNoExtraRequiredInputs);
+      const directCmdIds = new Set(directCmds.map((c) => c.id));
+      const modalCreateCmds = createCmds.filter((c) => !directCmdIds.has(c.id));
+      const headerActions = modalCreateCmds.map((cmd) => {
+        const cmdLabel = displayLabel(labels, 'commands', cmd.id, cmd.id);
+        return {
+          id: `modal_${cmd.id}`,
+          type: 'modal',
+          title: cmdLabel,
+          triggerLabel: cmdLabel,
+          triggerVariant: 'primary',
+          visibleTo: cmd.roles,
+          content: {
+            id: `form_${cmd.id}`,
+            type: 'form',
+            command: cmd.id,
+            submitLabel: cmdLabel,
+            layout: (cmd.input || []).length <= 2 ? 'inline' : 'vertical',
+            fields: (cmd.input || []).map((inp) => ({
+              name: inp.id,
+              label: displayLabel(labels, 'fields', `${cmd.id}.${inp.id}`, displayLabel(labels, 'fields', `${entity.id}.${inp.id}`, inp.id)),
+              widget: widgetForField(inp),
+              ...(inp.required ? { required: true } : {}),
+              ...(Array.isArray(inp.values) ? { options: inp.values.map((v) => ({ value: v, label: displayLabel(labels, 'values', v, v) })) } : {}),
+            })),
+          },
+        };
+      });
+
+      const projectedFields = new Set(primaryQuery?.fields || []);
+      const intFields = primaryQuery
+        ? (entity.fields || []).filter((f) => f.type === 'integer' && projectedFields.has(f.id))
+        : [];
+      const heroChildren = [];
+
+      if (enumField && primaryQuery && projectedFields.has(enumField.id)) {
+        const tones = toneMapForEnum(enumField.values);
+        heroChildren.push({
+          id: `console_status_${entity.id}`,
+          type: 'stack',
+          dir: 'h',
+          gap: 'sm',
+          align: 'center',
+          children: [
+            {
+              id: `badge_${entity.id}_${enumField.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_'),
+              type: 'badge',
+              query: primaryQuery.id,
+              field: enumField.id,
+              toneMap: tones,
+            },
+          ],
+        });
+      }
+
+      if (primaryQuery && intFields.length > 0) {
+        const displayFields = intFields.slice(0, 2);
+        if (displayFields.length >= 2) {
+          heroChildren.push({
+            id: `console_display_${entity.id}`,
+            type: 'grid',
+            cols: displayFields.length,
+            gap: 'md',
+            children: displayFields.map((f) => {
+              const fLabel = displayLabel(labels, 'fields', `${entity.id}.${f.id}`, f.id);
+              const safeId = `${entity.id}_${f.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_');
+              return {
+                id: `console_slot_${safeId}`,
+                type: 'stack',
+                dir: 'v',
+                gap: 'sm',
+                align: 'center',
+                children: [
+                  {
+                    id: `lbl_${safeId}`,
+                    type: 'text',
+                    text: fLabel,
+                    role: 'muted',
+                    align: 'center',
+                  },
+                  {
+                    id: `disp_${safeId}`,
+                    type: 'text',
+                    query: primaryQuery.id,
+                    field: f.id,
+                    role: 'display',
+                    emptyValue: '0',
+                    mono: true,
+                    align: 'center',
+                  },
+                ],
+              };
+            }),
+          });
+        } else {
+          const primaryInt = displayFields[0];
+          const safeId = `${entity.id}_${primaryInt.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_');
+          heroChildren.push({
+            id: `disp_${safeId}`,
+            type: 'text',
+            query: primaryQuery.id,
+            field: primaryInt.id,
+            role: 'display',
+            emptyValue: '0',
+            mono: true,
+            align: 'center',
+          });
+        }
+
+        const metricNodes = intFields.slice(0, 4).map((f, idx) => ({
+          id: `m_${entity.id}_${f.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_'),
+          type: 'metric',
+          label: displayLabel(labels, 'fields', `${entity.id}.${f.id}`, f.id),
+          query: primaryQuery.id,
+          aggregate: 'last',
+          field: f.id,
+          emptyValue: 0,
+          tone: idx === 0 ? 'info' : idx === 1 ? 'success' : 'neutral',
+        }));
+        heroChildren.push({
+          id: `metrics_${entity.id}`,
+          type: 'grid',
+          cols: Math.min(4, metricNodes.length),
+          gap: 'sm',
+          children: metricNodes,
+        });
+      } else if (primaryQuery) {
+        heroChildren.push({
+          id: `metrics_${entity.id}`,
+          type: 'grid',
+          cols: 1,
+          gap: 'sm',
+          children: [
+            {
+              id: `m_${entity.id}_total`,
+              type: 'metric',
+              label: entityTitle,
+              query: primaryQuery.id,
+              aggregate: 'count',
+              tone: 'neutral',
+            },
+          ],
+        });
+      }
+
+      if (enumField && primaryQuery && projectedFields.has(enumField.id)) {
+        const tones = toneMapForEnum(enumField.values);
+        heroChildren.push({
+          id: `wf_${entity.id}_${enumField.id}`,
+          type: 'workflow',
+          label: displayLabel(labels, 'fields', `${entity.id}.${enumField.id}`, enumField.id),
+          entity: entity.id,
+          query: primaryQuery.id,
+          field: enumField.id,
+          states: enumField.values.map((val) => ({
+            id: val,
+            label: displayLabel(labels, 'values', `${entity.id}.${enumField.id}.${val}`, displayLabel(labels, 'values', val, val)),
+            tone: tones[val] || 'neutral',
+          })),
+        });
+      }
+
+      if (heroChildren.length > 0 || headerActions.length > 0) {
+        rootChildren.push({
+          id: `card_console_hero_${entity.id}`,
+          type: 'card',
+          title: entityTitle,
+          surface: 'elevated',
+          ...(headerActions.length ? { headerActions } : {}),
+          children: heroChildren,
+        });
+      }
+
+      if (directCmds.length > 0) {
+        let primaryAssigned = 0;
+        const directButtons = directCmds.map((cmd) => {
+          const isDelete = Boolean(cmd.effects?.some((e) => e.op === 'delete'));
+          let variant = 'secondary';
+          if (isDelete) variant = 'danger';
+          else if (primaryAssigned < 2) {
+            variant = 'primary';
+            primaryAssigned += 1;
+          }
+          return {
+            id: `btn_console_${cmd.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_'),
+            type: 'button',
+            label: displayLabel(labels, 'commands', cmd.id, cmd.id),
+            command: cmd.id,
+            variant,
+            size: 'lg',
+            visibleTo: cmd.roles,
+          };
+        });
+        rootChildren.push({
+          id: `card_console_actions_${entity.id}`,
+          type: 'card',
+          surface: 'subtle',
+          children: [
+            {
+              id: `console_actions_${entity.id}`,
+              type: 'stack',
+              dir: 'h',
+              gap: 'md',
+              align: 'center',
+              children: directButtons,
+            },
+          ],
+        });
+      }
+
+      for (const q of entityQueries) {
+        const qTitle = displayLabel(labels, 'queries', q.id, entityTitle);
+        const visibleFields = (q.fields || []).filter((f) => f !== '_rev');
+        const columns = visibleFields.map((fieldName) => {
+          const spec = (entity.fields || []).find((f) => f.id === fieldName);
+          const col = {
+            field: fieldName,
+            label: displayLabel(labels, 'fields', `${entity.id}.${fieldName}`, fieldName === '_id' ? '#' : fieldName === '_createdBy' ? '创建人' : fieldName === '_createdAt' ? '时间' : fieldName),
+            kind: spec?.type === 'enum' ? 'badge' : spec?.type === 'integer' ? 'number' : 'text',
+          };
+          if (spec?.type === 'enum' && Array.isArray(spec.values)) {
+            col.toneMap = toneMapForEnum(spec.values);
+          }
+          return col;
+        });
+        const isPrimary = primaryQuery && q.id === primaryQuery.id;
+        const remainingRowCmds = rowCmds.filter((cmd) => !directCmdIds.has(cmd.id));
+        const rowActions = (isPrimary && q.fields.includes('_id'))
+          ? remainingRowCmds.map((cmd, idx) => ({
+              id: `btn_${q.id}_${cmd.id}`,
+              type: 'button',
+              label: displayLabel(labels, 'commands', cmd.id, cmd.id),
+              command: cmd.id,
+              targetIdField: '_id',
+              variant: cmd.effects?.some((e) => e.op === 'delete') ? 'danger' : idx === 0 ? 'primary' : 'secondary',
+            }))
+          : [];
+
+        rootChildren.push({
+          id: `card_${q.id}`,
+          type: 'card',
+          title: qTitle,
+          surface: 'plain',
+          visibleTo: q.roles,
+          children: [
+            {
+              id: `tbl_${q.id}`,
+              type: 'table',
+              query: q.id,
+              columns,
+              ...(rowActions.length ? { rowActions } : {}),
+            },
+          ],
+        });
+      }
+
+      views.push({
+        id: `view_${entity.id}`,
+        title: entityTitle,
+        roles: viewRoles.length ? viewRoles : [...roles],
+        root: {
+          id: `root_${entity.id}`,
+          type: 'stack',
+          dir: 'v',
+          gap: 'md',
+          children: rootChildren,
+        },
+      });
+      continue;
+    }
 
     // 1. Metric strip for primary query + enum state counts (when available)
     if (primaryQuery) {

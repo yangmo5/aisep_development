@@ -142,13 +142,13 @@ test('mobile_app is strictly blocked from automatic selection and negated templa
   assert.ok(mobileRes.excluded.some((e) => e.id === 'contract_review' && e.reason === 'excluded-by-text'));
 });
 
-test('UI pattern catalog verifies manifest SHA-256 and deterministically selects all 5 cards + L1 style unlock', () => {
+test('UI pattern catalog verifies manifest SHA-256 and deterministically selects all 6 cards + L1 style unlock', () => {
   const catalog = getUiPatternCatalog();
   assert.equal(catalog.current, '1.0.0');
-  assert.equal(catalog.patterns.length, 5);
+  assert.equal(catalog.patterns.length, 6);
   for (const card of catalog.patterns) {
-    assert.equal(card.createPlacement, 'modal');
-    assert.equal(card.rowActionPlacement, 'rowActions');
+    assert.ok(['modal', 'inline-console'].includes(card.createPlacement), `Unexpected createPlacement: ${card.createPlacement}`);
+    assert.ok(['rowActions', 'console-buttons'].includes(card.rowActionPlacement), `Unexpected rowActionPlacement: ${card.rowActionPlacement}`);
     assert.ok(card.title && card.titleEn && card.appliesWhen && card.layoutGuidelines.length >= 2);
   }
 
@@ -216,6 +216,43 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p5.accent, 'emerald');
   assert.equal(p5.lockShell, true);
 
+  // 6. live-interactive-console (contract + cold-start text-estimate)
+  const p6Contract = selectUiPattern({
+    text: '实时双侧计数操作台，点击按钮实时累加并可重置开启新一轮',
+    contract: {
+      roles: ['operator'],
+      entities: [{
+        id: 'session',
+        fields: [
+          { id: 'valueA', type: 'integer' },
+          { id: 'valueB', type: 'integer' },
+          { id: 'status', type: 'enum', values: ['active', 'locked'] },
+        ],
+      }],
+      commands: [
+        { id: 'addA', roles: ['operator'], target: { entity: 'session', by: 'sessionId' }, input: [{ id: 'sessionId', type: 'ref(session)', required: true }] },
+        { id: 'addB', roles: ['operator'], target: { entity: 'session', by: 'sessionId' }, input: [{ id: 'sessionId', type: 'ref(session)', required: true }] },
+        { id: 'resetSession', roles: ['operator'], input: [] },
+      ],
+    },
+  });
+  assert.equal(p6Contract.patternId, 'live-interactive-console');
+  assert.equal(p6Contract.navigation, 'single');
+  assert.equal(p6Contract.themePreset, 'clean-saas');
+  assert.equal(p6Contract.accent, 'emerald');
+  assert.equal(p6Contract.createPlacement, 'inline-console');
+  assert.equal(p6Contract.rowActionPlacement, 'console-buttons');
+  assert.equal(p6Contract.lockShell, true);
+
+  const p6Text = selectUiPattern({
+    text: '帮我做一个乒乓球计分器，两个人打比赛，能实时加分和开新一局。',
+  });
+  assert.equal(p6Text.patternId, 'live-interactive-console');
+  assert.equal(p6Text.navigation, 'single');
+  assert.equal(p6Text.createPlacement, 'inline-console');
+  assert.equal(p6Text.rowActionPlacement, 'console-buttons');
+  assert.equal(p6Text.lockShell, true);
+
   // Explicit user style overrides lockShell (L1 > L3)
   const explicitZh = selectUiPattern({
     text: `${SAMPLE_1_TEXT} 界面主题色用玫红色，导航改成顶部标签。`,
@@ -247,7 +284,7 @@ test('Sample 1 deterministic retrieval hits security_review, enterprise_workflow
   assert.equal(pack.schema, GUIDANCE_PACK_SCHEMA);
   assert.deepEqual(pack.precedence, [...GUIDANCE_PRECEDENCE]);
   assert.equal(pack.layers.L1.totalTemplates, 59);
-  assert.equal(pack.layers.L1.totalUiPatterns, 5);
+  assert.equal(pack.layers.L1.totalUiPatterns, 6);
   assert.equal(pack.layers.L2.matchedUiPattern.patternId, 'role-workflow-review');
   assert.equal(pack.slices.uiHints.lockShell, true);
   assert.equal(pack.slices.uiHints.accent, 'indigo');

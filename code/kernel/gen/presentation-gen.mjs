@@ -51,7 +51,7 @@ const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契
 
 可用零领域原生原语（全部节点必须带全局唯一 id）：
 - 容器：stack(dir:"v"|"h", gap:"sm"|"md"|"lg", align?:"between"|"center"), grid(cols|ratios[], gap?), tabs(items:[{id,label,content:单节点}]), stepper(steps:[{id,label,content:单节点}]), card(title?, subtitle?, surface?:"plain"|"subtle"|"elevated", accentEdge?:"none"|"info"|"warning"|"danger"|"success", visibleTo?, headerActions?, children[]), drawer/modal(title, triggerLabel, triggerVariant?, content:单节点), repeat(query, layout?:"list"|"grid", cols?, emptyText?, item:单节点)
-- 展示：metric(label, query, aggregate?:"count"|"sum"|"avg"|"first", field?, filter?:{field,op,value}, unit?, tone?), table(query, columns:[{field,label,kind?:"text"|"number"|"badge",toneMap?}], rowActions?, rowToneWhen?, emptyText?), tree(query, parentField?, labelField?, metaField?, selectCommand?), workflow(label, entity, query, field, states:[{id,label,tone}]), diff(beforeField, afterField, beforeLabel?, afterLabel?), progress(label, query, field, max?, unit?, tone?), chart(title, kind:"bar"|"line"|"donut", query, xField, yField), callout(title, body, tone?), text(field?|text?, role?:"title"|"body"|"muted"|"display"|"code", mono?, align?), badge(field, toneMap?)
+- 展示：metric(label, query, aggregate?:"count"|"sum"|"avg"|"first"|"last", field?, filter?:{field,op,value}, unit?, tone?, emptyValue?), table(query, columns:[{field,label,kind?:"text"|"number"|"badge",toneMap?}], rowActions?, rowToneWhen?, emptyText?), tree(query, parentField?, labelField?, metaField?, selectCommand?), workflow(label, entity, query, field, states:[{id,label,tone}]), diff(beforeField, afterField, beforeLabel?, afterLabel?), progress(label, query, field, max?, unit?, tone?), chart(title, kind:"bar"|"line"|"donut", query, xField, yField), callout(title, body, tone?), text(query?, field?|text?, role?:"title"|"body"|"muted"|"display"|"code", mono?, align?, emptyValue?), badge(query?, field, toneMap?)
 - 交互：form(command, submitLabel?, layout?:"vertical"|"inline", fields?:[{name,label,widget:"text"|"textarea"|"number"|"select"|"checkbox"|"datetime-local",required?,placeholder?,options?}]), checkbox(command, field?, label?, labelField?, args?), button(label, command, variant?:"primary"|"secondary"|"danger"|"ghost", size?:"sm"|"lg", args?)
 
 硬性规则：
@@ -391,6 +391,32 @@ export function reconcileCanonicalEntityViews(presentation, contract, labels = {
   return recheck.ok ? next : presentation;
 }
 
+function hasInlineConsoleStructure(presentation) {
+  let topLevelButtonCount = 0;
+  let displayTextCount = 0;
+  let metricCount = 0;
+  const visit = (node, nestedHidden = false) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'button' && !nestedHidden) topLevelButtonCount += 1;
+    if (node.type === 'text' && node.role === 'display' && !nestedHidden) displayTextCount += 1;
+    if (node.type === 'metric' && !nestedHidden) metricCount += 1;
+    const inOverlay = nestedHidden || node.type === 'modal' || node.type === 'drawer';
+    for (const key of ['children', 'headerActions']) {
+      if (Array.isArray(node[key])) node[key].forEach((c) => visit(c, inOverlay));
+    }
+    if (Array.isArray(node.rowActions)) {
+      node.rowActions.forEach((c) => visit(c, true));
+    }
+    for (const key of ['content', 'item']) {
+      if (node[key]) visit(node[key], inOverlay);
+    }
+    if (Array.isArray(node.items)) node.items.forEach((t) => visit(t?.content, inOverlay));
+    if (Array.isArray(node.steps)) node.steps.forEach((s) => visit(s?.content, inOverlay));
+  };
+  for (const view of presentation?.views || []) visit(view?.root, false);
+  return topLevelButtonCount >= 1 && (displayTextCount >= 1 || metricCount >= 2);
+}
+
 function resolveSubsystemPolicy(uiHints, guidancePack, contract) {
   const rawPolicy = uiHints?.subsystemPolicy;
   const isTextEstimate = guidancePack?.layers?.L2?.matchedUiPattern?.metrics?.source === 'text-estimate';
@@ -594,7 +620,11 @@ export async function generateNativePresentation({
 
   if (typeof ask === 'function') {
     const tpUiGuide = formatUiGuidance(guidancePack);
-    const refinementNote = '已提供确定性基底 basePresentation（含稳定视图骨架、导航与主题壳层）。请基于 basePresentation 做有界业务精修（优化中文标题、KPI metric 指标卡、状态徽章 toneMap、列序与表单标签），保留每个实体视图、新建放 modal 与目标操作放 table.rowActions；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致；仅当输入提供 subsystems(>=2) 时保留 subsystems 与 view.group，否则不要自造 subsystems。';
+    const isInlineConsole = effectiveUiHints?.createPlacement === 'inline-console';
+    const baseHasConsole = isInlineConsole && hasInlineConsoleStructure(basePresentation);
+    const refinementNote = isInlineConsole
+      ? '已提供确定性实时操作台基底 basePresentation（含主展示区、实时数值读数与顶层快捷按钮）。请基于 basePresentation 做有界业务精修（优化中文标题、大号 display 读数、metric(aggregate:"last") 指标卡、状态徽章 toneMap 与快捷按钮文案），严格保留主展示区（text(role:"display") 与 metric(aggregate:"last")）及顶层直达 button 控件，禁止退化为仅靠 modal 表单和表格行操作驱动的台账页；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致。'
+      : '已提供确定性基底 basePresentation（含稳定视图骨架、导航与主题壳层）。请基于 basePresentation 做有界业务精修（优化中文标题、KPI metric 指标卡、状态徽章 toneMap、列序与表单标签），保留每个实体视图、新建放 modal 与目标操作放 table.rowActions；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致；仅当输入提供 subsystems(>=2) 时保留 subsystems 与 view.group，否则不要自造 subsystems。';
     const authorGuide = [PRESENTATION_AUTHOR_GUIDE, tpUiGuide, refinementNote].filter(Boolean).join('\n');
     const slimBase = slimBasePresentationForRefinement(basePresentation);
     const uiPractices = Array.isArray(direction?.practices) && direction.practices.length ? direction.practices : undefined;
@@ -629,6 +659,13 @@ export async function generateNativePresentation({
         );
         const check = validatePresentation(contract, withOverrides);
         if (check.ok) {
+          if (baseHasConsole && !hasInlineConsoleStructure(withOverrides)) {
+            lastErrors = [{
+              code: 'CONSOLE_STRUCTURE_DEGRADED',
+              detail: 'Inline console presentation must keep at least one top-level button outside rowActions/modal and a live display readout (text role="display" or >=2 metrics).',
+            }];
+            continue;
+          }
           presentation = withOverrides;
           break;
         }

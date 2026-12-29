@@ -1082,10 +1082,12 @@
     if (node.type === 'metric') {
       if (!findCapQuery(node.query)) return null;
       const rows = rowsFor(node.query, node.filter);
+      const fallbackEmpty = node.emptyValue !== undefined ? node.emptyValue : '—';
       let val = rows.length;
       if (node.aggregate === 'sum' && node.field) val = rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0);
       else if (node.aggregate === 'avg' && node.field) val = rows.length ? Math.round((rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0) / rows.length) * 10) / 10 : 0;
-      else if (node.aggregate === 'first' && node.field) val = rows[0]?.[node.field] ?? '—';
+      else if (node.aggregate === 'first' && node.field) val = rows[0]?.[node.field] ?? fallbackEmpty;
+      else if (node.aggregate === 'last' && node.field) val = rows.at(-1)?.[node.field] ?? fallbackEmpty;
       const filterKey = node.filter ? `${node.filter.field}:${node.filter.op || 'eq'}:${node.filter.value}` : 'all';
       const labelEl = applyOverrides(el('span', { class: 'dsl-metric-label' }, node.label || node.id), `${node.id}::label`, `Metric Label · ${node.label || node.id}`, { query: node.query, filterKey, part: 'label' });
       const valEl = applyOverrides(el('span', { class: 'dsl-metric-val' }, `${val}${node.unit || ''}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
@@ -1180,21 +1182,52 @@
     }
 
     if (node.type === 'text') {
-      const val = node.field && row ? formatCellValue(entityCtx, node.field, row[node.field]) : node.text;
+      let val;
+      let resolvedEntity = entityCtx;
+      if (node.field && row) {
+        val = formatCellValue(entityCtx, node.field, row[node.field]);
+      } else if (!row && node.query && node.field) {
+        if (!findCapQuery(node.query)) return null;
+        const qDef = findContractQuery(node.query);
+        resolvedEntity = qDef?.entity || entityCtx;
+        const lastRow = rowsFor(node.query, node.filter).at(-1);
+        if (lastRow && lastRow[node.field] !== undefined && lastRow[node.field] !== null && lastRow[node.field] !== '') {
+          val = formatCellValue(resolvedEntity, node.field, lastRow[node.field]);
+        } else {
+          val = node.emptyValue;
+        }
+      } else {
+        val = node.text;
+      }
       if (val === undefined || val === null || val === '') return null;
       const roleCls = node.role === 'display' ? 'dsl-text-display' : node.role === 'code' ? 'dsl-text-code' : node.role === 'title' ? 'dsl-text-title' : node.role === 'muted' ? 'dsl-text-muted' : 'dsl-text-body';
       const cls = [roleCls, node.mono ? 'dsl-mono' : '', node.align === 'right' ? 'dsl-align-right' : node.align === 'center' ? 'dsl-align-center' : ''].filter(Boolean).join(' ');
       const attrs = { class: cls };
       if (node.field) attrs['data-aisep-field'] = node.field;
-      return applyOverrides(el('div', attrs, String(val)), node.id, `Text · ${node.field || node.id}`, node.field ? { field: node.field, part: 'text' } : null);
+      const anchor = node.field ? { ...(node.query ? { query: node.query } : {}), field: node.field, part: 'text' } : null;
+      return applyOverrides(el('div', attrs, String(val)), node.id, `Text · ${node.field || node.id}`, anchor);
     }
 
     if (node.type === 'badge') {
-      const raw = row && node.field ? row[node.field] : '';
+      let raw = '';
+      let resolvedEntity = entityCtx;
+      if (row && node.field) {
+        raw = row[node.field];
+      } else if (!row && node.query && node.field) {
+        if (!findCapQuery(node.query)) return null;
+        const qDef = findContractQuery(node.query);
+        resolvedEntity = qDef?.entity || entityCtx;
+        const lastRow = rowsFor(node.query, node.filter).at(-1);
+        if (!lastRow || lastRow[node.field] === undefined || lastRow[node.field] === null || lastRow[node.field] === '') {
+          return null;
+        }
+        raw = lastRow[node.field];
+      }
       const tone = node.toneMap?.[raw] || 'neutral';
       const attrs = { class: `dsl-badge tone-${tone}` };
       if (node.field) attrs['data-aisep-field'] = node.field;
-      return applyOverrides(el('span', attrs, formatCellValue(entityCtx, node.field, raw)), node.id, `Badge · ${node.field || node.id}`, node.field ? { field: node.field, part: 'badge' } : null);
+      const anchor = node.field ? { ...(node.query ? { query: node.query } : {}), field: node.field, part: 'badge' } : null;
+      return applyOverrides(el('span', attrs, formatCellValue(resolvedEntity, node.field, raw)), node.id, `Badge · ${node.field || node.id}`, anchor);
     }
 
     if (node.type === 'diff') {
@@ -1454,31 +1487,43 @@
         if (row && Array.isArray(capCmd.ids) && !capCmd.ids.includes(row._id)) return null;
       }
       const cmdDef = node.command ? findContractCommand(node.command) : null;
+      const needsTopLevelTarget = Boolean(!row && cmdDef?.target?.by);
+      const latestTargetId = needsTopLevelTarget && Array.isArray(capCmd?.ids) && capCmd.ids.length > 0
+        ? capCmd.ids.at(-1)
+        : undefined;
+      const missingTarget = needsTopLevelTarget && latestTargetId === undefined;
       const staticArgs = node.args && typeof node.args === 'object' ? node.args : null;
       const extraInputs = (cmdDef?.input || []).filter((f) =>
         f.id !== cmdDef?.target?.by && !(staticArgs && Object.hasOwnProperty.call(staticArgs, f.id)),
       );
+      const needsPromptForm = row
+        ? extraInputs.length > 0
+        : extraInputs.some((f) => f.required && f.default === undefined);
       const labelText = (node.labelField && row?.[node.labelField]) ? String(row[node.labelField]) : (node.label || labelFor('commands', node.command, node.command || 'Run'));
       const cls = ['dsl-btn', `v-${node.variant || 'secondary'}`, node.size ? `sz-${node.size}` : ''].filter(Boolean).join(' ');
       return applyOverrides(el('button', {
         type: 'button',
         class: cls,
-        disabled: ui.busy,
+        disabled: ui.busy || missingTarget,
         'data-aisep-command': node.command || undefined,
         onClick: () => {
-          if (!node.command) return;
-          if (extraInputs.length > 0) {
+          if (!node.command || missingTarget) return;
+          if (needsPromptForm) {
+            const targetRow = row || (latestTargetId !== undefined ? { _id: latestTargetId } : null);
             ui.overlay = {
               kind: row ? 'drawer' : 'modal',
-              title: `${labelText}${row?._id ? ` (#${row._id})` : ''}`,
+              title: `${labelText}${targetRow?._id ? ` (#${targetRow._id})` : ''}`,
               node: { id: `auto_form_${node.command}`, type: 'form', command: node.command, submitLabel: labelText },
-              row,
+              row: targetRow,
               entityCtx,
             };
             render();
           } else {
             const inp = staticArgs ? { ...staticArgs } : {};
-            if (cmdDef?.target?.by && row?._id !== undefined) inp[cmdDef.target.by] = row._id;
+            if (cmdDef?.target?.by) {
+              if (row?._id !== undefined) inp[cmdDef.target.by] = row._id;
+              else if (latestTargetId !== undefined) inp[cmdDef.target.by] = latestTargetId;
+            }
             runCommand(node.command, inp);
           }
         },

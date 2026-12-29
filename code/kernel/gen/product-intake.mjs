@@ -119,16 +119,21 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
   const { practices, checks: rawChecks, templateChecks, decisionGuidance, trace } = await reviewContext?.(text, { concepts:notes.concepts }) ?? {};
   let checks = rawChecks;
   if (Array.isArray(templateChecks) && templateChecks.length) {
+    const prioritizeCompact = templateChecks[0]?.sourceId === 'compact-intake-restraint';
+    const ordered = prioritizeCompact
+      ? [...templateChecks, ...(Array.isArray(rawChecks) ? rawChecks : [])]
+      : [...(Array.isArray(rawChecks) ? rawChecks : []), ...templateChecks];
+    const cap = prioritizeCompact ? 6 : 8;
     const merged = [];
     const seen = new Set();
-    for (const item of [...(Array.isArray(rawChecks) ? rawChecks : []), ...templateChecks]) {
+    for (const item of ordered) {
       const textValue = typeof item === 'string' ? item : item?.text;
       if (!nonempty(textValue)) continue;
       const key = textValue.trim();
       if (seen.has(key)) continue;
       seen.add(key);
       merged.push(typeof item === 'string' ? item : key);
-      if (merged.length >= 8) break;
+      if (merged.length >= cap) break;
     }
     if (merged.length) checks = merged;
   }

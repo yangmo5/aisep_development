@@ -62,10 +62,13 @@ export function productReviewContext(text, { concepts = [], promotedPractices = 
       ...(decisionBasis ? { decisionBasis } : { reviewOnly: true }),
     };
   });
+  const baseDecisionInstruction = '先核对实践的适用条件和例外。只有实践确实适用、用户尚未决定，且同一业务操作的两种合理做法会产生不同的实际结果时才提问。合并指向同一业务分歧的重复问题，允许返回零题。未提及的条件保持未定，推荐答案留在题卡选项中。';
   const decisionGuidance = practices.filter(p => p.decisionBasis).map(p => ({
     basis: p.decisionBasis,
     practice: p.id,
-    instruction: '先核对实践的适用条件和例外。只有实践确实适用、用户尚未决定，且同一业务操作的两种合理做法会产生不同的实际结果时才提问。合并指向同一业务分歧的重复问题，允许返回零题。未提及的条件保持未定，推荐答案留在题卡选项中。',
+    instruction: p.id === 'game-scoring-rules'
+      ? `${baseDecisionInstruction}若提问，首选项须完整写明标准规则（先到11分且领先2分，10平后需领先2分，结束后锁定比分直到开新一局）以便核验。`
+      : baseDecisionInstruction,
   }));
   return {practices,checks,trace,...(decisionGuidance.length ? {decisionGuidance} : {})};
 }

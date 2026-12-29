@@ -88,22 +88,60 @@ function matchUiPractices({ text, contract, uiSelection }) {
   return out;
 }
 
-function buildIntakeChecks({ moduleA, matchedClauses, localRules }) {
+const COMPACT_PROMPT_MAX_CHARS = 140;
+const TEAM_OR_SHARED_CUE_RE = /团队|大家|多人|成员|员工|部门|同事|协作|共享|会议室|预约|工单|报修|客服|\b(?:team|shared|collaborat\w*|members?|employees?|colleagues?|bookings?|tickets?)\b/iu;
+
+function buildIntakeChecks({ text = '', moduleA, matchedClauses, matchedPracticeIds = new Set(), uiSelection = null, localRules }) {
   const candidates = [];
-  const hasIndependentReviews = matchedClauses.some((c) => c.clauseId === 'security_review:independent-reviews');
+  const effectiveText = String(text ?? '').trim();
+  const isCompact = effectiveText.length > 0 && effectiveText.length <= COMPACT_PROMPT_MAX_CHARS;
+  const clauseIds = new Set(matchedClauses.map((c) => c.clauseId));
+
+  if (isCompact) {
+    const isScoringRule = matchedPracticeIds.has('game-scoring-rules');
+    const isPersonalUtility = !isScoringRule &&
+      uiSelection?.patternId !== 'live-interactive-console' &&
+      !TEAM_OR_SHARED_CUE_RE.test(effectiveText) &&
+      (
+        uiSelection?.patternId === 'single-user-utility' ||
+        (clauseIds.has('financial_reporting:personal-ledger') && (uiSelection?.metrics?.roles ?? 1) <= 1)
+      );
+
+    if (isScoringRule) {
+      candidates.push({
+        sourceId: 'compact-intake-restraint',
+        text: '简洁需求追问收敛：本轮仅保留1题聚焦单局结束与胜负判定规则，首选项须写明标准规则（先到11分且领先2分，10平后需领先2分，结束后锁定比分直到开新一局）；勿虚构额外角色、代理操作或空局边界题。',
+      });
+    } else if (isPersonalUtility) {
+      candidates.push({
+        sourceId: 'compact-intake-restraint',
+        text: '简洁需求追问收敛：单人个人工具默认零追问（decisions=[]），直接采用可逆的常规约定落地首版；严禁虚构未提及的代办代理、外部访客、周期排程、管理员强改、多行批量子表、重复发票启发式或已结清反冲。',
+      });
+    } else {
+      candidates.push({
+        sourceId: 'compact-intake-restraint',
+        text: '简洁需求追问收敛：本轮最多提0–2道真正改变核心结果的必答题；严禁虚构未提及的代办代理、外部非成员访客（除非访问范围确实开放）、周期排程、管理员强行覆盖、多行批量子表、重复发票启发式或已结清反冲。',
+      });
+    }
+  }
+
+  const hasIndependentReviews = clauseIds.has('security_review:independent-reviews');
   if (hasIndependentReviews) {
     candidates.push({
       sourceId: 'security_review:independent-reviews',
       text: '确认双盲/独立复核的揭晓时机、禁止重复提交规则、结论分歧路由以及终态锁定后证据不可修改边界。',
     });
   }
+  let ambiguityCount = 0;
   for (const hit of moduleA) {
+    if (isCompact && ambiguityCount >= 1) break;
     const gap = hit.template?.sections?.ambiguities;
     if (gap) {
       candidates.push({
         sourceId: hit.id,
-        text: truncate(gap, 140),
+        text: truncate(gap, isCompact ? 115 : 140),
       });
+      ambiguityCount += 1;
     }
   }
   for (const rule of localRules) {
@@ -117,17 +155,51 @@ function buildIntakeChecks({ moduleA, matchedClauses, localRules }) {
   return takeWithinBudget(candidates, { maxItems: 4, maxChars: 500 });
 }
 
-function buildContractRules({ moduleA, matchedClauses, matchedPracticeIds, localRules, matchedCurated }) {
+function buildContractRules({ text = '', moduleA, matchedClauses, matchedPracticeIds, uiSelection = null, localRules, matchedCurated }) {
   const candidates = [];
+  const effectiveText = String(text ?? '').trim();
+  const isCompact = effectiveText.length > 0 && effectiveText.length <= COMPACT_PROMPT_MAX_CHARS;
+  const isMultiSubsystem = uiSelection?.patternId === 'multi-subsystem-platform';
   const clauseIds = new Set(matchedClauses.map((c) => c.clauseId));
   const templateIds = new Set(moduleA.map((t) => t.id));
+  const handledClauses = new Set(['security_review:independent-reviews', 'enterprise_workflow_app:guarded-workflow']);
 
-  // High-precision operational rules directly derived from matched clauses & practices
+  // High-precision operational rules directly derived from matched clauses, practices & UI pattern
   if (clauseIds.has('security_review:independent-reviews')) {
     candidates.push({
       sourceId: 'security_review:independent-reviews',
       kind: 'rule',
       text: '独立复核防重与双盲隔离：提交记录绑定对象、轮次与操作人并禁止同人重复提交；提交/揭晓前严禁泄露他人结论或汇总；双方分歧转入复核/仲裁状态，终态锁定后禁止修改检测证据。',
+    });
+  }
+  if (clauseIds.has('financial_reporting:personal-ledger')) {
+    handledClauses.add('financial_reporting:personal-ledger');
+    candidates.push({
+      sourceId: 'financial_reporting:personal-ledger',
+      kind: 'rule',
+      text: '个人收支账本：仅单角色；记收入/支出必须为无 target 的 insert（严禁绑定预算实体 target，严禁未设预算或超预算时拦截支出）；预算设置/更新独立；剩余额度=预算-总支出（收入单列），并提供按 _id 删除单笔记录。',
+    });
+  }
+  if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
+    handledClauses.add('enterprise_workflow_app:booking-intervals');
+    candidates.push({
+      sourceId: 'enterprise_workflow_app:booking-intervals',
+      kind: 'rule',
+      text: '时段预约防撞期：记录资源引用、日期与起止时间；守卫校验 end>start 且同资源同日有效预约无真重叠，允许首尾相接（如10:00-11:00与11:00-12:00）；仅创建者或管理员可取消有效预约并即时释放时段；撞期拒绝零写入。',
+    });
+  }
+  if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
+    candidates.push({
+      sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
+      kind: 'rule',
+      text: '实时交互计分台：除非原话要求多参与方，否则采用单角色与单状态实体；核心加分/操作在空库首次点击即生效（无 target 插入或自动初始化默认局，严禁前置必填选手名表单）；达终态后锁定操作；提供零必填入参重开/归零命令回到0:0。',
+    });
+  }
+  if (templateIds.has('expense_reimbursement')) {
+    candidates.push({
+      sourceId: 'expense_reimbursement',
+      kind: 'rule',
+      text: '费用报销三段流转：建模提交→审批通过/驳回→打款支付角色流转；员工仅可见本人报销单；审批通过后锁定内容，已打款为不可逆终态；未要求时勿虚构代报、多级组织树或结清反冲。',
     });
   }
   if (matchedPracticeIds.has('scoped-visibility') || templateIds.has('security_review')) {
@@ -157,6 +229,13 @@ function buildContractRules({ moduleA, matchedClauses, matchedPracticeIds, local
       kind: 'rule',
       text: '库存一致性与重放安全：区分在库、预占与可用数量并原子更新；按单据号防重复入库/出库过账，不足时拒绝且零写入。',
     });
+    if (isCompact && !isMultiSubsystem) {
+      candidates.push({
+        sourceId: 'inventory_management:compact-single-item',
+        kind: 'rule',
+        text: '简洁库存建模：聚焦商品登记、单品入库（+）与单品出库（-，原子守卫 stock >= qty，不足时拒绝且零写入）；未要求时勿虚构多行批量明细子表。',
+      });
+    }
   }
   if (templateIds.has('procurement_approval')) {
     candidates.push({
@@ -168,7 +247,7 @@ function buildContractRules({ moduleA, matchedClauses, matchedPracticeIds, local
 
   // Fill remaining slots from other matched templates' Decision rules and extra clauses
   for (const clause of matchedClauses) {
-    if (clause.clauseId === 'security_review:independent-reviews' || clause.clauseId === 'enterprise_workflow_app:guarded-workflow') continue;
+    if (handledClauses.has(clause.clauseId)) continue;
     candidates.push({
       sourceId: clause.clauseId,
       kind: 'rule',
@@ -205,8 +284,11 @@ function buildContractRules({ moduleA, matchedClauses, matchedPracticeIds, local
   return takeWithinBudget(candidates, { maxItems: 6, maxChars: 900 });
 }
 
-function buildVerificationChecks({ moduleA, moduleBC, matchedClauses, matchedPracticeIds }) {
+function buildVerificationChecks({ text = '', moduleA, moduleBC, matchedClauses, matchedPracticeIds, uiSelection = null }) {
   const candidates = [];
+  const effectiveText = String(text ?? '').trim();
+  const isCompact = effectiveText.length > 0 && effectiveText.length <= COMPACT_PROMPT_MAX_CHARS;
+  const isMultiSubsystem = uiSelection?.patternId === 'multi-subsystem-platform';
   const clauseIds = new Set(matchedClauses.map((c) => c.clauseId));
   const templateIds = new Set([...moduleA, ...moduleBC].map((t) => t.id));
 
@@ -215,6 +297,34 @@ function buildVerificationChecks({ moduleA, moduleBC, matchedClauses, matchedPra
       sourceId: 'security_review:independent-reviews',
       kind: 'boundary',
       text: '双盲与防重黑盒验证：提交前及单方提交后交叉读回确认对方不可见；同人重复提交须被拒；分歧须自动转复核/仲裁状态；终态锁后修改证据须被拒且读回不变。',
+    });
+  }
+  if (clauseIds.has('financial_reporting:personal-ledger')) {
+    candidates.push({
+      sourceId: 'financial_reporting:personal-ledger',
+      kind: 'boundary',
+      text: '个人账本核验：未设预算及超预算时均须允许录入支出；核对剩余额度=预算-总支出（收入单列不抵扣）；删除单笔记录后列表与合计即时同步更新。',
+    });
+  }
+  if (clauseIds.has('enterprise_workflow_app:booking-intervals') || matchedPracticeIds.has('interval-policy')) {
+    candidates.push({
+      sourceId: 'enterprise_workflow_app:booking-intervals',
+      kind: 'boundary',
+      text: '时段预约核验：真重叠预约须被拒且零写入；首尾相接时段（end==start）须允许通过；时间倒挂被拒；取消有效预约后原时段可立即重约，非创建者不可取消他人预约。',
+    });
+  }
+  if (uiSelection?.patternId === 'live-interactive-console' || matchedPracticeIds.has('game-scoring-rules')) {
+    candidates.push({
+      sourceId: uiSelection?.patternId === 'live-interactive-console' ? 'ui-pattern:live-interactive-console' : 'practice:game-scoring-rules',
+      kind: 'boundary',
+      text: '实时计分台核验：空库首次直接加分即生效；达到胜局终态（含10平后领先2分）后锁定比分，继续加分须被拒且读回不变；零必填入参开新一局后恢复0:0并可继续加分。',
+    });
+  }
+  if (templateIds.has('expense_reimbursement')) {
+    candidates.push({
+      sourceId: 'expense_reimbursement',
+      kind: 'boundary',
+      text: '报销流转核验：员工互不可见他人报销单；审批通过后禁止编辑，已打款终态拒绝再次审批/修改/打款且零写入；越权角色操作被拒。',
     });
   }
   if (matchedPracticeIds.has('scoped-visibility') || templateIds.has('security_review')) {
@@ -244,6 +354,13 @@ function buildVerificationChecks({ moduleA, moduleBC, matchedClauses, matchedPra
       kind: 'boundary',
       text: '库存与重放核验：重放相同收货/调拨单号不得二次变动库存；库存不足须拒绝且相邻仓库余额不变。',
     });
+    if (isCompact && !isMultiSubsystem) {
+      candidates.push({
+        sourceId: 'inventory_management:compact-single-item',
+        kind: 'boundary',
+        text: '单品出入库核验：登记商品后入库累加、出库扣减；超库存出库须被拒且库存读回零写入。',
+      });
+    }
   }
   if (templateIds.has('procurement_approval')) {
     candidates.push({
@@ -555,22 +672,29 @@ export function assembleGuidancePack({
   // Build 5 budget-controlled slices for downstream zero-domain consumption
   const slices = {
     intakeChecks: buildIntakeChecks({
-      moduleA: templateSelection.moduleA,
-      matchedClauses: templateSelection.matchedClauses,
-      localRules,
-    }),
-    contractRules: buildContractRules({
+      text: effectiveText,
       moduleA: templateSelection.moduleA,
       matchedClauses: templateSelection.matchedClauses,
       matchedPracticeIds,
+      uiSelection,
+      localRules,
+    }),
+    contractRules: buildContractRules({
+      text: effectiveText,
+      moduleA: templateSelection.moduleA,
+      matchedClauses: templateSelection.matchedClauses,
+      matchedPracticeIds,
+      uiSelection,
       localRules,
       matchedCurated,
     }),
     verificationChecks: buildVerificationChecks({
+      text: effectiveText,
       moduleA: templateSelection.moduleA,
       moduleBC: templateSelection.moduleBC,
       matchedClauses: templateSelection.matchedClauses,
       matchedPracticeIds,
+      uiSelection,
     }),
     uiHints: {
       patternId: uiSelection.patternId,

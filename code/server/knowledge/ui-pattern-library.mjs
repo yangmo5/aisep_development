@@ -71,6 +71,7 @@ const EXPLICIT_STYLE_PATTERNS = [
 ];
 
 const EXPLICIT_SUBSYSTEM_RE = /子系统|【子系统|\bsubsystems?\b/iu;
+const LIVE_CONSOLE_TEXT_RE = /计分|记分|计数器|计时器|秒表|实时加分|按钮加分|打比赛|操作台|\b(?:scoreboard|scorekeeper|counter|timer|stopwatch|live\s+console)\b/iu;
 const REVIEW_WORKFLOW_TEXT_RE = /审批|审核|复核|质检|盲审|双盲|盲检|仲裁|评委|评审|驳回|退回|升级处理|多级审批|会签|\b(?:approvals?|review\s+workflow|blind\s+(?:review|inspection)|independent\s+reviews?|arbitration|escalat(?:e|ion)|multi[- ]?stage\s+review)\b/iu;
 const MULTI_ROLE_TEXT_RE = /不同角色|多角色|两名|双人|主管|经理|审批人|审核人|复核人|质检员|管理员|申请人|提交人|采购员|仓管|财务|评委|裁判|操作员|\b(?:multi[- ]?role|roles?|reviewers?|approvers?|inspectors?|supervisors?|managers?|admins?|requesters?|operators?)\b/iu;
 const STATEFUL_TEXT_RE = /状态|流转|待审批|待审核|待复核|待处理|已通过|已驳回|已完成|终态|锁定|开启|关闭|启用|停用|\b(?:status|states?|transitions?|workflow|lifecycle|pending|approved|rejected|locked|terminal)\b/iu;
@@ -104,8 +105,18 @@ function hasReviewCommandPattern(contract) {
   return commands.some((c) => /approve|reject|review|audit|verify|arbitrate|escalate|submit_review|grade|inspect|lock|finalize/iu.test(String(c?.id ?? '')));
 }
 
+function isZeroExtraInputCommand(cmd) {
+  const targetBy = cmd?.target?.by;
+  return list(cmd?.input).every((inp) => {
+    if (!inp || typeof inp !== 'object') return true;
+    if (targetBy && inp.id === targetBy) return true;
+    return !inp.required || inp.default !== undefined;
+  });
+}
+
 function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
   const input = String(text ?? '').normalize('NFKC');
+  const liveConsoleTextCue = LIVE_CONSOLE_TEXT_RE.test(input);
   const rolesArr = list(contract?.roles);
   const entitiesArr = list(contract?.entities);
   const commandsArr = list(contract?.commands);
@@ -114,12 +125,15 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
 
   if (entitiesArr.length > 0 || rolesArr.length > 0) {
     let enumFields = 0;
+    let integerFields = 0;
     for (const ent of entitiesArr) {
       for (const f of list(ent?.fields)) {
         if (f?.type === 'enum') enumFields += 1;
+        if (f?.type === 'integer') integerFields += 1;
       }
     }
     const guardedCommands = commandsArr.filter((c) => c?.target && c?.guard && c.guard !== true).length;
+    const zeroExtraInputCommands = commandsArr.filter(isZeroExtraInputCommand).length;
     const roles = rolesArr.length;
     const entities = entitiesArr.length;
     const subsystems = subsystemsArr.length;
@@ -134,10 +148,13 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
       roles,
       entities,
       enumFields,
+      integerFields,
       subsystems,
       views,
       commands: commandsArr.length,
       guardedCommands,
+      zeroExtraInputCommands,
+      liveConsoleTextCue,
       hasReviewWorkflow,
       multiRoleWorkflow,
       source: 'contract',
@@ -163,10 +180,13 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
     roles,
     entities,
     enumFields,
+    integerFields: 0,
     subsystems,
     views: viewsArr.length,
     commands: 0,
     guardedCommands: 0,
+    zeroExtraInputCommands: 0,
+    liveConsoleTextCue,
     hasReviewWorkflow,
     multiRoleWorkflow,
     source: 'text-estimate',
@@ -211,6 +231,22 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
   } else if (metrics.entities <= 2 && metrics.enumFields >= 1 && metrics.roles >= 2) {
     selectedId = 'stateful-console';
     reason = `Matched compact two-role stateful console (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}).`;
+  } else if (
+    metrics.roles <= 1 &&
+    metrics.entities === 1 &&
+    !metrics.multiRoleWorkflow &&
+    (
+      (
+        metrics.source === 'contract' &&
+        metrics.integerFields >= 2 &&
+        metrics.commands >= 2 &&
+        (metrics.zeroExtraInputCommands >= 2 || (metrics.enumFields >= 1 && metrics.liveConsoleTextCue))
+      ) ||
+      (metrics.source === 'text-estimate' && metrics.liveConsoleTextCue === true)
+    )
+  ) {
+    selectedId = 'live-interactive-console';
+    reason = `Matched live interactive console (roles=${metrics.roles}, entities=${metrics.entities}, integerFields=${metrics.integerFields}, zeroExtraInputCommands=${metrics.zeroExtraInputCommands}, liveConsoleTextCue=${metrics.liveConsoleTextCue}).`;
   } else if (metrics.roles <= 1 && metrics.entities <= 2 && !metrics.multiRoleWorkflow) {
     selectedId = 'single-user-utility';
     reason = `Matched compact single-operator utility (roles=${metrics.roles}, entities=${metrics.entities}).`;

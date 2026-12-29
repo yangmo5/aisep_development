@@ -224,8 +224,8 @@ export function supportedScoringChoice(text) {
 }
 const matches={
   'scoped-visibility':/(?:只(?:能|允许|可以|可)?(?:查看|看见|看到|看|读到|读取)|仅(?:可|能|允许)?(?:查看|看到|看|可见)|才(?:能|可以|可)(?:查看|看到|看见)|(?:本人|作者|自己|管理员|审核后|通过后)可见|无权查看|不可查看|不(?:允许|能|得)(?:看到|查看))|\b(?:only (?:see|view|read)|can(?:not|'t) (?:see|view|read)|visible only to|only visible (?:to|after)|totals?[- ]only)\b/iu,
-  'guarded-transitions':/审批|审核|驳回|质检|确认借出|确认归还|不同角色|复核|评委|盲审|退回|确认预约|\b(?:approvals?|approves?|reviewers?|inspectors?|authoriz(?:e|ation))\b/iu,
-  'stock-consistency':/调拨|待检|质检|借出|可用数量|扣库存|库存不足|物料.{0,8}收货|\b(?:stock|inventory|availability|goods receipt|check[ -]?out)\b/iu,
+  'guarded-transitions':/审批|审核|驳回|质检|确认借出|确认归还|不同角色|复核|评委|盲审|退回|确认预约|认领|验证通过|验收通过|打回|\b(?:approvals?|approves?|reviewers?|inspectors?|authoriz(?:e|ation))\b/iu,
+  'stock-consistency':/调拨|待检|质检|借出|可用数量|扣库存|减库存|库存不足|库存不够|库存.{0,4}不(?:足|够)|物料.{0,8}收货|\b(?:stock|inventory|availability|goods receipt|check[ -]?out)\b/iu,
   'change-history':/审批(?:金额|数量)?(?:门槛|阈值|起点)|(?:达到|满|超过|至少).{0,16}(?:审批|审核)|旧单|(?<!批次|来源|库存|物料)追溯|\b(?:approval threshold|existing requests|retroactive)\b/iu,
   'form-errors':/表单|录入|登记|管理|清单|列表|记录|账本|记账|台账|通讯录|便签|待办|看板|计算器|报价|新增|添加|填写|表格|订单|收货|入库|调拨|报销|提交|编辑|借用|打卡|跟踪|追踪|备忘|收藏|笔记|\b(?:forms?|to[ -]?do|lists?|checklist|tracker|records?|contacts?|journal|log|notes?|kanban|board|tasks?|expenses?|register|add|manage|manager|calculator|submit|orders?|transfers?)\b/iu,
   'board-move':/(?<!数据|指标|统计)看板|拖[动拽](?:任务|卡片)|\b(?:kanban|(?<!message |discussion |notice |white )board|drag (?:a |the )?card)\b/iu,

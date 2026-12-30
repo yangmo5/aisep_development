@@ -17,6 +17,7 @@ import { reviewRoleContinuity, reconcileRoleContinuity } from './role-continuity
 import { readRoleContinuity } from './role-continuity.mjs';
 import { digest } from '../runtime/storage.mjs';
 import { fieldAuthorityGuidance } from './field-authority.mjs';
+import { equivalentComputedTimes } from './expectation-time-instant.mjs';
 
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
 const now = '2026-01-01T00:00:00.000Z';
@@ -890,7 +891,7 @@ function accessScopeProblem(before, after, candidate, fixed, plan, actors, input
 // Replay each case in its own in-memory database. A rejected initial state is a disagreement too.
 function observe({ contract, externDir }, plan, dir, attempt) {
   const spec = testContract(contract, plan);
-  const passedIds = [], disagreements = [], denialDifferences = [], scenarios = [...plan.scenarios];
+  const passedIds = [], disagreements = [], denialDifferences = [], computedTimeEquivalences = [], scenarios = [...plan.scenarios];
   const observations = plan.scenarios.map((s, index) => {
     const sources = s.sources.map(id => plan.sources.find(item => item.id === id).text);
     let result;
@@ -900,6 +901,15 @@ function observe({ contract, externDir }, plan, dir, attempt) {
       disagreements.push({scenario:s.id,step:0,expected:s.initial,actual,sources});
       return {id:s.id,initial:actual,passed:false};
     }
+    const exact = result, equivalent = [];
+    const timeChecked = exact.steps.map((step, stepIndex) => {
+      const proof = !step.passed && equivalentComputedTimes(spec, spec.scenarios[index], exact, stepIndex);
+      if (!proof) return step;
+      equivalent.push({stepIndex, ...proof});
+      computedTimeEquivalences.push({scenario:s.id, step:stepIndex + 1, fields:proof.fields});
+      return { ...step, passed:true, computedTimeEquivalent:true };
+    });
+    result = { ...exact, steps:timeChecked, passed:timeChecked.every(step => step.passed) };
     let layered;
     if (!result.passed) {
       try { layered = checkLayers(spec, spec.scenarios[index], result, plan.now); }
@@ -909,12 +919,18 @@ function observe({ contract, externDir }, plan, dir, attempt) {
       denialDifferences.push(...layered.differences);
       scenarios[index] = { ...s, steps:layered.revised.steps };
     }
+    if (equivalent.length) {
+      scenarios[index] = { ...scenarios[index], steps:scenarios[index].steps.map((step, i) => {
+        const proof = equivalent.find(item => item.stepIndex === i);
+        return proof ? { ...step, expect:proof.expected } : step;
+      }) };
+    }
     if (result.passed || layered) passedIds.push(s.id);
-    const steps = result.steps.map(({ expected, actual, passed, unchanged }, index) => {
+    const steps = result.steps.map(({ expected, actual, passed, unchanged, computedTimeEquivalent }, index) => {
       const { expect, ...call } = s.steps[index];
       if (!passed && !layered) disagreements.push({scenario:s.id,step:index+1,...call,expected,actual,sources,
         ...(call.query && orderOnly(expected,actual) && {kind:'order'})});
-      return { actual, passed, ...(unchanged!==undefined && {unchanged}) };
+      return { actual, passed, ...(unchanged!==undefined && {unchanged}), ...(computedTimeEquivalent && {computedTimeEquivalent}) };
     });
     return { id:s.id, passed:result.passed, steps };
   });
@@ -922,6 +938,7 @@ function observe({ contract, externDir }, plan, dir, attempt) {
   const comparison = { aligned:!disagreements.length, passedIds, disagreements,
     actions:verifiedActions(plan.scenarios,observations),
     membership:membershipCoverage(contract,plan.scenarios,observations),
+    ...(computedTimeEquivalences.length && {computedTimeEquivalences}),
     ...(denialDifferences.length && {strictAligned:false,denialDifferences}) };
   return {comparison,scenarios,observations};
 }
@@ -1813,6 +1830,7 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   const verification = {...plan,scenarios,...comparison};
   if (comparison.aligned && comparison.strictAligned !== false && !comparison.denialDifferences?.length &&
       !comparison.revisionError && !comparison.sampleCorrections?.length && !comparison.sampleDiagnostics?.length &&
+      !comparison.computedTimeEquivalences?.length &&
       !comparison.verifierSelfAudit) {
     verification.planBinding = {version:1, contextHash, actors:actors ?? null,
       planHash:digest(planContents(verification, actors))};

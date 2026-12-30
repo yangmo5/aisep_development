@@ -112,12 +112,13 @@ function classifyImplementationEvidence(item, contract, allItems = []) {
   return { implementationEvidence: 'not_in_contract' };
 }
 
-export function projectAiDefaults({ spec, versions = [], turns = [], previewSteps = [] } = {}) {
+export function projectAiDefaults({ spec, versions = [], turns = [], previewSteps = [], includeConversationDecisions = true } = {}) {
   if (!spec) return [];
   const byTurn = new Map(list(turns).filter(turn => turn?.requestId).map(turn => [turn.requestId, turn]));
   const first = list(turns).find(turn => turn?.initial && turn.status !== 'blocked');
   const records = new Map(), visited = new Set();
   const reacceptedInTurn = new Map();
+  let conversationCursor = -1;
   let unidentified = 0, missingLink = false;
 
   function findPriorRecord(id, candidate) {
@@ -193,6 +194,7 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
         active,
         decisionStatus,
         attribution: effectiveAttribution,
+        ...(prior?.origin === 'user' && { origin: 'user' }),
         applicability: 'unknown',
         verification: 'unverified',
       };
@@ -215,6 +217,7 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
     if (parent) linkedTurn(byTurn.get(parent));
     // Older preview chains recorded their complete path instead of a parent.
     for (const id of list(turn.result?.preview?.steps)) if (id !== turn.requestId) linkedTurn(byTurn.get(id));
+    ingestConversationThrough(list(turns).indexOf(turn));
     // Host-recorded explicit user reversals only count when tied to a real user utterance/answer on this turn.
     const hasUserInput = turn.intent !== 'revoke-default' &&
       (Boolean(text(turn.text)) || list(turn.answers).some(a => Boolean(text(a?.text))));
@@ -231,6 +234,31 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
         item.active = false;
         item.revocationRequested = true;
         item.decisionStatus = 'rejected';
+      }
+    }
+  }
+
+  // No-change decisions are explicit user statements recorded in conversation,
+  // not AI suggestions and not new business versions. Insert them in turn order
+  // so a later, traceable reversal may supersede only the relevant decision.
+  function ingestConversationThrough(end) {
+    const timeline = list(turns);
+    while (conversationCursor < end && conversationCursor + 1 < timeline.length) {
+      const turn = timeline[++conversationCursor];
+      if (!['answered', 'blocked'].includes(turn?.status) || turn.result?.decisionBasis?.previewRequestId) continue;
+      if (Number.isFinite(turn.result?.decisionBasis?.revision) &&
+          Number.isFinite(spec.number) && turn.result.decisionBasis.revision > spec.number) continue;
+      for (const decision of list(turn.result?.recordedDecisions)) {
+        if (decision?.kind !== 'reject' || !safeId(decision.id) || !text(decision.subject) ||
+            !text(decision.label) || decision.quote !== text(turn.text)) continue;
+        ingest([{ id: decision.id, label: decision.label, summary: decision.quote, subject: decision.subject,
+          ruleRefs: [], origin: 'user', active: false, decisionStatus: 'rejected' }], 'recorded', turn.requestId);
+        const item = records.get(decision.id.toLowerCase());
+        if (item) {
+          item.revocationRequested = true;
+          // Only the host-validated conversation path may establish this origin.
+          item.origin = 'user';
+        }
       }
     }
   }
@@ -252,6 +280,7 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
     linkedTurn(byTurn.get(step.requestId));
     ingest(step.spec?.aiDefaults, 'recorded', step.requestId ?? null);
   }
+  if (includeConversationDecisions) ingestConversationThrough(list(turns).length - 1);
 
   // If an old version has lost its originating turn, preserve genuinely
   // unattributed records as uncertain, but never promote known preview turns.

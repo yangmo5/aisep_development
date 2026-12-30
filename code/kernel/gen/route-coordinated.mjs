@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { parseUnique } from '../parse-unique.mjs';
 import { verifyExpectations } from './expectation.mjs';
 import { diffRules, needsUi } from './change.mjs';
 import { classifyLane, createCoordLedger } from './coord-ledger.mjs';
@@ -17,6 +18,7 @@ import { changedPageBasis, generateUi, publishView, recoverableView, reviewLine,
 import { healPreservationRegression } from './plan-and-revise.mjs';
 import { deriveScopeEvidence } from './scope-evidence.mjs';
 import { applyNativePatch } from './native-patch.mjs';
+import { directVetoConflicts, unimplementedReaccepts, vetoReviewFailures, vetoReviewInput } from './route-noop.mjs';
 
 export async function generateCoordinated(candidate, options) {
   const { orchestration, previous, dir, checkCurrent } = options;
@@ -44,6 +46,7 @@ export async function generateCoordinated(candidate, options) {
   });
   checkCurrent?.();
   if (initial.planProposal) return withTelemetry(initial);
+  if (initial.unimplementedNoop) return withTelemetry(initial);
   if (initial.reply) {
     execution.decide({ route: 'direct', source: 'model', reason: 'DIRECT_RESULT', targets: ['answer'], preserve: ['rules', 'view', 'data'] });
     ledger.record({
@@ -265,13 +268,37 @@ export async function generateCoordinated(candidate, options) {
     id: 'verify', stage: 'verify', artifact: 'comparison.json', writes: ['verification'],
     async run() {
       const send = execution.ask('verify', { parallel, effort: verifyEffort });
+      const vetoReview = vetoReviewInput(previous, initial, initial.reacceptedDefaults);
+      let vetoChecks;
+      const sendWithVetoReview = async (stage, instruction, data, retry, context) => {
+        const initialExpectation = vetoReview && stage === 'expectation' && Array.isArray(data?.commands) &&
+          Array.isArray(data?.entities) && !data?.correction;
+        if (!initialExpectation) return send(stage, instruction, data, retry, context);
+        const prompt = `${instruction}\n\n同时核对 vetoReview：对 pairs 中每一对，独立依据用户原话及公开接口判断该接口是否重新提供用户否决的能力。返回原有 JSON 的同时增加顶层 vetoChecks 数组，每项只含 decisionId、ruleRef、verdict；verdict 只能是 unrelated（能确认无关）、conflict（冲突）、unknown（信息不足）。不能仅凭不同标识或缺少标签就断定无关；名称、输入或目标不能排除冲突时选 unknown。不得用候选自测代替用户原话。`;
+        const raw = await send(stage, prompt, { ...data, vetoReview: vetoReview.input }, retry, context);
+        try {
+          const parsed = parseUnique(raw);
+          vetoChecks = parsed?.vetoChecks;
+          delete parsed.vetoChecks;
+          return JSON.stringify(parsed);
+        } catch { return raw; }
+      };
       const result = await verifyExpectations({
-        ask: send, dir, candidate: initial, sources, previous, orchestration,
+        ask: sendWithVetoReview, dir, candidate: initial, sources, previous, orchestration,
         ledger, lane, maxFixRounds, guidancePack: options.guidancePack, revise: (failure, current) => revise(failure, send, current),
       });
       totalPeerFixes += result.peerFixes ?? 0;
       checkCurrent?.();
       const { verification: proof } = result;
+      const conflicts = directVetoConflicts(previous, result, initial.reacceptedDefaults);
+      const missingReaccepts = unimplementedReaccepts(previous, result, initial.reacceptedDefaults ?? []);
+      const currentVetoReview = vetoReviewInput(previous, result, initial.reacceptedDefaults);
+      const unchecked = vetoReview && currentVetoReview?.signature === vetoReview.signature
+        ? vetoReviewFailures(vetoReview, vetoChecks)
+        : vetoReviewFailures(currentVetoReview);
+      conflicts.push(...unchecked);
+      if (conflicts.length || missingReaccepts.length) throw problem('UNVERIFIED_CHANGE', {
+        decisionConflicts: conflicts, ...(missingReaccepts.length && { missingReaccepts }) });
       if (!proof.aligned || proof.revisionError || proof.strictAligned === false || proof.denialDifferences?.length) {
         throw problem('UNVERIFIED_CHANGE', { candidate: result });
       }
@@ -316,6 +343,8 @@ export async function generateCoordinated(candidate, options) {
   let checkedCandidate = settled.verify.value ?? settled.verify.reason?.candidate;
   if (settled.verify.status === 'rejected') {
     if (settled.render?.status === 'fulfilled') execution.supersede('render', 'VERIFY_FAILED');
+    if (settled.verify.reason?.decisionConflicts) return withTelemetry({ unimplementedNoop: true,
+      decisionConflicts: settled.verify.reason.decisionConflicts });
     if (!parallel) await execution.run([pageTask(initial, dir, { afterVerify: true })]);
     if (!checkedCandidate) throw settled.verify.reason;
     return withTelemetry({ ...checkedCandidate, externDir: finalizeCandidate(dir, initial, checkedCandidate), pageError: settled.verify.reason });

@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateTurn, generateUi, intakeEvidence, materialize, missingCreationPaths, missingTargetProjections } from '../../kernel/gen/pipeline.mjs';
 import { mergeAiDefaults } from '../../kernel/gen/contract-helpers.mjs';
@@ -636,6 +637,23 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     }
     return sources;
   }
+  function decisionSources(current, previous, previousDefaults) {
+    const base = previous?.verification?.sources ?? adoptedSources(current);
+    const active = new Set(previousDefaults.filter(item => item.origin === 'user' &&
+      (item.decisionStatus === 'rejected' || item.active === false)).map(item => item.id.toLowerCase()));
+    const decisions = [];
+    for (const turn of state.turns) {
+      if (!['answered', 'blocked'].includes(turn.status) || turn.result?.decisionBasis?.previewRequestId ||
+          turn.result?.decisionBasis?.revision > current?.number) continue;
+      if ((turn.result?.recordedDecisions ?? []).some(item => item?.kind === 'reject' &&
+          active.has(String(item.id).toLowerCase()) && item.quote === turn.text?.trim())) {
+        decisions.push({ text: turn.text.trim() });
+      }
+    }
+    // An active later veto must remain after older accepted reversals in the
+    // source sequence. Repetition is intentional when the same words recur.
+    return [...base, ...decisions];
+  }
   function ensureMeter() {
     // An explicitly submitted turn can recover from a failed transport. Keep the
     // original stopped meter and its unknown usage on disk. Never replay automatically.
@@ -799,12 +817,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const receipt = spec === draft?.spec ? spec.stabilityReceipt : appearance
           ? state.turns.findLast(turn => turn.requestId === appearance)?.result?.stabilityReceipt
           : spec.stabilityReceipt;
-        const aiDefaults = projectAiDefaults({ spec, versions, turns: state.turns,
+        const decisions = projectAiDefaults({ spec, versions, turns: state.turns,
+          includeConversationDecisions: spec === current || spec === draft?.spec,
           previewSteps: spec === draft?.spec ? previewSteps() : [] });
+        const userDecisions = decisions.filter(item => item.origin === 'user');
+        const aiDefaults = decisions.filter(item => item.origin !== 'user');
         last = spec;
         return {
           number, request, contract, changes, startEvidence:startEvidence(spec),
-          aiDefaults,
+          aiDefaults, userDecisions,
           ...(spec.design && {design:spec.design}),
           ...(spec.appearances && {appearances:spec.appearances}),
           ...(spec.presentation && {presentation:spec.presentation}),
@@ -841,14 +862,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
       const activeSpec = draft?.spec ?? current;
       const priorSpec = draft ? current : (current.number > 1 ? version(file, current.number - 1) : null);
+      const visualDecisions = projectAiDefaults({ spec: activeSpec, versions, turns: state.turns,
+        previewSteps: draft ? previewSteps() : [] });
       const visualModel = buildVisualModel({
         spec: activeSpec,
         previous: priorSpec,
         turns: state.turns,
-        aiDefaults: projectAiDefaults({ spec: activeSpec, versions, turns: state.turns,
-          previewSteps: draft ? previewSteps() : [] }),
+        aiDefaults: visualDecisions.filter(item => item.origin !== 'user'),
         labels: localizedKernelLabels(activeSpec, translator),
       });
+      visualModel.userDecisions = visualDecisions.filter(item => item.origin === 'user');
       kernel.visualModel = visualModel;
     }
     return { kernel, workingDraft: basis(current) };
@@ -1691,7 +1714,19 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           text,
           generated: lastGenerated,
         });
-        if (turnUnderstanding) turn.understanding = turnUnderstanding;
+        if (turnUnderstanding) {
+          // Preserve the decisions visible on this specific turn, including a
+          // preview's proposed reversal, before later turns can supersede it.
+          const snapshotSpec = next?.spec ?? resultSpec ?? previous ?? current;
+          if (snapshotSpec) {
+            const snapshotSteps = next ? [...previewSteps(), next.entry] : (draft ? previewSteps() : []);
+            turnUnderstanding.userDecisions = projectAiDefaults({
+              spec: snapshotSpec, versions: defaultVersions(current ?? resultSpec),
+              turns: [...state.turns, turn], previewSteps: snapshotSteps,
+            }).filter(item => item.origin === 'user');
+          }
+          turn.understanding = turnUnderstanding;
+        }
         const prior=state;
         const pending=turn.result.unimplemented;
         const outstanding=pending?.revision!==undefined && unimplemented();
@@ -1855,6 +1890,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         : undefined;
       const useNativePresentation = useNativePage({ previous, native:nativePresentation });
       const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
+      // Independent role review may cite only actual user statements. Recover
+      // historical source text from the journal, not model-authored questions
+      // or contract text alone, and preserve repeated statements in order.
+      const priorSourceTexts = new Set((previous?.contract?.sources ?? []).map(source => source.text));
+      const roleContinuitySources = {
+        history: state.turns.flatMap(item => item.intent === 'revoke-default' ? [] :
+          [item.text, ...(item.answers ?? []).map(answer => answer?.text)])
+          .filter(value => typeof value === 'string' && value.trim() && priorSourceTexts.has(value)),
+        current: [text, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])]
+          .filter(value => typeof value === 'string' && value.trim()),
+      };
       const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: turnReviewContext, guidancePack,
         enablePlanGate: policy.routing.enablePlanGate !== false,
         pendingPlanGate: Boolean(resume && !approvedPlan && last?.result?.strategyDecision?.triggerPlanGate),
@@ -1868,7 +1914,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         ...(priorFailure && { priorFailure }),
         ...(approvedPlan && { approvedPlan }),
         designReview:useDesignReview, parallelUi:(useDesignReview || Boolean(approvedPlan)) ? {inspect:inspectPage} : undefined,
-        conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current),
+        conversation:true, authoring:mode, sources:decisionSources(current, previous, previousDefaults),
         previous: previous && { ...previous, aiDefaults: mergeAiDefaults([], previousDefaults) }, selection, resume, dir,
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),
@@ -1885,10 +1931,31 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         },
         ...(revokeDefault && { revokeDefault }),
         ...(trace && { orchestration: { ...trace, inspect:inspectPage,
-          ...(current && guarded && {preserve:preserveChecked,roleMigrationEvidence,
+          ...(current && guarded && {preserve:preserveChecked,roleMigrationEvidence,roleContinuitySources,
             checkRoleMigrationEvidence:checkTurnBase}) } }) });
       lastGenerated = generated;
       checkTurnBase();
+      if (generated.unimplementedNoop && current) {
+        turn.status = 'blocked';
+        if (generated.recordedDecisions?.length && !head()) {
+          turn.result.recordedDecisions = generated.recordedDecisions;
+          turn.result.decisionBasis = { revision: current.number, previewRequestId: null };
+        }
+        turn.result.unimplemented = { code: UNVERIFIED_CHANGE,
+          quotes: [...new Set([text, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])].filter(Boolean))],
+          unlocated: 0, revision: current.number, retryKey };
+        if (generated.decisionConflicts?.length) turn.result.decisionConflicts = generated.decisionConflicts;
+        if (generated.decisionReviewFailure) turn.result.decisionReviewFailure = generated.decisionReviewFailure;
+        finish();
+        fail(UNVERIFIED_CHANGE);
+      }
+      if (generated.recordedDecisions?.length) {
+        // A decision established on an unadopted preview cannot silently be
+        // attributed to the adopted working version after that preview is discarded.
+        if (head()) fail('UNVERIFIED_CHANGE');
+        turn.result.recordedDecisions = generated.recordedDecisions;
+        turn.result.decisionBasis = { revision: current?.number, previewRequestId: null };
+      }
       if (referenceContext?.targetStatus === 'page-location-unverified' &&
           (generated.contract || generated.page || generated.presentationOnly || generated.planProposal ||
            (!generated.reply && !generated.decisions?.length))) fail('STALE_REFERENCE');
@@ -1912,10 +1979,13 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             : undefined)
         : undefined;
       const inheritedAiDefaults = [...previousDefaults, ...(intakeAiDefaults ?? [])];
+      const reacceptedDefaults = generated.contract && !generated.presentationOnly && Array.isArray(generated.reacceptedDefaults)
+        ? generated.reacceptedDefaults : [];
       const aiDefaults = inheritedAiDefaults.length || Array.isArray(generated.aiDefaults)
-        ? mergeAiDefaults(inheritedAiDefaults, generated.aiDefaults ?? [], revokeDefault)
+        ? mergeAiDefaults(inheritedAiDefaults, generated.aiDefaults ?? [], revokeDefault, { reacceptedIds: reacceptedDefaults })
         : undefined;
       if (Array.isArray(aiDefaults)) turn.result.aiDefaults = aiDefaults;
+      if (reacceptedDefaults.length) turn.result.reacceptedDefaults = reacceptedDefaults;
       if (revokeDefault?.id) turn.result.revokedDefaults = [revokeDefault.id];
       // Keep the review record in the transcript and with a verified page retry.
       const designRecord = !current ? Object.fromEntries(['productDraft','brief','removed','understanding','knowledge']
@@ -2068,8 +2138,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               changeContext: buildChangeContext({ text, resume, answers: turn.answers, selection, selectedTarget, referenceContext }),
               impactScope: generated.impactScope,
               request:previous ? changeRequest(buildChangeContext({ text, resume, answers: turn.answers })) : undefined });
-            trace?.end(rendering, { status:'completed', artifact:'ui/index.html' });
           }
+          // A generic native fallback or an unchanged P does not implement a
+          // requested redraw, even if re-rendering changes serialized HTML.
+          if (presentationOnly && ((page?.mode === 'fallback' && page?.attempts > 0) ||
+              (previous?.presentation && page?.presentation && isDeepStrictEqual(previous.presentation, page.presentation)) ||
+              (!previous?.presentation && page?.html === previous?.html))) {
+            throw Object.assign(new Error('UI_INVALID'), { code:'UI_INVALID',
+              failure:{ code:'UI_PATCH_FAILED' }, attempts:page?.attempts });
+          }
+          if (rendering) trace?.end(rendering, { status:'completed', artifact:'ui/index.html' });
         } catch (error) {
           if (rendering) trace.end(rendering, { status:'failed', code:error.code });
           checkTurnBase();

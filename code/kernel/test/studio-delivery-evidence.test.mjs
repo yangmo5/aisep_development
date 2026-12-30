@@ -604,3 +604,80 @@ test('adapter task events are observable while running and blocked successors ar
     assert.equal(run.nodes.filter(node => node.taskId === 'producer').length, 1);
   } finally { release(); trial.close(); }
 });
+
+test('prepareStudioDelivery traces answered feedback-round clarification questions while still blocking unanswered questions', async () => {
+  const { prepareStudioDelivery } = await import('../../server/core/kernel-delivery-evidence.mjs');
+  const contract = {
+    version: 'rdl-k/1',
+    roles: ['member'],
+    sources: [
+      { id: 's1', text: 'Track items.' },
+      { id: 's2', text: 'Apply new rule to existing records too.' },
+    ],
+    entities: [{ id: 'item', fields: [{ id: 'qty', type: 'integer', required: true }] }],
+    commands: [{
+      id: 'add', roles: ['member'], sources: ['s1'],
+      input: [{ id: 'qty', type: 'integer', required: true }],
+      guard: ['gt', ['input', 'qty'], 0],
+      effects: [{ op: 'insert', entity: 'item', set: { qty: ['input', 'qty'] } }],
+      modifies: ['item.qty'], ensures: [],
+    }],
+    queries: [{ id: 'list', roles: ['member'], sources: ['s1'], entity: 'item', input: [], where: true, fields: ['_id', 'qty'] }],
+    invariants: [], gaps: [], scenarios: [],
+  };
+  const makeCurrent = (questionText) => ({
+    number: 2,
+    request: 'fb-ans-1',
+    contract,
+    verification: {
+      now: '2026-01-01T00:00:00.000Z',
+      sources: [
+        { id: 's1', text: 'Track items.' },
+        { id: 's2', text: questionText, kind: 'question' },
+        { id: 's3', text: 'Apply new rule to existing records too.' },
+      ],
+      scenarios: [{
+        id: 'sc1',
+        sources: ['s1', 's2', 's3'],
+        steps: [
+          { actor: { id: 'a', roles: ['member'] }, command: 'add', input: { qty: 2 }, expect: { status: 'ok', id: 1 } },
+          { actor: { id: 'a', roles: ['member'] }, query: 'list', input: {}, expect: { status: 'ok', rows: [{ _id: 1, qty: 2 }] } },
+        ],
+      }],
+      passedIds: ['sc1'],
+      aligned: true,
+    },
+  });
+  const turns = [
+    { requestId: 'init-1', initial: true, status: 'prototype', text: 'Track items.' },
+    {
+      requestId: 'fb-q-1',
+      status: 'clarification',
+      text: 'Update existing records.',
+      result: {
+        clarification: {
+          questions: [
+            { id: 'q0', text: 'Should existing records follow the new rule?' },
+            { id: 'q1', text: 'Unanswered question?' },
+          ],
+        },
+      },
+    },
+    {
+      requestId: 'fb-ans-1',
+      status: 'note',
+      feedbackRequestId: 'fb-q-1',
+      text: '',
+      answers: [{ questionId: 'q0', text: 'Apply new rule to existing records too.' }],
+    },
+  ];
+  const v1 = { number: 1, request: 'init-1', contract };
+
+  const ok = prepareStudioDelivery({ current: makeCurrent('Should existing records follow the new rule?'), versions: [v1, makeCurrent('Should existing records follow the new rule?')], turns });
+  assert.equal(ok.basis, 'traceable_expectations');
+  assert.equal(ok.canRunNative, true);
+
+  const unanswered = prepareStudioDelivery({ current: makeCurrent('Unanswered question?'), versions: [v1, makeCurrent('Unanswered question?')], turns });
+  assert.equal(unanswered.basis, 'unverified_expectations');
+  assert.equal(unanswered.canRunNative, false);
+});

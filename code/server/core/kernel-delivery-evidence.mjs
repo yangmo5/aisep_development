@@ -62,10 +62,16 @@ export function prepareStudioDelivery({ current, versions, turns }) {
   const answeredQuestions = new Set();
   for (const turn of adopted) {
     const intake = byId.get(turn.intakeRequestId)?.result?.intake;
-    if (intake?.confirmedByRequestId !== turn.requestId) continue;
+    const feedbackClar = byId.get(turn.feedbackRequestId)?.result?.clarification;
+    const questionPool = intake?.confirmedByRequestId === turn.requestId
+      ? list(intake.questions)
+      : feedbackClar && (!feedbackClar.confirmedByRequestId || feedbackClar.confirmedByRequestId === turn.requestId)
+        ? list(feedbackClar.questions)
+        : [];
+    if (!questionPool.length) continue;
     for (const answer of list(turn.answers)) {
       const text = cleanText(answer?.text);
-      const question = list(intake.questions).find(item => item?.id === answer?.questionId);
+      const question = questionPool.find(item => item?.id === answer?.questionId);
       if (text && userTexts.has(text) && isCurrentSource(text) && cleanText(question?.text))
         answeredQuestions.add(cleanText(question.text));
     }

@@ -926,6 +926,31 @@ function observe({ contract, externDir }, plan, dir, attempt) {
   return {comparison,scenarios,observations};
 }
 
+// A passing replay alone cannot show that an older plan covered the current
+// words, interface, operation provenance, and verifier context. Bind only
+// those inputs, not the candidate's executable rules, so a changed rule can be
+// corrected against the same independent checks.
+function expectationPlanContext({candidate, input, requestInput, guidance, archivedScenarioActorInstruction, hasHistory}) {
+  const provenance = ['commands','queries'].map(group => ({group, operations:candidate.contract[group]
+    .map(({id,sources}) => ({id,sources})), sources:candidate.contract.sources}));
+  return digest({version:1, input, requestInput, guidance, hasHistory, provenance,
+    instruction:archivedScenarioActorInstruction ?? instruction, now});
+}
+
+function planContents(plan, actors) {
+  return {now:plan.now,sources:plan.sources,scenarios:plan.scenarios,actors:actors ?? null};
+}
+
+function reusableExpectationPlan(plan, contextHash) {
+  if (plan?.aligned !== true || !plan.now || !Array.isArray(plan.sources) || !Array.isArray(plan.scenarios) || !plan.scenarios.length ||
+      plan.planBinding?.version !== 1 || plan.planBinding.contextHash !== contextHash ||
+      plan.planBinding.planHash !== digest(planContents(plan,plan.planBinding.actors)) ||
+      plan.revisionError || plan.strictAligned === false || plan.denialDifferences?.length ||
+      plan.sampleCorrections?.length || plan.sampleDiagnostics?.length ||
+      plan.preservationSupplements?.length || plan.verifierSelfAudit) return false;
+  return true;
+}
+
 // An independent probe is evidence, never a new user instruction. A model-only
 // revision must preserve verified cases. Accepting blank required text solely
 // to reconcile a probe can also erase a real business rejection. Keep that
@@ -1542,32 +1567,30 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   let combinedGuidance = [incrementalGuidance, controlGuidance, tpVerificationGuidance].filter(Boolean).join('\n');
   let requestInput = hasHistory ? { ...input, interfaceEvolution:evolution, ...(controls.length && {previousControls:controls}) } : input;
   save(dir, 'expectation-input.json', requestInput);
+  const contextHash = expectationPlanContext({candidate, input, requestInput, guidance:combinedGuidance,
+    archivedScenarioActorInstruction, hasHistory});
+  const replayPlan = reusableExpectationPlan(existingPlan, contextHash);
   let authored;
   let actors;
   let plan;
-  if (existingPlan?.now && Array.isArray(existingPlan?.sources) && Array.isArray(existingPlan?.scenarios) && existingPlan.scenarios.length) {
-    const replayed = observe(candidate, existingPlan, dir, 'replay');
-    const cleanReplay = replayed.comparison.aligned && (!orchestration || (replayed.comparison.strictAligned !== false && !replayed.comparison.denialDifferences?.length));
-    if (cleanReplay) {
-      save(dir, 'comparison.json', replayed.comparison);
-      const {roleContinuityReview:_oldReview,...replayedPlan}=existingPlan;
-      return { ...candidate, verification: { ...replayedPlan, scenarios: replayed.scenarios, ...replayed.comparison,
-        ...(roleContinuityReview && {roleContinuityReview}) }, ...(rolePeerFixes && {peerFixes:rolePeerFixes}) };
+  if (replayPlan) {
+    plan = {now:existingPlan.now, sources:existingPlan.sources, scenarios:existingPlan.scenarios};
+    actors = existingPlan.planBinding.actors ?? undefined;
+    authored = {plan, actors, retry:1};
+  } else {
+    if (hasHistory && needsOutcomeFirst(publicInput(previous.contract, sources), input)) {
+      const businessObligations = await sourceOutcomes({ask,dir,sources:input.sources});
+      requestInput = { ...requestInput, businessObligations };
+      save(dir, 'expectation-input.json', requestInput);
+      combinedGuidance += '\n先核对 businessObligations 每项与其引用的原话、实答是否一致；它只是独立整理，不是用户批准，也不能补充来源没有的内容。映射操作时保留全部有依据的结果、拒绝、明确先后和未决，先后未指定时不要自行增加操作前置条件。';
     }
+    authored = await generate({ ask, dir, contract:candidate.contract, input, requestInput, archivedScenarioActorInstruction, incrementalGuidance: combinedGuidance });
+    ({ actors, plan } = authored);
   }
-  if (hasHistory && needsOutcomeFirst(publicInput(previous.contract, sources), input)) {
-    const businessObligations = await sourceOutcomes({ask,dir,sources:input.sources});
-    requestInput = { ...requestInput, businessObligations };
-    save(dir, 'expectation-input.json', requestInput);
-    combinedGuidance += '\n先核对 businessObligations 每项与其引用的原话、实答是否一致；它只是独立整理，不是用户批准，也不能补充来源没有的内容。映射操作时保留全部有依据的结果、拒绝、明确先后和未决，先后未指定时不要自行增加操作前置条件。';
-  }
-  authored = await generate({ ask, dir, contract:candidate.contract, input, requestInput, archivedScenarioActorInstruction, incrementalGuidance: combinedGuidance });
-  ({ actors } = authored);
-  ({ plan } = authored);
   save(dir, 'expectations.json', plan);
-  let {comparison,scenarios,observations} = observe(candidate, plan, dir, 1);
+  let {comparison,scenarios,observations} = observe(candidate, plan, dir, replayPlan ? 'replay' : 1);
   let sampleCorrections, sampleDiagnostics;
-  if (!comparison.aligned || comparison.denialDifferences?.length) {
+  if (!replayPlan && (!comparison.aligned || comparison.denialDifferences?.length)) {
     const correctTypes=authored.retry===0 ? probes=>retryTypeSamples(ask,dir,input,plan,probes) : undefined;
     const corrected=await correctSamples(candidate,plan,observations,correctTypes);
     if (corrected.checks.length || corrected.unresolved.length) {
@@ -1590,7 +1613,7 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   let blindAuditAttempted = false;
   let interfaceRejected = false;
   async function tryBlindVerifierFallback(tag, activeDisagreements) {
-    if (blindAuditAttempted || comparison.verifierSelfAudit || !activeDisagreements?.length) return null;
+    if (replayPlan || blindAuditAttempted || comparison.verifierSelfAudit || !activeDisagreements?.length) return null;
     blindAuditAttempted = true;
     const audit = await runBlindVerifierAudit({ ask, dir, input, plan, disagreements: activeDisagreements });
     if (!audit) return null;
@@ -1787,6 +1810,13 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   if (sampleCorrections) comparison.sampleCorrections=sampleCorrections;
   if (sampleDiagnostics) comparison.sampleDiagnostics=sampleDiagnostics;
   save(dir, 'comparison.json', comparison);
-  return { ...candidate, verification:{...plan,scenarios,...comparison,
+  const verification = {...plan,scenarios,...comparison};
+  if (comparison.aligned && comparison.strictAligned !== false && !comparison.denialDifferences?.length &&
+      !comparison.revisionError && !comparison.sampleCorrections?.length && !comparison.sampleDiagnostics?.length &&
+      !comparison.verifierSelfAudit) {
+    verification.planBinding = {version:1, contextHash, actors:actors ?? null,
+      planHash:digest(planContents(verification, actors))};
+  }
+  return { ...candidate, verification:{...verification,
     ...(roleContinuityReview && {roleContinuityReview})}, ...(peerFixes && { peerFixes }) };
 }

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { openKernel } from '../runtime/runtime.mjs';
+import { previewChange, rollbackToVersion, startTrial, version } from '../gen/change.mjs';
+import { tempFile } from './database.mjs';
 import { prepareCommandCheckpoints, approveCommandCheckpoints, reviewCommandCheckpoints, reviewCommandCheckpointBatch,
-  recheckCommandCheckpoints, recoverCommandCheckpoints, verifyCommandCheckpointBinding, verifyPersistedCommandCheckpoints } from '../gen/preservation-command-checkpoints.mjs';
+  recheckCommandCheckpoints, recoverCommandCheckpoints, verifyCommandCheckpointBinding, verifyPersistedCommandCheckpoints, recheckPersistedCommandCheckpoints,
+  commandCheckpointHistory } from '../gen/preservation-command-checkpoints.mjs';
 
 // Reduced, synthetic-only contracts from the 2026-12-30 isolated live run.
 // The user's source and independently generated plan are retained verbatim.
@@ -129,6 +133,12 @@ test('all seven real synthetic history scenes are replayed, reviewed in one call
   const prepared = history.map(({ scenario, sources }) =>
     prepareCommandCheckpoints({ before, after, scenario, sources, now: verification.now }));
   assert.equal(prepared.reduce((sum, item) => sum + item.probes.length, 0), 10);
+  // The fake reviewer below is specific to this fixture. Check its citation
+  // applies to every individual input, including the other-device control.
+  for (const probe of prepared.flatMap(item => item.probes)) {
+    assert.equal(probe.command, 'createBooking');
+    assert.ok([60 * 60_000, 120 * 60_000].includes(Date.parse(probe.input.end) - Date.parse(probe.input.start)));
+  }
   let calls = 0;
   const receipts = await reviewCommandCheckpointBatch(prepared, { sources: verification.sources, originals: [change],
     async ask(_stage, _prompt, input) {
@@ -144,10 +154,13 @@ test('all seven real synthetic history scenes are replayed, reviewed in one call
 
 test('recovery binds all histories and current verification before a checkpoint may replace a single old scene', async () => {
   const { before, after, verification, priorVerification } = data();
-  const previous = { contract: before, verification: priorVerification };
+  const previous = { number: 1, request: null, contract: before, verification: priorVerification };
   const originalCandidate = { contract: after, verification };
+  const versions = new Map([[1, structuredClone(previous)]]);
+  const trustedVersion = number => versions.get(number);
+  const trustedOriginals = number => number >= 2 ? [change] : [];
   let calls = 0;
-  const options = { previous, candidate: originalCandidate, originals: [change],
+  const options = { previous, candidate: originalCandidate, originals: [change], trustedVersion, trustedOriginals,
     async ask(_stage, _prompt, input) {
       calls++;
       return JSON.stringify({ answers: input.probes.map(({ id }) => ({ id, outcome: 'deny', source: 's8', quote: '每次预约固定30分钟' })) });
@@ -164,11 +177,99 @@ test('recovery binds all histories and current verification before a checkpoint 
     error => error.diagnostic?.reason === 'CHECKPOINT_BINDING_CHANGED');
   assert.throws(() => verifyCommandCheckpointBinding({ ...check, originals: [] }),
     error => error.diagnostic?.reason === 'CHECKPOINT_BINDING_MISSING');
-  assert.equal(verifyPersistedCommandCheckpoints(candidate, { now: verification.now }).held, 7);
-  assert.throws(() => verifyPersistedCommandCheckpoints(forged, { now: verification.now }),
+  const adopted = { ...candidate, number: 2, request: 'adopted-test' };
+  versions.set(2, structuredClone(adopted));
+  assert.equal(verifyPersistedCommandCheckpoints(adopted, { now: verification.now, trustedVersion, trustedOriginals }).held, 7);
+  assert.equal(recheckPersistedCommandCheckpoints(adopted, candidate, { now: verification.now, trustedVersion, trustedOriginals }).held, 48);
+  // Old snapshots include system creation timestamps. Replaying them years
+  // later must use the clock at which the adopted receipt was established.
+  assert.equal(verifyPersistedCommandCheckpoints(adopted, { now: '2029-01-01T00:00:00.000Z', trustedVersion, trustedOriginals }).held, 7);
+  assert.equal(recheckPersistedCommandCheckpoints(adopted, candidate, { now: '2029-01-01T00:00:00.000Z', trustedVersion, trustedOriginals }).held, 48);
+  const changedClock = structuredClone(adopted);
+  changedClock.verification.now = '2028-01-01T00:00:00.000Z';
+  assert.throws(() => verifyPersistedCommandCheckpoints(changedClock, { now: verification.now,
+    trustedVersion: number => number === 2 ? changedClock : previous, trustedOriginals }),
     error => error.diagnostic?.reason === 'CHECKPOINT_BINDING_CHANGED');
+  assert.throws(() => verifyPersistedCommandCheckpoints(adopted, { trustedVersion }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_SOURCE_ANCHOR_REQUIRED');
+  assert.throws(() => verifyPersistedCommandCheckpoints(adopted, { trustedVersion, trustedOriginals: () => [] }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_SOURCE_ANCHOR_MISMATCH');
+  const externalCandidate = { ...originalCandidate, extern: { externalRule: 'placeholder' } };
+  await assert.rejects(recoverCommandCheckpoints({ ...options, candidate: externalCandidate }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_EXTERN_UNSUPPORTED');
+  const altered = structuredClone(candidate);
+  altered.contract.queries.find(query => query.id === 'listDeviceBookings').where = false;
+  assert.throws(() => recheckPersistedCommandCheckpoints(adopted, altered, { now: verification.now, trustedVersion, trustedOriginals }),
+    error => error.code === 'BUSINESS_REGRESSION');
+  // A later explicit policy may allow a previously rejected operation. The
+  // current prototype deliberately blocks it until an independently reviewed,
+  // version-bound replacement exists; this is a known functional limitation.
+  const laterChange = '以后每次预约改为60分钟，间隔仍为10分钟，已有预约保持不变。';
+  const laterCandidate = structuredClone(candidate);
+  laterCandidate.contract.commands.find(command => command.id === 'createBooking').guard[2][2][2] = 3_600_000;
+  laterCandidate.verification.sources.push({ id: 's9', text: laterChange });
+  assert.throws(() => recheckPersistedCommandCheckpoints(adopted, laterCandidate, { trustedVersion, trustedOriginals }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_RECHECK_CHANGED');
+  assert.throws(() => verifyPersistedCommandCheckpoints({ ...forged, number: 2, request: 'adopted-test' }, { now: verification.now, trustedVersion, trustedOriginals }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_VERSION_ANCHOR_MISMATCH');
+  assert.throws(() => verifyPersistedCommandCheckpoints(adopted, { now: verification.now }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_VERSION_ANCHOR_REQUIRED');
+  assert.throws(() => verifyPersistedCommandCheckpoints(adopted, { now: verification.now,
+    trustedVersion: number => number === 2 ? adopted : undefined, trustedOriginals }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_VERSION_ANCHOR_MISMATCH');
+  const originLost = structuredClone(adopted);
+  originLost.verification.preservationCommandCheckpoints = [];
+  const later = { ...structuredClone(adopted), number: 3, request: 'later' };
+  assert.throws(() => verifyPersistedCommandCheckpoints(later, { now: verification.now,
+    trustedVersion: number => number === 3 ? later : number === 2 ? originLost : previous, trustedOriginals }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_ORIGIN_MISSING');
+  await assert.rejects(recoverCommandCheckpoints({ ...options, previous: { ...previous, contract: after } }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_VERSION_ANCHOR_MISMATCH');
   const invalidPlan = structuredClone(originalCandidate);
   invalidPlan.verification.scenarios[0].steps[0].expect.status = 'denied';
   await assert.rejects(recoverCommandCheckpoints({ ...options, candidate: invalidPlan }),
     error => error.diagnostic?.reason === 'CHECKPOINT_VERIFICATION_CHANGED');
+  for (const now of [undefined, 'tomorrow', '2026-02-30T00:00:00.000Z']) {
+    const withoutClock = structuredClone(originalCandidate);
+    withoutClock.verification.now = now;
+    await assert.rejects(recoverCommandCheckpoints({ ...options, candidate: withoutClock }),
+      error => error.diagnostic?.reason === 'CHECKPOINT_CLOCK_INVALID');
+  }
+});
+
+test('history deduplicates only identical scenarios with identical source records', () => {
+  const { before } = data();
+  const scenario = structuredClone(before.scenarios[0]);
+  const previous = { contract: before, verification: { sources: before.sources, scenarios: [scenario], passedIds: [scenario.id],
+    preservationHistory: [{ sources: before.sources, scenario }] } };
+  assert.equal(commandCheckpointHistory(previous).length, before.scenarios.length);
+  previous.verification.preservationHistory[0].sources = [{ id: 'different', text: 'different evidence' }];
+  assert.equal(commandCheckpointHistory(previous).length, before.scenarios.length + 1);
+});
+
+test('a version resolver reads a simulated adopted SQLite chain and refuses a rolled-back origin', async t => {
+  const { before, after, verification, priorVerification } = data();
+  const filename = tempFile(t);
+  openKernel(before, { filename }).close();
+  const html = '<html><body>synthetic</body></html>';
+  startTrial(filename, { contract: before, html, verification: priorVerification });
+  const trustedVersion = number => {
+    try { return version(filename, number); } catch { return undefined; }
+  };
+  // The real integration must resolve this from the trusted conversation;
+  // this isolated test deliberately supplies a simulated journal.
+  const journal = new Map([[2, [change]]]);
+  const trustedOriginals = number => journal.get(number) ?? [];
+  const previous = trustedVersion(1);
+  const candidate = await recoverCommandCheckpoints({ previous, candidate: { contract: after, html, verification },
+    originals: [change], trustedVersion, trustedOriginals, ask: async (_stage, _prompt, input) => JSON.stringify({ answers:
+      input.probes.map(({ id }) => ({ id, outcome: 'deny', source: 's8', quote: '每次预约固定30分钟' })) }) });
+  const actors = { 'member-1': { id: 'member-1', roles: ['member'] } };
+  const draft = previewChange({ filename, candidate, actors });
+  const adopted = draft.adopt('simulated-checkpoint-adoption');
+  assert.equal(adopted.number, 2);
+  assert.equal(verifyPersistedCommandCheckpoints(adopted, { now: verification.now, trustedVersion, trustedOriginals }).held, 7);
+  rollbackToVersion(filename, { versionNumber: 1 });
+  assert.throws(() => verifyPersistedCommandCheckpoints(adopted, { now: verification.now, trustedVersion, trustedOriginals }),
+    error => error.diagnostic?.reason === 'CHECKPOINT_VERSION_ANCHOR_MISMATCH');
 });

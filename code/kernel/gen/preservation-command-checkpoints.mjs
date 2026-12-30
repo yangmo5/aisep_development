@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { createHash } from 'node:crypto';
+import { digest } from '../runtime/storage.mjs';
+import { validValue } from '../runtime/contract.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 import { parseUnique } from '../parse-unique.mjs';
@@ -212,14 +213,19 @@ export function recheckCommandCheckpoints(receipt, { contract, sources, now, ext
   return { held: receipt.checkpoints.length };
 }
 
+function uniqueHistoricalScenes(entries) {
+  return entries.filter((entry, index) => entries.findIndex(other =>
+    isDeepStrictEqual(other.scenario, entry.scenario) && isDeepStrictEqual(other.sources, entry.sources)) === index);
+}
+
 export function commandCheckpointHistory(previous) {
   const verification = previous.verification;
-  return [
+  return uniqueHistoricalScenes([
     ...(previous.contract.scenarios ?? []).map(scenario => ({ scenario, sources: previous.contract.sources })),
     ...(verification?.scenarios ?? []).filter(scenario => verification.passedIds?.includes(scenario.id))
       .map(scenario => ({ scenario, sources: verification.sources })),
     ...(verification?.preservationHistory ?? []).map(item => ({ scenario: item.scenario, sources: item.sources })),
-  ];
+  ]);
 }
 
 function hasTrustedSources(sources, originals) {
@@ -227,15 +233,27 @@ function hasTrustedSources(sources, originals) {
     sources.some(source => source.kind !== 'question' && originals.includes(source.text));
 }
 
+// Historical external code needs a separately versioned source directory.
+// Until integration supplies that evidence, do not replay it with a newer dir.
+function requireInline(spec) {
+  if (Object.keys(spec.extern ?? {}).length ||
+      [...(spec.contract?.commands ?? []), ...(spec.contract?.queries ?? [])].some(item => item.impl)) {
+    throw failure('CHECKPOINT_EXTERN_UNSUPPORTED');
+  }
+}
+
 // Prepare every historical control together; no caller may cherry-pick the
 // one failing step and thereby lose unrelated historical checks.
-export async function recoverCommandCheckpoints({ previous, candidate, originals, ask, beforeExtern, afterExtern }) {
+export async function recoverCommandCheckpoints({ previous, candidate, originals, ask, beforeExtern, afterExtern, trustedVersion, trustedOriginals }) {
   const verification = candidate?.verification;
   if (!previous?.contract || !candidate?.contract || !verification?.aligned || verification.strictAligned === false ||
       verification.denialDifferences?.length || !Array.isArray(verification.scenarios) ||
       !verification.scenarios.length || !Array.isArray(verification.passedIds) ||
       !verification.scenarios.every(scene => verification.passedIds.includes(scene.id)) ||
       !hasTrustedSources(verification.sources, originals)) throw failure('CHECKPOINT_VERIFICATION_UNAVAILABLE');
+  if (!validValue({ type: 'time', required: true }, verification.now)) throw failure('CHECKPOINT_CLOCK_INVALID');
+  requireInline(previous);
+  requireInline(candidate);
   try {
     const overlay = testContract(candidate.contract, verification);
     if (!replay(overlay, overlay.scenarios, { now: verification.now, externDir: afterExtern }).passed) {
@@ -245,47 +263,95 @@ export async function recoverCommandCheckpoints({ previous, candidate, originals
     if (error.code === 'BUSINESS_REGRESSION') throw error;
     throw failure('CHECKPOINT_VERIFICATION_UNAVAILABLE');
   }
-  verifyPersistedCommandCheckpoints(previous, { now: verification.now, externDir: beforeExtern });
+  if (!Number.isSafeInteger(previous.number) || previous.number < 1 || typeof trustedVersion !== 'function') {
+    throw failure('CHECKPOINT_VERSION_ANCHOR_REQUIRED');
+  }
+  const adopted = trustedVersion(previous.number);
+  if (!adopted || adopted.number !== previous.number || adopted.request !== previous.request ||
+      !isDeepStrictEqual(adopted.contract, previous.contract) || !isDeepStrictEqual(adopted.verification, previous.verification) ||
+      !isDeepStrictEqual(adopted.extern ?? {}, previous.extern ?? {})) {
+    throw failure('CHECKPOINT_VERSION_ANCHOR_MISMATCH');
+  }
+  recheckPersistedCommandCheckpoints(previous, candidate, { beforeExtern, afterExtern, trustedVersion, trustedOriginals });
   const priorReceipts = previous.verification?.preservationCommandCheckpoints ?? [];
-  for (const item of priorReceipts) recheckCommandCheckpoints(item.receipt, {
-    contract: candidate.contract, sources: verification.sources, now: verification.now, externDir: afterExtern,
-  });
   const history = commandCheckpointHistory(previous);
   if (!history.length || history.length > 32) throw failure('CHECKPOINT_HISTORY_UNAVAILABLE');
   const prepared = history.map(({ scenario, sources }) => prepareCommandCheckpoints({
     before: previous.contract, after: candidate.contract, scenario, sources, now: verification.now, beforeExtern, afterExtern,
   }));
   const receipts = await reviewCommandCheckpointBatch(prepared, { ask, sources: verification.sources, originals });
-  const previousContractHash = createHash('sha256').update(JSON.stringify(previous.contract)).digest('hex');
+  const previousContractHash = digest(previous.contract);
   const additions = receipts.map((receipt, index) => ({ sources: structuredClone(history[index].sources), receipt,
-    binding: { priorContract: structuredClone(previous.contract), priorContractHash: previousContractHash,
-      priorSources: structuredClone(previous.verification?.sources ?? []), originals: [...originals] } }));
+    binding: { priorVersion: previous.number, priorRequest: previous.request, priorContractHash: previousContractHash,
+      priorSources: structuredClone(previous.verification?.sources ?? []), originals: [...originals], replayNow: verification.now } }));
   return { ...candidate, verification: { ...verification,
     preservationCommandCheckpoints: [...structuredClone(priorReceipts), ...additions] } };
 }
 
-// Rebuild every saved receipt from the adopted prior contract before trusting
-// it. This also checks its source is in the adopted version's own source list;
-// stored assertions cannot introduce a new user decision.
-export function verifyPersistedCommandCheckpoints(previous, { now, externDir }) {
+// Rebuild every saved receipt against its originating adopted version and
+// resolve its prior contract through the caller's trusted version store.
+export function verifyPersistedCommandCheckpoints(previous, { externDir, trustedVersion, trustedOriginals }) {
   const entries = previous.verification?.preservationCommandCheckpoints ?? [];
   if (!Array.isArray(entries) || entries.length > 64) throw failure('CHECKPOINT_RECEIPT_INVALID');
+  if (entries.length && (typeof trustedVersion !== 'function' || !Number.isSafeInteger(previous.number))) {
+    throw failure('CHECKPOINT_VERSION_ANCHOR_REQUIRED');
+  }
+  const adopted = entries.length ? trustedVersion(previous.number) : previous;
+  if (entries.length && (!adopted || adopted.number !== previous.number || adopted.request !== previous.request ||
+      !isDeepStrictEqual(adopted.contract, previous.contract) || !isDeepStrictEqual(adopted.verification, previous.verification) ||
+      !isDeepStrictEqual(adopted.extern ?? {}, previous.extern ?? {}))) {
+    throw failure('CHECKPOINT_VERSION_ANCHOR_MISMATCH');
+  }
+  if (entries.length && typeof trustedOriginals !== 'function') throw failure('CHECKPOINT_SOURCE_ANCHOR_REQUIRED');
   for (const item of entries) {
     const binding = item?.binding;
-    const actualHash = binding?.priorContract && createHash('sha256').update(JSON.stringify(binding.priorContract)).digest('hex');
-    if (!binding?.priorContract || binding.priorContractHash !== actualHash || !Array.isArray(binding.priorSources) || !Array.isArray(binding.originals) ||
+    if (!Number.isSafeInteger(binding?.priorVersion) || binding.priorVersion < 1 || binding.priorVersion >= previous.number ||
+        !Array.isArray(binding.priorSources) || !Array.isArray(binding.originals) ||
         !binding.originals.length || !binding.originals.every(text =>
           previous.verification.sources?.some(source => source.kind !== 'question' && source.text === text))) {
       throw failure('CHECKPOINT_RECEIPT_INVALID');
     }
-    const prior = { contract: binding.priorContract, verification: { sources: binding.priorSources } };
-    const candidate = { contract: previous.contract, verification: {
-      sources: previous.verification.sources, now, preservationCommandCheckpoints: [item],
+    const origin = trustedVersion(binding.priorVersion + 1);
+    const stored = origin?.verification?.preservationCommandCheckpoints ?? [];
+    if (!origin || origin.number !== binding.priorVersion + 1 || stored.filter(entry => isDeepStrictEqual(entry, item)).length !== 1) {
+      throw failure('CHECKPOINT_ORIGIN_MISSING');
+    }
+    const recorded = trustedOriginals(origin.number);
+    if (!Array.isArray(recorded) || !binding.originals.every(text => recorded.includes(text))) {
+      throw failure('CHECKPOINT_SOURCE_ANCHOR_MISMATCH');
+    }
+    if (!validValue({ type: 'time', required: true }, binding.replayNow) || binding.replayNow !== origin.verification?.now) {
+      throw failure('CHECKPOINT_BINDING_CHANGED');
+    }
+    const prior = trustedVersion(binding.priorVersion);
+    if (!prior || prior.number !== binding.priorVersion || prior.request !== binding.priorRequest ||
+        digest(prior.contract) !== binding.priorContractHash ||
+        !isDeepStrictEqual(prior.verification?.sources ?? [], binding.priorSources)) {
+      throw failure('CHECKPOINT_VERSION_ANCHOR_MISMATCH');
+    }
+    requireInline(prior);
+    requireInline(origin);
+    const candidate = { contract: origin.contract, verification: {
+      sources: origin.verification.sources, now: binding.replayNow, preservationCommandCheckpoints: [item],
     } };
     verifyCommandCheckpointBinding({ previous: prior, candidate, scenario: item.receipt.scenario,
       sources: item.sources, originals: binding.originals, beforeExtern: externDir, afterExtern: externDir });
   }
   return { held: entries.length };
+}
+
+// An accepted prior receipt can survive a later change only when it still
+// replays exactly. Changed receipts stay on the conservative path until a new
+// independently reviewed, version-anchored replacement is available.
+export function recheckPersistedCommandCheckpoints(previous, candidate, { beforeExtern, afterExtern, trustedVersion, trustedOriginals }) {
+  verifyPersistedCommandCheckpoints(previous, { externDir: beforeExtern, trustedVersion, trustedOriginals });
+  requireInline(candidate);
+  let held = 0;
+  for (const item of previous.verification?.preservationCommandCheckpoints ?? []) {
+    held += recheckCommandCheckpoints(item.receipt, { contract: candidate.contract,
+      sources: candidate.verification?.sources ?? [], now: item.binding.replayNow, externDir: afterExtern }).held;
+  }
+  return { held };
 }
 
 // Integration calls this only after its normal scope and role checks. Rebuild
@@ -297,8 +363,10 @@ export function verifyCommandCheckpointBinding({ previous, candidate, scenario, 
   const matching = entries.filter(item => isDeepStrictEqual(item.sources, sources) && isDeepStrictEqual(item.receipt?.scenario, scenario));
   if (matching.length !== 1 || !hasTrustedSources(verification?.sources, originals)) throw failure('CHECKPOINT_BINDING_MISSING');
   const binding = matching[0].binding;
-  const expectedHash = createHash('sha256').update(JSON.stringify(previous.contract)).digest('hex');
-  if (!binding || binding.priorContractHash !== expectedHash || !isDeepStrictEqual(binding.priorContract, previous.contract) ||
+  const expectedHash = digest(previous.contract);
+  if (!binding || binding.priorVersion !== previous.number || binding.priorRequest !== previous.request ||
+      binding.priorContractHash !== expectedHash ||
+      !validValue({ type: 'time', required: true }, binding.replayNow) || binding.replayNow !== verification.now ||
       !isDeepStrictEqual(binding.priorSources, previous.verification?.sources ?? []) ||
       !isDeepStrictEqual(binding.originals, originals)) throw failure('CHECKPOINT_BINDING_CHANGED');
   const prepared = prepareCommandCheckpoints({ before: previous.contract, after: candidate.contract, scenario, sources,

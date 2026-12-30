@@ -6,6 +6,7 @@ import { replay, testContract } from '../../kernel/runtime/replay.mjs';
 import { digest } from '../../kernel/runtime/storage.mjs';
 import { applyOutcomeAnchor } from '../../kernel/gen/expectation-outcome-anchor.mjs';
 import { readRoleContinuity, roleContinuityGaps } from '../../kernel/gen/role-continuity.mjs';
+import { adaptPreservationInputs } from './kernel-preservation-inputs.mjs';
 
 const operation = step => step.command ?? step.query;
 const keyOf = step => `${step.command ? 'commands' : 'queries'}.${operation(step)}`;
@@ -1514,9 +1515,17 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       }
       blocked(scenario.id, undefined, usesRemovedRole ? 'ROLE_REMOVED' : usesReplacedQuery ? 'QUERY_REMOVED' : 'PRIOR_OBSERVE_FAILED');
     }
-    const bridged=witnessedOperationBridge(scenario,observed,sources);
+    const narrowed = adaptPreservationInputs({ before:before.contract, after:after.contract, scenario, sources,
+      verification, originals, beforeExtern, afterExtern,
+      canRename:(old, next) => identityRenamingSafe(old) && identityRenamingSafe(next) });
+    if (narrowed) {
+      observed = observe(after,narrowed.scenario,sources,verification.now,afterExtern,readScopes);
+      if (!observed) blocked(scenario.id,undefined,'PRIOR_OBSERVE_FAILED');
+      adaptedCalls.push(...narrowed.calls);
+    }
+    const bridged=narrowed ? undefined : witnessedOperationBridge(scenario,observed,sources);
     if (bridged) { observed=bridged.observed; adaptedCalls.push(bridged.call); }
-    const witnessed = bridged ? undefined : witnessedInputs(scenario, observed, sources);
+    const witnessed = bridged || narrowed ? undefined : witnessedInputs(scenario, observed, sources);
     if (witnessed) {
       observed = witnessed.observed;
       adaptedCalls.push(...witnessed.calls);
@@ -1532,6 +1541,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
         outcomeContext(observed.adapted,i,oldObserved,observed),ignoredFields[i] ?? [],capture,observed);
     }) : checkObservedScenario(scenario, sources, observed, false, ignoredFields, capture);
     if (bridged) capture.push({step:undefined,anchorSources:bridged.words});
+    if (narrowed) capture.push({step:undefined,anchorSources:narrowed.words});
     if (preservedHistory || capture.some(item=>item.anchorSources?.length)) {
       // Keep independent historical assertions and source-derived changes;
       // candidate-only columns are observations, not test expectations.

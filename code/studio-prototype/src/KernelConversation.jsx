@@ -1530,6 +1530,7 @@ export function KernelConversation({
       {isUnderstandingOpen && (
         <KernelProjectUnderstanding
           {...activeBlueprintPayload}
+          interimUnderstanding={!activeBlueprintPayload.isHistory && flight?.requestId && model.interimUnderstanding?.requestId === flight.requestId ? model.interimUnderstanding : null}
           projectTitle={p.title}
           turnEntries={understandingEntries}
           activeEntryKey={activeBlueprintPayload.entryKey}

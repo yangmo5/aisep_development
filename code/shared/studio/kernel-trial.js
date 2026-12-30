@@ -131,7 +131,16 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   actor.setAttribute('aria-label', tr('试用身份','Trial identity'));
   for (const { id } of actors) actor.add(new Option(titleFor(id), id));
   const prior = sessionStorage.getItem(stored);
-  if (actors.some(a => a.id === prior)) actor.value = prior;
+  if (actors.some(a => a.id === prior)) {
+    actor.value = prior;
+  } else if (actors.length > 1 && Array.isArray(contract.commands) && contract.commands.length > 0) {
+    const canAct = (identity) => contract.commands.some(cmd =>
+      Array.isArray(cmd.roles) && identity.roles?.some(role => cmd.roles.includes(role)));
+    if (!canAct(actors[0])) {
+      const writable = actors.find(canAct);
+      if (writable) actor.value = writable.id;
+    }
+  }
   const notice = node('p', '', 'kernel-notice');
   notice.setAttribute('role', 'status');
   const pickOverlay = node('div', null, 'kernel-pick-overlay');

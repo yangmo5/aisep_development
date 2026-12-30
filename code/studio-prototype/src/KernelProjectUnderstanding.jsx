@@ -257,7 +257,7 @@ function TextRules({ spec, previous, isPreview, isHistory, t }) {
 
 export function KernelProjectUnderstanding({
   spec, previous, isPreview, isHistory, comparisonSpec, comparisonIsPreview,
-  turnUnderstanding = null, turnEntries = [], activeEntryKey = null, onSelectEntry = null,
+  turnUnderstanding = null, interimUnderstanding = null, turnEntries = [], activeEntryKey = null, onSelectEntry = null,
   pending = [], aiDefaults = [], onRevokeDefault, busy, onClose, onCite,
   observations = [], reference, projectTitle, t, en,
 }) {
@@ -345,6 +345,21 @@ export function KernelProjectUnderstanding({
           <p>{model.goal}</p><small>{t('设想需要结合下方当前业务核对。', 'Check this intent against the current business below.')}</small></details>}
         {appearance && <p className="ku-appearance">{t('本次只预览外观，业务规则与当前工作版相同。', 'This preview changes appearance; business rules match the working version.')}</p>}
       </header>
+      {!isHistory && interimUnderstanding?.summary && (
+        <section className="ku-turn-brief ku-interim-live" data-testid="ku-interim-understanding" role="status" aria-live="polite">
+          <div className="ku-turn-brief-head">
+            <strong>{t('本轮进展 · 已核实业务小结', 'In progress · verified business summary')}</strong>
+            {interimUnderstanding.topic && <span>{interimUnderstanding.topic}</span>}
+          </div>
+          <p className="ku-turn-summary">{interimUnderstanding.summary}</p>
+          {interimUnderstanding.facts?.length > 0 && (
+            <div className="ku-turn-block">
+              <small>{t('本轮原话', 'Current input')}</small>
+              <ul>{interimUnderstanding.facts.map((fact, idx) => <li key={idx}>{fact}</li>)}</ul>
+            </div>
+          )}
+        </section>
+      )}
       {turnCtx && (!hasSpec || phase === 'discussion' || turnCtx.openQuestions?.length > 0 || turnCtx.missingEvidence) && (
         <section className="ku-turn-brief" data-testid="ku-turn-brief" aria-label={t('本轮理解与事实', 'Turn understanding and facts')}>
           <div className="ku-turn-brief-head">

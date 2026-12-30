@@ -452,3 +452,168 @@ test('middle-column understanding handles pre-V1 clarification, same-V2 turns, l
   assert.deepEqual(errors, [])
   t.diagnostic(`Chrome ${browser.version()} · Batch 1 full middle-column understanding verified · modelCalls=${modelCalls}`)
 })
+
+test('multi-stage turn updates Project Understanding mid-turn while UI generation is paused, without breaking composer, actor, or live iframe', { timeout: 120_000 }, async t => {
+  const { openKernel } = await import('../../kernel/runtime/runtime.mjs')
+  const { startTrial } = await import('../../kernel/gen/change.mjs')
+  const { example } = await import('../../kernel/test/example.mjs')
+  const { deriveFallbackPresentation } = await import('../../kernel/dsl/presentation.mjs')
+  const { renderPresentationHtml } = await import('../../kernel/render/index.mjs')
+
+  const temp = mkdtempDisposableSync(join(tmpdir(), 'aisep-u5-midturn-'))
+  const { outputFiles } = await build({ absWorkingDir: studio, entryPoints: ['src/main.jsx'], bundle: true,
+    outdir: 'assets', platform: 'browser', write: false, loader: { '.woff2': 'dataurl' } })
+  const assets = new Map(outputFiles.map(file => ['/assets/' + basename(file.path), file.contents]))
+  const html = readFileSync(join(studio, 'index.html'), 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+    .replace('/src/main.jsx', '/assets/main.js')
+
+  let releaseUi
+  const uiPaused = new Promise(resolve => { releaseUi = resolve })
+  let uiEnteredResolve
+  const uiEntered = new Promise(resolve => { uiEnteredResolve = resolve })
+  let modelCalls = 0
+  const c1 = example()
+  c1.queries[0].fields = ['_id', 'qty']
+  c1.scenarios = [{
+    id: 'baseline', sources: ['request'],
+    steps: [
+      { actor: { id: 'a', roles: ['member'] }, command: 'create', input: { qty: 2 }, expect: { status: 'ok', id: 1 } },
+      { actor: { id: 'a', roles: ['member'] }, query: 'own', expect: { status: 'ok', rows: [{ _id: 1, qty: 2 }] } },
+    ],
+  }]
+  const c2 = structuredClone(c1)
+  c2.invariants[0].check[1][2][2] = 12
+  c2.sources.push({ id: 's_mid', text: '把数量上限改为 12，只审核学生的新留言。' })
+  c2.invariants[0].sources.push('s_mid')
+  c2.scenarios.push({
+    id: 'allow_11', sources: ['s_mid'],
+    steps: [
+      { actor: { id: 'a', roles: ['member'] }, command: 'create', input: { qty: 11 }, expect: { status: 'ok', id: 1 } },
+      { actor: { id: 'a', roles: ['member'] }, command: 'create', input: { qty: 13 }, expect: { status: 'denied', code: 'INVARIANT', ruleId: 'bound' } },
+    ],
+  })
+  const p2 = deriveFallbackPresentation(c2, {})
+  const seenCalls = []
+  const modelClient = {
+    async chat(messages) {
+      modelCalls += 1
+      const sys = String(messages[0]?.content || '')
+      const data = JSON.parse(messages.at(-1).content)
+      seenCalls.push({ n: modelCalls, keys: Object.keys(data), failure: data.failure, sysHead: sys.slice(0, 60) })
+      if (data.sources) {
+        return {
+          content: JSON.stringify({
+            actors: { a: { roles: ['member'] } },
+            scenarios: [{
+              id: 'check_limit_12',
+              sources: [data.sources.at(-1).id],
+              steps: [
+                { actor: 'a', command: 'create', input: { qty: 11 }, expect: { id: 1 } },
+                { actor: 'a', command: 'create', input: { qty: -1 }, expect: { reject: 'TYPE' } },
+                { actor: 'a', query: 'own', expect: { rows: [{ _id: 1, qty: 11 }] } },
+              ],
+            }],
+          }),
+          usage: { total_tokens: 20 },
+        }
+      }
+      if (/Presentation|aisep-p\/1|界面 DSL|previousPresentation|<!doctype html>/iu.test(sys) || data.previousPresentation || data.direction || (data.contract && !data.previous)) {
+        uiEnteredResolve?.()
+        await uiPaused
+        return { content: JSON.stringify(p2), usage: { total_tokens: 20 } }
+      }
+      if (/triage|分诊/iu.test(sys)) {
+        return { content: JSON.stringify({ route: 'local', needClarification: false, needPlan: false }), usage: { total_tokens: 10 } }
+      }
+      return {
+        content: JSON.stringify({
+          turn: { reply: '明白，老师发的直接公开，只审核学生的新留言并放宽上限至 12。', view: true },
+          contract: c2,
+        }),
+        usage: { total_tokens: 30 },
+      }
+    },
+  }
+
+  const app = studioKernel({
+    options: { dataRoot: temp.path, engine: 'v2', loadEnv: false, env: {}, newTrialBackend: 'kernel', orchestration: true,
+      enableTitleGeneration: false },
+    modelClient,
+  })
+  const server = createServer((req, res) => app.handler(req, res, () => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(html)
+    if (assets.has(path)) return res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }).end(assets.get(path))
+    res.writeHead(path === '/favicon.ico' ? 204 : 404).end()
+  }))
+  server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  let browser
+  t.after(async () => { releaseUi?.(); await browser?.close(); await app.close(); await new Promise(done => server.close(done)); temp.remove() })
+  const origin = `http://127.0.0.1:${server.address().port}`
+
+  const { project: boardProject } = await postJson(origin + '/api/projects', { title: '多阶段中段理解验收' }).then(r => r.json())
+  const { project: otherProject } = await postJson(origin + '/api/projects', { title: '对照项目C' }).then(r => r.json())
+  const boardDir = join(temp.path, 'projects', boardProject.id, 'kernel')
+  mkdirSync(boardDir, { recursive: true })
+  const boardFile = join(boardDir, 'working.sqlite')
+  const p1 = deriveFallbackPresentation(c1, {})
+  openKernel(c1, { filename: boardFile }).close()
+  startTrial(boardFile, { contract: c1, presentation: p1, html: renderPresentationHtml({ contract: c1, presentation: p1 }) })
+  writeFileSync(join(boardDir, 'conversation.json'), JSON.stringify({
+    authoring: 'rdl',
+    turns: [{
+      requestId: 'turn-v1', initial: true, intent: 'requirements', status: 'prototype',
+      text: '建立基础记录', result: { title: '首版' },
+      understanding: { requestId: 'turn-v1', version: 1, baseVersion: null, phase: 'adopted', topic: '首版基础规则', summary: '已建立 V1。', facts: ['建立基础记录'], hasSpec: true, specRevision: 1 },
+    }],
+  }, null, 2))
+
+  browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block' })
+  await context.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort())
+  const page = await context.newPage(), errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  page.setDefaultTimeout(15_000)
+
+  await page.goto(`${origin}/?project=${boardProject.id}`)
+  const frame = page.frameLocator('iframe[data-kernel-frame]')
+  await frame.locator('input, button').first().waitFor()
+  const iframeEl = page.locator('iframe[data-kernel-frame]')
+  await iframeEl.evaluate(el => { el.dataset.b1Live = 'same-instance' })
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+  const overview = page.getByTestId('project-understanding-view')
+  await overview.waitFor()
+
+  const actor = await page.getByTestId('kernel-actor').inputValue()
+  const composer = page.getByRole('textbox', { name: '对话', exact: true })
+  await composer.fill('把数量上限改为 12，只审核学生的新留言。')
+  const convDone = page.waitForResponse(res => res.request().method() === 'POST' && res.url().includes('/requirement-space/conversation'), { timeout: 30_000 })
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+
+  try {
+    await Promise.race([
+      uiEntered,
+      convDone.then(async r => { throw new Error(`conv finished early with ${r.status()}: ${await r.text()} · seen=${JSON.stringify(seenCalls)}`) }),
+    ])
+    await overview.getByText(/只审核学生/u).first().waitFor({ state: 'visible', timeout: 10_000 })
+    assert.equal(await page.locator('.composer textarea').count(), 1)
+    assert.equal(await page.getByTestId('kernel-actor').inputValue(), actor)
+    assert.equal(await iframeEl.getAttribute('data-b1-live'), 'same-instance')
+  } finally {
+    releaseUi()
+  }
+  const convRes = await convDone
+  assert.equal(convRes.status(), 200, `${await convRes.text()} · seen=${JSON.stringify(seenCalls)}`)
+  // After completion, interim banner clears cleanly and official snapshot converges
+  await page.waitForFunction(() => !document.querySelector('[data-testid="ku-interim-understanding"]'))
+  assert.equal(await overview.isVisible(), true)
+  assert.equal(await page.locator('.composer textarea').count(), 1)
+  // Switch to another project -> zero leakage
+  await page.locator(`button.project-item-btn[data-project-id="${otherProject.id}"]`).click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="project-understanding-view"]'))
+  assert.equal(await page.getByTestId('ku-interim-understanding').count(), 0)
+  assert.deepEqual(errors, [])
+  t.diagnostic(`Chrome ${browser.version()} · mid-turn progressive understanding verified (${modelCalls} stubbed calls, 0 extra progress calls)`)
+})

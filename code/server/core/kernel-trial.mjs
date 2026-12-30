@@ -467,7 +467,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   const requests = createConversationRequests(root);
   function progress(requestId) {
     return active && active.requestId===requestId
-      ? {running:true,steps:structuredClone(active.workSteps)} : {running:false};
+      ? {
+          running:true,
+          steps:structuredClone(active.workSteps),
+          ...(active.interimUnderstanding && { interimUnderstanding: structuredClone(active.interimUnderstanding) }),
+        }
+      : {running:false};
   }
   const working = () => existsSync(file) ? version(file) : null;
   const defaultVersions = current => current
@@ -1867,6 +1872,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         previous: previous && { ...previous, aiDefaults: mergeAiDefaults([], previousDefaults) }, selection, resume, dir,
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),
+        onProgressSummary: summary => {
+          if (controller.signal.aborted || closed || active?.requestId !== requestId || !summary || typeof summary !== 'object') return;
+          active.interimUnderstanding = {
+            requestId,
+            phase: 'updating',
+            ...(typeof summary.topic === 'string' && summary.topic.trim() && { topic: summary.topic.trim() }),
+            ...(typeof summary.summary === 'string' && summary.summary.trim() && { summary: summary.summary.trim() }),
+            ...(Array.isArray(summary.facts) && summary.facts.length && { facts: summary.facts.filter(f => typeof f === 'string' && f.trim()).slice(0, 6) }),
+            updatedAt: new Date().toISOString(),
+          };
+        },
         ...(revokeDefault && { revokeDefault }),
         ...(trace && { orchestration: { ...trace, inspect:inspectPage,
           ...(current && guarded && {preserve:preserveChecked,roleMigrationEvidence,

@@ -1386,7 +1386,10 @@
     if (node.presetInput) Object.assign(draft, node.presetInput);
     const cmdInputsById = new Map((cmdDef?.input || []).map((inp) => [inp.id, inp]));
     const rawDefs = (node.fields && node.fields.length)
-      ? node.fields
+      ? node.fields.map((f) => ({
+          ...f,
+          label: (!f.label || f.label === f.name) ? resolveInputLabel(cmdDef, f.name) : f.label,
+        }))
       : (cmdDef?.input || []).filter((f) => f.id !== targetBy && !Object.hasOwn(node.presetInput || {}, f.id)).map((f) => ({
           name: f.id,
           label: resolveInputLabel(cmdDef, f.id),
@@ -1413,17 +1416,21 @@
         }));
     const defs = hideTargetInput ? rawDefs.filter((f) => f.name !== targetBy) : rawDefs;
 
+    const submitForm = (targetForm) => {
+      if (ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey)) return;
+      const input = { ...draft };
+      if (node.presetInput) Object.assign(input, node.presetInput);
+      if (cmdDef?.target?.by && row?._id !== undefined) input[cmdDef.target.by] = row._id;
+      const visibleFields = new Set([...(targetForm?.querySelectorAll('textarea[data-aisep-input], input[data-aisep-input], select[data-aisep-input]') || [])]
+        .filter(isVisibleFormInput).map((control) => control.name));
+      runCommand(node.command, input, { clearFormKey: formKey, closeOverlay: Boolean(ui.overlay), sourceForm: node, visibleFields });
+    };
     const formEl = el('form', {
       class: `dsl-form${node.layout === 'inline' ? ' layout-inline' : ''}`,
       'data-aisep-command': node.command,
       onSubmit: (e) => {
         e.preventDefault();
-        const input = { ...draft };
-        if (node.presetInput) Object.assign(input, node.presetInput);
-        if (cmdDef?.target?.by && row?._id !== undefined) input[cmdDef.target.by] = row._id;
-        const visibleFields = new Set([...e.currentTarget.querySelectorAll('textarea[data-aisep-input], input[data-aisep-input], select[data-aisep-input]')]
-          .filter(isVisibleFormInput).map((control) => control.name));
-        runCommand(node.command, input, { clearFormKey: formKey, closeOverlay: Boolean(ui.overlay), sourceForm: node, visibleFields });
+        submitForm(e.currentTarget);
       },
     }, [
       !canSubmit && el('div', { class: 'dsl-query-problem', role: 'status' }, isEn
@@ -1585,7 +1592,13 @@
           onClick: closeOverlay,
         }, isEn ? 'Cancel' : '取消'),
         applyOverrides(
-          el('button', { type: 'submit', class: 'dsl-btn v-primary', disabled: ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey) }, node.submitLabel || labelFor('commands', node.command, node.command)),
+          el('button', {
+            type: 'button',
+            class: 'dsl-btn v-primary',
+            'data-aisep-submit': '1',
+            disabled: ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey),
+            onClick: () => submitForm(formEl),
+          }, node.submitLabel || labelFor('commands', node.command, node.command)),
           `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
         ),
       ]),

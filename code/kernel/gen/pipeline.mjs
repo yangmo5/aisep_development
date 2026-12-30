@@ -34,7 +34,7 @@ export { generateUi, parseHtml } from './ui-pipeline.mjs';
 export { materialize, missingCreationPaths, missingTargetProjections } from './contract-helpers.mjs';
 export { generatePlanProposal } from './plan-and-revise.mjs';
 
-export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, referenceContext, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, pendingPlanGate = false, enablePreTriage = false, triageEffort = 'off', teamworkMinModules = 2, maxSelfHealRounds = 2, guidancePack = null }) {
+export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, referenceContext, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, onProgressSummary, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, pendingPlanGate = false, enablePreTriage = false, triageEffort = 'off', teamworkMinModules = 2, maxSelfHealRounds = 2, guidancePack = null }) {
   const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
   const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl', 'thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
@@ -334,6 +334,14 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     if (product.understanding?.outcomes?.length) data.outcomes = product.understanding.outcomes;
     decisions = product.decisions;
     ready = !decisions.length;
+    if (ready && typeof product.brief === 'string' && product.brief.trim()) {
+      onProgressSummary?.({
+        phase: 'updating',
+        topic: product.brief.trim().split(/[。！？\n]/u)[0].slice(0, 48),
+        summary: product.brief.trim(),
+        facts: [text].filter(Boolean),
+      });
+    }
   } else if (cold && first && isIntake(first.raw)) {
     const initial = await checked({
       ask, dir, first, stage: 'question', data: { text }, parse: parseUnique,
@@ -605,6 +613,23 @@ export function generateTurn(options) {
 
 export async function generateContract(options) {
   const candidate = await generateCandidate(options);
+  if (candidate?.contract && typeof options.onProgressSummary === 'function') {
+    const summaryText = (typeof candidate.note === 'string' && candidate.note.trim())
+      || (typeof candidate.brief === 'string' && candidate.brief.trim())
+      || (typeof options.text === 'string' && options.text.trim())
+      || '';
+    if (summaryText) {
+      const facts = [options.text, ...(options.resume?.replies ?? [])]
+        .filter(item => typeof item === 'string' && item.trim())
+        .map(item => item.trim());
+      options.onProgressSummary({
+        phase: 'updating',
+        topic: summaryText.split(/[。！？\n]/u)[0].slice(0, 48),
+        summary: summaryText,
+        facts: [...new Set(facts)],
+      });
+    }
+  }
   if (options.orchestration) return generateCoordinated(candidate, options);
   if (!candidate.contract || candidate.contract.gaps.length) return candidate;
   const { ask, dir, parallelUi } = options;

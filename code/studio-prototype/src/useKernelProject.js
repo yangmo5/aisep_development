@@ -12,6 +12,7 @@ export function useKernelProject(p, patch) {
   const [data, setData] = useState({ kernel: null, turns: [] })
   const [sync, setSync] = useState('')
   const [steps, setSteps] = useState([])
+  const [interimUnderstanding, setInterimUnderstanding] = useState(null)
   const [problem, setProblem] = useState(null)
   const [translating, setTranslating] = useState(false)
   const [loaded, setLoaded] = useState(null)
@@ -37,6 +38,7 @@ export function useKernelProject(p, patch) {
       entry.controller.abort()
     }
     if (sending.get(p.id) === pending.requestId) sending.delete(p.id)
+    setInterimUnderstanding(null)
     patch(p.id, (item) => finishSubmission(item, pending, turn, error))
   }
   const apply = (view) => {
@@ -68,6 +70,7 @@ export function useKernelProject(p, patch) {
 
   useEffect(() => {
     setSteps([])
+    setInterimUnderstanding(null)
     if (!flight) return
     let timer,
       alive = true
@@ -75,8 +78,11 @@ export function useKernelProject(p, patch) {
       try {
         if (remote && flight.requestScope) {
           const status = await api(requestStatusPath(path, flight))
-          if (!alive) return
+          if (!alive || flightRef.current?.requestId !== flight.requestId) return
           if (Array.isArray(status.steps)) setSteps(status.steps)
+          if (status.interimUnderstanding?.requestId === flight.requestId) {
+            setInterimUnderstanding(status.interimUnderstanding)
+          }
           if (status.status === 'running' && flightRef.current?.stopRequested) {
             try {
               await api(`${path}/conversation`, { method:'POST', body:{ method:'stop', requestId:flight.requestId, requestScope:flight.requestScope } })
@@ -101,16 +107,24 @@ export function useKernelProject(p, patch) {
           const progress = await api(
             `${path}/conversation?progress=${encodeURIComponent(flight.requestId)}`,
           )
-          if (!alive) return
-          if (progress.running) setSteps(progress.steps)
-          else if (!sending.has(p.id)) {
+          if (!alive || flightRef.current?.requestId !== flight.requestId) return
+          if (progress.running) {
+            setSteps(progress.steps)
+            if (progress.interimUnderstanding?.requestId === flight.requestId) {
+              setInterimUnderstanding(progress.interimUnderstanding)
+            }
+          } else if (!sending.has(p.id)) {
             // On page reload, only read the server's outcome. No automatic retry.
             const { turns } = await api(`${path}/conversation`)
             const turn = turns.find((r) => r.requestId === flight.requestId)
-            if (alive) patch(p.id, (x) => finishSubmission(x, flight, turn, turn ? null : 'INTERRUPTED'))
+            if (alive) {
+              setInterimUnderstanding(null)
+              patch(p.id, (x) => finishSubmission(x, flight, turn, turn ? null : 'INTERRUPTED'))
+            }
             return
           }
         } else if (!sending.has(p.id)) {
+          setInterimUnderstanding(null)
           patch(p.id, (x) => finishSubmission(x, flight, null, 'INTERRUPTED'))
           return
         }
@@ -119,11 +133,12 @@ export function useKernelProject(p, patch) {
         if (flight.requestScope) {
           updateFlight(flight.requestId, { serverStatus:'unknown' })
         } else if (!sending.has(p.id)) {
+          setInterimUnderstanding(null)
           patch(p.id, (x) => finishSubmission(x, flight, null, e.code || 'INTERRUPTED'))
           return
         }
       }
-      if (alive) timer = setTimeout(poll, 850)
+      if (alive) timer = setTimeout(poll, 350)
     }
     poll()
     return () => {
@@ -509,7 +524,7 @@ export function useKernelProject(p, patch) {
   }
 
   return {
-    ...data, actor, setActor, busy, steps, loading, problem, translating, translate,
+    ...data, actor, setActor, busy, steps, interimUnderstanding, loading, problem, translating, translate,
     apply, send, act, revokeDefault, approvePlan, discardPlan, compactContext, undoToTurn, abortRequest,
     trialAction, trialError, refresh,
   }

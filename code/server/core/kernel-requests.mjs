@@ -46,7 +46,10 @@ export function createConversationRequests(root) {
       ...(trialWork && { trialWork }), ...(lateSettledAt && { lateSettledAt }),
       ...(error && { error }),
       ...(state === 'unknown' && localClosed === true && { localClosed:true }),
-      ...(active?.requestId === requestId && { steps: structuredClone(active.workSteps) }) };
+      ...(active?.requestId === requestId && {
+        steps: structuredClone(active.workSteps),
+        ...(active.interimUnderstanding && { interimUnderstanding: structuredClone(active.interimUnderstanding) }),
+      }) };
   }
   return { matching, begin, update, noteLate, status };
 }

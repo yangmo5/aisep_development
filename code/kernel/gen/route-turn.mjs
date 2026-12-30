@@ -22,9 +22,12 @@ export const localTurnGuidance = `${turnGuidance}
 若新规则会影响既有在途记录或历史状态的处置，且本轮原话未说明仅对以后生效还是追溯旧记录，不要猜测或静默假设，先交 decisions 问题卡澄清后再改规则。若输入含 revokeDefault，只停用或移除该 AI 默认项对应的规则，保留全部用户原话和回答已确认的规则。
 已有页面的独立界面请求用单个 inspectView 任务交给页面通道。只检查页面并报告结果、或单纯回答时不要附页面计划。改规则不要把页面计划当成规则证据；同时提出规则和界面时保留两者。
 回答或说明已有规则，交 {"turn":{"reply":"简短可核对的结果"}}。不猜实时记录，也不声称已试用、写入或交付。可在原 styleBlocks 中定位的小改，交 turn.view:{"edits":[{"find":"原文唯一的声明片段","replace":"改后的声明片段"}]}。每处可用连续声明或原选择器的完整规则，按原文锚定且互不重叠。只改颜色、字号、字重或间距，边框简写只改颜色，保留其他声明、选择器、标记和脚本。其他页面修改交 turn.view:true。
+若提供 selectedTarget 和 nativeStyleTarget，可直接交 {"turn":{"view":{"nativePatch":{"styleOverrides":[{"target":"与 selectedTarget.target 完全相同","style":{"color":"blue"}}]}}}} 完成该目标的样式。只使用提供的可用样式字段与值。不要以点选本身判断请求是样式；若同时涉及业务变化，必须同时交业务规则或完整起稿资料。
+混合变更时 ruleEdits 放在顶层，示例：{"ruleEdits":[{"at":["commands","change","guard"],"from":true,"to":false}],"turn":{"view":{"nativePatch":{"styleOverrides":[{"target":"与 selectedTarget.target 完全相同","style":{"bg":"#2563eb"}}]}}}}。背景色 bg 只能使用 nativeStyleTarget.bg 中的值或十六进制颜色；蓝色背景可用 #2563eb。不要用文字颜色字段代替用户要求的背景。
 只需局部业务修改时交 ruleEdits，例如 [{"at":["commands","create","guard",2],"from":10,"to":12}]。at 用分组、已有条目的字符串稳定编号（不可用数组下标）、属性名和零起数组下标，如 ["scenarios","scenarioId","steps",0,"expect"]。from 逐值取 previous.contract，同一处只改一次。可改 commands 的 guard、ensures 各项、effects[i].set.字段，queries 的 where，invariants 的 check，以及受改口影响的 scenarios.steps[i].expect。核对同一条件在写入、断言、过滤和后续办理的作用。只改明确受影响的规则和预期，保持旧状态、角色、接口、无关自测、权限与拒绝。若给 failure，修正受影响的补丁，锚点仍用同一基版。
+文本两端 Unicode 空白可用 ["trim",stringExpr] 计算新字符串；仅在本轮规则需要时使用，不改变原输入或已有值。trim 的参数须为字符串，可选字段先对 null 短路；按去空白后非空判断可用 ["gt",["len",["trim",["input","field"]]],0]。
 ${planGuidance}
-可直接交付的回答或样式无需计划。确需新增字段、命令、查询、角色或来源等结构变化，或需读 previous.omittedInitials 中省略的测试起始行或 extern 源码时，不要提交 ruleEdits，交 {"turn":{"plan":{"tasks":[{"use":"verify"}]}}} 请求完整起稿资料，已有独立样式或回答可以同时附上。historyScope.existingRecords 是试用外的历史存量证据，unknown 不等于没有。测试数据和历史原话不会证明正式存量的状态。`;
+可直接交付的回答或样式无需计划。确需新增字段、命令、查询、角色或来源等结构变化，或需读 previous.omittedInitials 中省略的测试起始行或 extern 源码时，不要提交 ruleEdits，交 {"turn":{"plan":{"tasks":[{"use":"verify"}]}}} 请求完整起稿资料，已有独立样式或回答可以同时附上。historyScope 来自当前试用库，existingRecords 是各实体记录总数，不代表受本次变更影响的记录或在途记录；unknown 不等于没有。试用数据和历史原话不能证明正式库的存量或状态。`;
 
 export function localRuleContext({ contract, labels }) {
   const omittedInitials = {};
@@ -85,7 +88,16 @@ function readPlan(value) {
 // The envelope is optional so existing recorded model output remains usable.
 export function splitTurn(value) {
   if (!object(value) || !own(value,'turn')) return { output:value };
-  const { turn, ...output } = value;
+  const { turn: rawTurn, ...output } = value;
+  let turn = rawTurn;
+  // Some model responses put the business patch inside the turn envelope.
+  // Lift it unchanged; the normal same-base rule validator still applies.
+  if (object(turn) && own(turn, 'ruleEdits')) {
+    if (own(output, 'ruleEdits')) throw invalid('TURN_INVALID', 'ruleEdits 不可重复。', 'turn.ruleEdits');
+    const { ruleEdits, ...rest } = turn;
+    output.ruleEdits = ruleEdits;
+    turn = rest;
+  }
   if (!only(turn, ['reply','view','plan','decisions']) || own(output,'feedback')) {
     throw invalid('TURN_INVALID', 'turn 可同时包含 reply、view 和 plan。', 'turn');
   }
@@ -106,6 +118,7 @@ export function splitTurn(value) {
   if (own(turn,'view') && turn.view !== false && turn.view !== null) {
     if (turn.view !== true && !(
       (only(turn.view,['edits']) && Array.isArray(turn.view.edits)) ||
+      (only(turn.view,['nativePatch']) && object(turn.view.nativePatch)) ||
       (only(turn.view,['html']) && typeof turn.view.html === 'string' && turn.view.html.trim())
     )) throw invalid('TURN_INVALID', 'view 应为 true、样式替换列表或首版 HTML。', 'turn.view');
     view = turn.view;

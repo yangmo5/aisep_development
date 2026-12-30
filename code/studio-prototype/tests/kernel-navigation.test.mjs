@@ -5,20 +5,19 @@ import {
 } from '../src/kernel-navigation.mjs'
 
 test('developer navigation groups the eight views by task without hiding a detail view', () => {
-  // Developer navigation groups evolved to 6 task groups (prototype, dsl, collaboration, knowledge, policy, delivery)
   assert.deepEqual(workspaceGroups.map((group) => group.id), [
-    'prototype', 'dsl', 'collaboration', 'knowledge', 'policy', 'delivery',
+    'prototype', 'dsl', 'collaboration', 'delivery',
   ])
   assert.deepEqual(workspaceViews, [
-    'prototype', 'dsl', 'understanding', 'changes', 'collaboration', 'knowledge', 'policy', 'delivery',
+    'prototype', 'dsl', 'understanding', 'changes', 'knowledge', 'policy', 'collaboration', 'delivery',
   ])
   assert.equal(groupForView('prototype'), 'prototype')
   assert.equal(groupForView('dsl'), 'dsl')
   assert.equal(groupForView('understanding'), 'dsl')
   assert.equal(groupForView('changes'), 'dsl')
   assert.equal(groupForView('collaboration'), 'collaboration')
-  assert.equal(groupForView('knowledge'), 'knowledge')
-  assert.equal(groupForView('policy'), 'policy')
+  assert.equal(groupForView('knowledge'), 'dsl')
+  assert.equal(groupForView('policy'), 'dsl')
   assert.equal(groupForView('delivery'), 'delivery')
   assert.equal(groupForView('missing'), 'prototype')
 })

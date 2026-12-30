@@ -40,10 +40,24 @@ async function fillControl(scope,term,field,value) {
   await box.first().waitFor();
   const describe=()=>box.evaluateAll(els=>els.map(el=>({type:el.type,value:el.value,checked:el.checked,
     sameGroup:Boolean(el.name && el.name===els[0].name && el.form===els[0].form)})));
-  const entries=await describe();
-  const radio=entries.every(e=>e.type==='radio');
+  let entries=await describe();
+  let radio=entries.every(e=>e.type==='radio');
   assert.ok(entries.length===1 || (radio && entries.length && entries.every(e=>e.sameGroup)),`Non-unique control for ${field}`);
+  // A native minute-of-day control retains an explicit numeric fallback for
+  // values outside the clock range. Do not treat ordinary numeric controls as clocks.
+  if (entries.length===1 && entries[0].type==='time' && Number.isSafeInteger(value) && (value<0 || value>1440)) {
+    const raw=box.locator('xpath=..').locator('[data-aisep-minute-raw]');
+    assert.equal(await raw.count(),1,`No numeric control for ${field}`);
+    await aimAt(raw);
+    await raw.click();
+    entries=await describe();
+    radio=entries.every(e=>e.type==='radio');
+    assert.equal(entries.length,1,`Non-unique control for ${field}`);
+  }
   const [{type}]=entries;
+  const clock=type==='time' && Number.isSafeInteger(value) && value>=0 && value<=1440;
+  const clockText=clock ? `${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}` : undefined;
+  let boundary;
   let text=String(value);
   if (radio) {
     const options=entries.flatMap((e,i)=>e.value===text ? [i] : []);
@@ -56,7 +70,14 @@ async function fillControl(scope,term,field,value) {
     assert.equal(typeof value,'boolean',`Expected a boolean for ${field}`);
     if (entries[0].checked!==value) await aimAt(box);
     await box.setChecked(value);
+  } else if (clock && value===1440) {
+    boundary=box.locator('xpath=..').locator('[data-aisep-time-boundary="1440"]');
+    assert.equal(await boundary.count(),1,`No end-of-day control for ${field}`);
+    await aimAt(boundary);
+    await boundary.click();
+    text='';
   } else {
+    if (clock) text=clockText;
     if (type==='datetime-local') text=await box.evaluate((el,value)=>{
       // Use the browser's offset at the requested instant (including DST). Let Chrome
       // serialize the local value with exactly the precision supported by this input.
@@ -68,16 +89,22 @@ async function fillControl(scope,term,field,value) {
   }
   // A later change handler can replace or reset any earlier input. Never submit a
   // different value in the hope that retrying the click will fix it.
-  return async()=>{
+  const verify=async()=>{
     const current=await describe();
     const diagnostic=`Control value changed for ${field}`;
     assert.equal(current.length,entries.length,`Non-unique control for ${field}`);
     assert.ok(current.every(e=>e.type===type),diagnostic);
     if (radio) assert.deepEqual(current.filter(e=>e.checked).map(e=>e.value),[text],diagnostic);
     else if (type==='checkbox') assert.equal(current[0].checked,value,diagnostic);
+    else if (boundary) {
+      assert.equal(current[0].value,'',diagnostic);
+      assert.equal(await boundary.getAttribute('aria-pressed'),'true',diagnostic);
+    }
     else if (type==='datetime-local') assert.equal(await box.evaluate(el=>Date.parse(el.value)),Date.parse(value),diagnostic);
     else assert.equal(current[0].value,text,diagnostic);
   };
+  if (clock) verify.clockText=clockText;
+  return verify;
 }
 
 
@@ -289,7 +316,7 @@ function enumPair(texts,lines,label,name,value,say) {
   return parts.length===2 && quantitySegment(parts[0]===label ? parts[1] : parts[0],name,value,say);
 }
 
-async function checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView}) {
+async function checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView,clockValues}) {
   const {input={},do:action}=level.browser;
   const {inputs}=binding.actions[action];
   const columns=contract.entities.find(e=>e.id===entity).fields;
@@ -346,7 +373,10 @@ async function checkEcho(row,created,{entity,queries,binding,level,contract,expe
     const requests=[level.say];
     if (priorView?.queries.some(q=>q.entity===entity && q.fields[name]===projection[name])) requests.push(priorView.say);
     const labelled=labelledValue(texts,bounded,name,echo,requests);
-    assert.ok(labelled ?? (combined || paired===name || visibleValuePresent(texts,echo)),`Visible record does not show ${name}`);
+    const clock=clockValues.get(name);
+    const clockLabelled=clock===undefined ? undefined : labelledValue(texts,bounded,name,clock,requests);
+    const clockShown=clock!==undefined && (clockLabelled ?? visibleValuePresent(texts,clock));
+    assert.ok((labelled ?? (combined || paired===name || visibleValuePresent(texts,echo))) || clockShown,`Visible record does not show ${name}`);
   }
 }
 
@@ -410,10 +440,12 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await button.waitFor({state:'visible'});
     assert.equal(await button.count(),1,'The bound action button must be unique');
     const scope=await actionScope(frame,button,id);
-    const verify=[];
+    const verify=[], clockValues=new Map();
     for (const term of Object.keys(task.input ?? {})) {
       const field=inputs[term];
-      verify.push(await fillControl(scope,term,field,expected[field]));
+      const check=await fillControl(scope,term,field,expected[field]);
+      verify.push(check);
+      if (check.clockText!==undefined) clockValues.set(term,check.clockText);
     }
     await aimAt(button);
     for (const check of verify) await check();
@@ -446,7 +478,7 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await checkRenderedRows(uiFrame,entity,actual.rows,result.id,visible);
     if (visible) {
       const row=frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
-      await checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView});
+      await checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView,clockValues});
     }
     pageReads.checkWrites();
     assert.deepEqual(errors, []);

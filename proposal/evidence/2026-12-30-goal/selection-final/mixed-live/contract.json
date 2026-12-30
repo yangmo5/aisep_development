@@ -1,0 +1,225 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member",
+    "viewer"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "Only change your own quantity, up to ten."
+    },
+    {
+      "id": "s2",
+      "text": "增加至少两件，同时按钮变蓝"
+    }
+  ],
+  "entities": [
+    {
+      "id": "item",
+      "fields": [
+        {
+          "id": "qty",
+          "type": "integer",
+          "required": true,
+          "min": 0,
+          "max": 20
+        },
+        {
+          "id": "active",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "roles": [
+        "member"
+      ],
+      "sources": [
+        "request"
+      ],
+      "id": "create",
+      "input": [
+        {
+          "id": "qty",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": true,
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "item",
+          "set": {
+            "qty": [
+              "input",
+              "qty"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "item.qty",
+        "item.active"
+      ],
+      "ensures": []
+    },
+    {
+      "roles": [
+        "member"
+      ],
+      "sources": [
+        "request",
+        "s2"
+      ],
+      "id": "change",
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "delta",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "item",
+        "by": "id"
+      },
+      "guard": [
+        "gte",
+        [
+          "input",
+          "delta"
+        ],
+        2
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "item",
+          "set": {
+            "qty": [
+              "add",
+              [
+                "row",
+                "qty"
+              ],
+              [
+                "input",
+                "delta"
+              ]
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "item.qty"
+      ],
+      "ensures": [
+        [
+          "ne",
+          [
+            "row",
+            "qty"
+          ],
+          9
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "roles": [
+        "member"
+      ],
+      "sources": [
+        "request"
+      ],
+      "id": "own",
+      "entity": "item",
+      "input": [],
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "_rev",
+        "_createdAt",
+        "_createdBy",
+        "qty",
+        "active"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "bound",
+      "sources": [
+        "request"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "item",
+          [
+            "gt",
+            [
+              "row",
+              "qty"
+            ],
+            10
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "created",
+      "sources": [
+        "request"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "create",
+          "input": {
+            "qty": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

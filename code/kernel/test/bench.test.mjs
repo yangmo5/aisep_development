@@ -96,6 +96,15 @@ test('bad and duplicate topics, empty checks, escaping names and missing simulat
 test('every archived topic uses the same strict evaluator with per-run metering',async t=>{
   const out=join(dirname(tempFile(t)),'archive');
   const result=await bench({set:archivedTopics,out,runs:1,adapterFactory:args=>archivedAdapters(args)});
+  // Preserve the underlying UI diagnostic when this simulated replay fails;
+  // tempFile removes the run directory after the original assertion returns.
+  for (const item of result.topics) if (!item.runs[0].passed) {
+    const folder=join(out,item.id,'run-1',item.runs[0].firstFailureLevel || 'L0');
+    for (const name of ['ui-failure-1.json','ui-failure-2.json']) {
+      const file=join(folder,name);
+      if (existsSync(file)) console.error('archive UI failure',item.id,name,JSON.stringify(read(file).failure));
+    }
+  }
   assert.equal(result.overall.passedRuns,3,JSON.stringify(result.overall));
   assert.equal(result.overall.calls,33);
   assert.deepEqual(result.topics.map(topic=>topic.runs[0].levels.reduce((n,l)=>n+l.checks.passed,0)),[73,54,40]);

@@ -107,9 +107,18 @@ async function open(t, projects, post, viewport = { width: 1440, height: 900 }) 
       if (pathname === '/api/projects') return route.fulfill({ json: {
         projects: projects.map(({ id, title, trialBackend }) => ({ id, title, trialBackend })),
       } })
+      if (pathname === '/api/providers') return route.fulfill({ json: { models: [], harnesses: [] } })
       if (p && action === 'workbench') return route.fulfill({ json: { kernel: p.kernel } })
-      if (p && action === 'conversation') return route.fulfill({ json: searchParams.has('progress')
-        ? { running: false } : { turns: p.turns, prototypeTitle: p.title } })
+      if (p && action === 'delivery') return route.fulfill({ json: { running: {} } })
+      if (p && action === 'kernel' && searchParams.get('view') === 'sources')
+        return route.fulfill({ json: { releases: [], runningReleases: {} } })
+      if (p && action === 'conversation') {
+        if (searchParams.has('requestStatus')) return route.fulfill({ json: p.pendingRequest
+          ? { status: 'running' } : p.kernel.canResumeView
+            ? { status: 'failed', error: p.kernel.viewError?.code || 'INTERRUPTED' } : { status: 'unknown' } })
+        return route.fulfill({ json: searchParams.has('progress')
+          ? { running: false } : { turns: p.turns, prototypeTitle: p.title } })
+      }
       if (p && action === 'kernel-frame') return route.fulfill({ contentType: 'text/html',
         body: `<body>Offline trial<script>parent.postMessage({type:'aisep:form-ready'}, '*')</script>` })
     }
@@ -131,18 +140,27 @@ async function open(t, projects, post, viewport = { width: 1440, height: 900 }) 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const click = (page, name) => button(page, name).click()
 async function view(page, name) {
-  await click(page.locator('.sidebar .k-perspective'), name)
-  if (name === '开发者版' || name === 'Developer') {
-    await page.getByRole('tab', { name: name === 'Developer' ? 'Understanding & rules' : '理解与规则', exact: true }).click()
-  }
+  const developer = name === '开发者版' || name === 'Developer'
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator(`[data-role-choice="${developer ? 'developer' : 'user'}"]`).click()
+  await settings.locator('.sm-close').click()
+  if (!developer) return
+  const inspector = page.getByRole('region', { name: name === 'Developer' ? 'Requirement understanding' : '需求理解', exact: true })
+  if (await inspector.isVisible()) return
+  await page.getByRole('tab', { name: name === 'Developer' ? 'Specification' : '规格', exact: true }).click()
+  await page.getByRole('button', { name: name === 'Developer' ? /^Review this request/ : /^查看本轮理解/ }).click()
 }
 async function disclose(page, label) {
   const summary = page.locator('.kernel-inspector details.ki-impact-disclosure > summary').filter({ hasText: label })
   if (!(await summary.evaluate((element) => element.parentElement.open))) await summary.click()
 }
 async function language(page, label) {
-  await page.locator('.sidebar button.language').click()
-  await click(page.locator('.sidebar .side-bottom .dropdown'), label)
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator('[data-section="appearance"]').click()
+  await click(settings, label)
+  await settings.locator('.sm-close').click()
 }
 async function switchActor(page, n) {
   await page.locator('.k-people > button').click()
@@ -184,7 +202,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800
   test(`archived frame visibility uncertainty uses the original difference area at ${size}`, async (t) => {
     const { p } = await archivedFrame()
     const { page, sent } = await open(t, [p], undefined, viewport)
-    const card = page.locator('[data-kernel-current] [data-kernel-disagreements]')
     const trial = page.locator('iframe[data-kernel-frame]')
     await trial.waitFor()
     const session = await trial.getAttribute('data-kernel-frame')
@@ -194,9 +211,17 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800
       ['en', 'English', 'Developer', 'Check records', 'Independent checks'],
     ]) {
       if (locale === 'en') await language(page, languageName)
-      await card.scrollIntoViewIfNeeded()
-      messages[`${locale}User`] = await card.innerText()
+      const reply = page.locator('.k-turns .reply').first()
+      messages[`${locale}User`] = await reply.innerText()
+      await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+      const overview = page.getByTestId('project-understanding-view')
+      await overview.locator('.ku-text-rules > summary').click()
+      const card = overview.locator('[data-kernel-disagreements]')
+      await card.waitFor()
+      assert.match(await card.innerText(), /2\/3/u)
+      assert.match(await card.locator('..').innerText(), locale === 'zh' ? /同角色的另一人.*待确认/u : /another person in the same role.*unconfirmed/i)
       await checkLayout(page, `${size}-frame-${locale}-user`)
+      await overview.getByRole('button', { name: locale === 'zh' ? '返回试用工作台' : 'Return to trial workspace' }).click()
       await view(page, mode)
       await disclose(page, disclosure)
       const checks = page.locator('.ki-block').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
@@ -230,11 +255,19 @@ test('frame history and an unmeasured version retain only their own visibility e
   p.kernel.history.push({ ...initial, number: 2, request: 'replayed-frame' })
   p.kernel.current = { ...initial, number: 3, request: 'unmeasured', verification: undefined }
   const { page, sent } = await open(t, [p])
-  const replayed = page.locator('[data-kernel-history="2"] > summary')
+  const replayed = page.getByTestId('understanding-pill-v2').locator('button.kup-bar')
   await replayed.focus()
   await page.keyboard.press('Enter')
-  assert.match(await replayed.locator('..').innerText(), /2\/3.*同角色的另一人.*待确认/s)
-  assert.doesNotMatch(await page.locator('[data-kernel-current]').innerText(), /2\/3|3\/3|待确认/)
+  const overview = page.getByTestId('project-understanding-view')
+  await overview.locator('.ku-text-rules > summary').click()
+  await overview.locator('[data-kernel-disagreements]').waitFor()
+  assert.match(await overview.locator('.ku-text-rules').innerText(), /2\/3.*同角色的另一人.*待确认/s)
+  await overview.getByRole('button', { name: '返回试用工作台' }).click()
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+  await overview.locator('.ku-text-rules > summary').click()
+  await overview.locator('.ku-text-rules .kernel-summary').waitFor()
+  assert.doesNotMatch(await overview.locator('.ku-text-rules').innerText(), /2\/3|3\/3|待确认/)
+  await overview.getByRole('button', { name: '返回试用工作台' }).click()
   await view(page, '开发者版')
   const rounds = page.getByRole('combobox', { name: '查看需求轮次' })
   const checks = page.locator('.ki-block').filter({ has: page.getByRole('heading', { name: '独立检查', exact: true }) })
@@ -260,9 +293,13 @@ test('changing the interface language keeps the complete business steps, version
   design.tasks[0].task = '只看自己获得的积分和每次入账的明细。'
   design.flow[0].step = '先查本人的记录；单日超过 10 分时，下一个工作日才入账。'
   const { page, sent } = await open(t, [p])
-  const summary = page.locator('[data-kernel-current] .kernel-design')
+  const overview = page.getByTestId('project-understanding-view')
+  const openSummary = async () => {
+    await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+    await overview.locator('.ku-text-rules > summary').click()
+    return overview.locator('.kernel-design')
+  }
   const input = page.locator('.composer textarea')
-  await summary.waitFor()
   const draft = '未发送：保留“星期三”和 12 分。'
   await input.fill(draft)
   const frame = page.locator('iframe[data-kernel-frame]')
@@ -272,20 +309,24 @@ test('changing the interface language keeps the complete business steps, version
   assert.equal(await input.inputValue(), draft)
   assert.equal(await page.locator('.k-rev').innerText(), 'V1')
   assert.equal(await frame.getAttribute('data-kernel-frame'), session)
+  let summary = await openSummary()
   assert.match(await summary.innerText(), /Key steps/)
   for (const text of [design.goal, design.tasks[0].task, design.flow[0].step]) {
     assert.ok((await summary.innerText()).includes(text), `Missing business text: ${text}`)
   }
   assert.doesNotMatch(await summary.innerText(), /listInternalPoints/)
   await summary.locator('.kernel-step').click()
-  assert.equal(await page.locator('[data-kernel-current] .kernel-rule > button[aria-expanded=true]:focus').count(), 1)
+  assert.equal(await overview.locator('.kernel-rule > button[aria-expanded=true]:focus').count(), 1)
+  await overview.getByRole('button', { name: 'Return to trial workspace' }).click()
   await language(page, '简体中文')
+  summary = await openSummary()
   assert.match(await summary.innerText(), /主要流程.*下一个工作日才入账/s)
   assert.equal(await page.locator('.k-rev').innerText(), 'V1')
   assert.equal(await frame.getAttribute('data-kernel-frame'), session)
   assert.equal(await input.inputValue(), draft)
   assert.deepEqual(sent, [])
   await checkLayout(page, '1280-language-flow')
+  await overview.getByRole('button', { name: '返回试用工作台' }).click()
 })
 
 function answeredPoints() {
@@ -336,9 +377,11 @@ test('switching to Prototype and back to Understanding & rules preserves keyboar
   await page.locator('iframe[data-kernel-frame]').waitFor()
   assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), 'points')
   await trial.focus()
-  await page.keyboard.press('ArrowLeft')
-  assert.equal(await page.getByRole('tab', { name: 'Understanding & rules', exact: true })
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.getByRole('tab', { name: 'Specification', exact: true })
     .evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true'), true)
+  await page.getByRole('button', { name: /^Review this request/ }).click()
+  await page.getByRole('region', { name: 'Requirement understanding' }).waitFor()
   assert.deepEqual(sent, [])
 })
 
@@ -366,7 +409,6 @@ test('failed intake, reload, language, edits and a stale explicit retry never au
   await button(page, '提交修改').waitFor()
   await page.reload()
   assert.equal(await field.inputValue(), '每天 30 分')
-  await page.getByRole('tab', { name: '理解与规则', exact: true }).click()
   await submitted.first().waitFor()
   await page.locator('.sidebar .projects button').filter({ hasText: 'other' }).click()
   await page.locator('.k-questions h3').filter({ hasText: '积分何时入账' }).waitFor()
@@ -405,7 +447,8 @@ test('generation recovery keeps the original card and sends only when the user s
   await custom.fill('每天 20 分')
   await click(page, '提交回答')
   await alert.filter({ hasText: '生成的业务规则未通过检查' }).waitFor()
-  assert.match(await alert.innerText(), /回答还在题卡上.*也可以只改其中一题/)
+  assert.match(await alert.innerText(), /回答还在题卡上/)
+  assert.doesNotMatch(await alert.innerText(), /再提交|修改原话/)
   assert.doesNotMatch(await alert.innerText(), /CONTRACT_INVALID|请检查后重试/)
   assert.equal(await custom.inputValue(), '每天 20 分')
   assert.equal(await button(page, '提交回答').isEnabled(), true)
@@ -422,14 +465,17 @@ test('generation recovery keeps the original card and sends only when the user s
   await view(page, '用户版')
   await language(page, 'English')
   await page.setViewportSize({ width: 1280, height: 800 })
-  assert.match(await alert.innerText(), /generated business rules didn’t pass checks.*submit them again as they are/i)
+  assert.match(await alert.innerText(), /generated business rules didn’t pass checks.*answers are still on the card/i)
+  assert.doesNotMatch(await alert.innerText(), /submit them again/i)
+  const readsAfterModeChange = reads.length
   await checkLayout(page, '1280-en-generation-retry')
   await click(page, 'Back')
   assert.equal(await button(page, '次日入账').getAttribute('aria-pressed'), 'true')
   await click(page, 'Next')
   await page.getByRole('textbox', { name: 'Custom answer' }).fill('每天 30 分')
   assert.equal(sent.length, 1)
-  assert.equal(reads.length, readsBeforeEdits)
+  assert.ok(readsAfterModeChange >= readsBeforeEdits)
+  assert.equal(reads.length, readsAfterModeChange)
 
   await click(page, 'Submit answers')
   await alert.waitFor()
@@ -440,6 +486,8 @@ test('generation recovery keeps the original card and sends only when the user s
   assert.deepEqual(initial, {
     intent: 'confirm-intake', intakeRequestId: 'card', intakeHash: 'first',
     answers: [{ questionId: 'q0', text: '次日入账' }, { questionId: 'q1', text: '每天 20 分' }],
+    session: 'points', actor: 'start',
+    requestScope: { session: 'points', actor: 'start', working: null, previewRequestId: null },
   })
   assert.deepEqual(edited, { ...initial, answers: [initial.answers[0], { questionId: 'q1', text: '每天 30 分' }] })
 })
@@ -483,21 +531,26 @@ test('generation recovery for a cut-off response checks what is in the message b
   await input.fill(request)
   await click(page, '发送')
   await alert.filter({ hasText: '这次生成达到长度上限' }).waitFor()
-  assert.match(await alert.innerText(), /文字还在输入框里，可以直接再发送/)
+  assert.match(await alert.innerText(), /文字还在输入框里/)
+  assert.doesNotMatch(await alert.innerText(), /再发送/)
   await page.reload()
   await alert.waitFor()
   assert.equal(await input.inputValue(), request)
   const readsBeforeEdits = reads.length
   await language(page, 'English')
   assert.match(await alert.innerText(), /generated response hit its length limit.*text is still in the message box/i)
+  const readsAfterLanguage = reads.length
   assert.equal(await button(page, 'Resume page only').count(), 0)
   await input.fill('')
-  assert.match(await alert.innerText(), /message box is empty/i)
+  assert.match(await alert.innerText(), /restored from.*Previous submission/i)
   assert.equal(await button(page, 'Send').isDisabled(), true)
-  await input.fill(request)
+  await page.locator('.kw-failed-draft summary').click()
+  await click(page, 'Add to draft')
+  assert.equal(await input.inputValue(), request)
   assert.equal(await button(page, 'Send').isDisabled(), false)
   assert.equal(sent.length, 1)
-  assert.equal(reads.length, readsBeforeEdits)
+  assert.ok(readsAfterLanguage >= readsBeforeEdits)
+  assert.equal(reads.length, readsAfterLanguage)
 
   await click(page, 'Send')
   await alert.waitFor()
@@ -555,12 +608,13 @@ test('fresh browser restores free text, Enter cannot resume and a successful cli
   await button(page, '只续画原型').waitFor()
   assert.equal(sent.length, 0)
   await click(page, '只续画原型')
-  await page.locator('.kernel-design button').first().waitFor()
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').waitFor()
   assert.equal(sent.length, 1)
   assert.equal(sent[0].resumeView, true)
   assert.equal(await input.inputValue(), '')
-  assert.equal(await page.locator('.k-page-notice,.kernel-design button[title]').count(), 0)
-  assert.ok(await page.locator('.kernel-design button[aria-label]').count())
+  assert.equal(await page.locator('.k-page-notice').count(), 0)
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').press('Enter')
+  await page.getByTestId('project-understanding-view').getByRole('button', { name: '返回试用工作台' }).click()
   await view(page, '开发者版')
   await page.getByTestId('kernel-module-graph').waitFor()
   await disclose(page, '检查记录')
@@ -573,8 +627,10 @@ test('refresh during submission reads the failed result once and never replays t
   ask(p)
   const { promise, resolve } = Promise.withResolvers()
   const { page, sent } = await open(t, [p], async (p, body) => {
+    p.pendingRequest = true
     const result = interrupt(p, body)
     await promise
+    p.pendingRequest = false
     return result
   })
   t.after(resolve)

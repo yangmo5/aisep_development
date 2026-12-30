@@ -326,6 +326,32 @@ test('P0-4: §3.2 project Adapt rules & approved curated shared library entries 
 
 test('P1-7: Blueprint model detects cross-entity atomic write edges and mines Chinese command labels from Presentation', () => {
   const contract = erpCrossWriteContract();
+  contract.commands.push({
+    id: 'verifyOrder',
+    sources: ['s1'],
+    roles: ['warehouse'],
+    target: { entity: 'order', by: 'orderId' },
+    input: [{ id: 'orderId', type: 'ref(order)', required: true }],
+    guard: ['and', ['eq', ['row', 'status'], 'open'],
+      ['exists', 'material', ['eq', ['row', '_id'], ['row', 'material_id', 1]]]],
+    effects: [{ op: 'update', entity: 'order', set: { status: 'open' } }],
+    modifies: ['order.status'],
+    ensures: [],
+  });
+  assert.doesNotThrow(() => compileContract(contract));
+  const kernel = openKernel(contract);
+  const warehouse = { id: 'wh-1', roles: ['warehouse'] };
+  const buyer = { id: 'b-1', roles: ['buyer'] };
+  try {
+    assert.equal(kernel.command('createMaterial', warehouse, { code: 'M-01', stock_qty: 10 }).status, 'ok');
+    assert.equal(kernel.command('createOrder', buyer, { material_id: 1, qty: 6 }).status, 'ok');
+    assert.equal(kernel.command('verifyOrder', warehouse, { orderId: 1 }).status, 'ok');
+    assert.equal(kernel.query('materials', warehouse).rows[0].stock_qty, 10);
+    assert.equal(kernel.command('receiveOrder', warehouse, { orderId: 1, deltaSign: 'add' }).status, 'ok');
+    assert.equal(kernel.query('materials', warehouse).rows[0].stock_qty, 16);
+  } finally {
+    kernel.close();
+  }
   const presentation = {
     version: 'aisep-p/1',
     brandTitle: '采购库存',
@@ -340,16 +366,31 @@ test('P1-7: Blueprint model detects cross-entity atomic write edges and mines Ch
           type: 'table',
           query: 'orders',
           columns: [{ field: '_id', label: '单号' }],
-          rowActions: [{ id: 'btn_recv', type: 'button', command: 'receiveOrder', label: '确认收货入库' }],
+          rowActions: [
+            { id: 'btn_recv', type: 'button', command: 'receiveOrder', label: '确认收货入库' },
+            { id: 'btn_verify', type: 'button', command: 'verifyOrder', label: '核验订单' },
+          ],
         },
       },
     ],
   };
   const bp = buildBlueprintModel({ spec: { contract, presentation, labels: {} }, zh: true });
-  const writeEdge = bp.relations.find((r) => r.kind === 'rule' && r.from === 'order' && r.to === 'material');
+  const edges = bp.relations.filter((r) => r.kind === 'rule' && r.from === 'order' && r.to === 'material');
+  assert.equal(edges.length, 2, 'Each command must retain its own cross-entity relationship');
+  const writeEdge = edges.find((r) => r.rules.some((rule) => rule.id === 'receiveOrder'));
   assert.ok(writeEdge, 'Blueprint must show cross-entity atomic write edge from order to material');
   assert.equal(writeEdge.label, '确认收货入库');
-  assert.match(writeEdge.detail, /同一事务中联动读写/u);
+  assert.equal(writeEdge.isWrite, true);
+  assert.deepEqual(writeEdge.rules.map((rule) => rule.id), ['receiveOrder']);
+  assert.equal(writeEdge.detail, `执行「确认收货入库」时会写入「${writeEdge.toLabel}」。`);
+
+  const readEdge = edges.find((r) => r.rules.some((rule) => rule.id === 'verifyOrder'));
+  assert.ok(readEdge, 'Blueprint must show the separate material validation edge');
+  assert.equal(readEdge.label, '核验订单');
+  assert.equal(readEdge.isWrite, false);
+  assert.deepEqual(readEdge.rules.map((rule) => rule.id), ['verifyOrder']);
+  assert.notEqual(readEdge.id, writeEdge.id);
+  assert.equal(readEdge.detail, `执行「核验订单」时，实时校验「${readEdge.toLabel}」的业务状态或额度约束。`);
 });
 
 test('Track A determinism: normalizeAiDefaults blocks conflicting business-field sort defaults and json_object defaults to temperature=0', async () => {
@@ -440,7 +481,7 @@ test('Track-A: displayLabels resolves nested entity/command/enum label trees and
   });
 });
 
-test('Track-A: deepseek-flash keeps productDraft/productReview low on first pass even with effort=low and escalates on retry', async () => {
+test('Track-A: deepseek-flash keeps explicit low on first pass and escalates adaptive semantic retries', async () => {
   const { createMeter } = await import('../gen/usage.mjs');
   const tmpDir = mkdtempSync(join(tmpdir(), 'aisep-flash-effort-'));
   try {
@@ -455,9 +496,9 @@ test('Track-A: deepseek-flash keeps productDraft/productReview low on first pass
     const ask = meter.forLevel('L0');
     await ask('productDraft', 'p', {}, 0, { effort: 'low' });
     await ask('productReview', 'p', {}, 0, { effort: 'low' });
-    await ask('productReview', 'p', { failure: { code: 'UNRESOLVED_TOPIC' } }, 1, { effort: 'low' });
+    await ask('productReview', 'p', { failure: { code: 'UNRESOLVED_TOPIC' } }, 1, { effort: 'low', lockEffort: false });
     await ask('contract', 'p', {}, 0, { effort: 'low' });
-    await ask('contract', 'p', { failure: { code: 'CONTRACT' } }, 1, { effort: 'low' });
+    await ask('contract', 'p', { failure: { code: 'CONTRACT' } }, 1, { effort: 'low', lockEffort: false });
     await ask('contract', 'p', { failure: { code: 'OUTPUT_TRUNCATED' } }, 1, { effort: 'low' });
     assert.deepEqual(seen, ['low', 'low', 'high', 'low', 'high', 'low']);
   } finally {
@@ -479,7 +520,7 @@ test('Shared Platform Invariants: all 4 requirement agents derive from one SSOT 
   assert.ok(contractText.includes(sharedPlatformGuidance('contract')));
   assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.defaultOrderById.rule));
   assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.singleQueryById.rule));
-  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.noTrimEmptyString.rule));
+  assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.trimText.rule));
   assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.guardVsTypeRef.rule));
 });
 
@@ -536,13 +577,18 @@ test('Unified Routing & Cold-Start Decomposer: picked-style preservation clause,
   const { materialize } = await import('../gen/pipeline.mjs');
   const { createSharedWorkspace } = await import('../orchestration/execution-core.mjs');
 
-  // Picked-element style edit with "不改任何业务规则" must hit 1-hop fast lane
-  const strat = assessTurnStrategy({
+  // Selection is only a reference; the shortcut needs a semantic assessment.
+  const styleTurn = {
     text: '把这个主视图的强调色改成深墨绿 #0f766e，圆角调紧凑一点，不改任何业务规则。',
     previous: { contract: erpCrossWriteContract() },
     selectedTarget: { target: 'material.header', viewId: 'material' },
-  });
-  assert.equal(strat.signals.isPickedStyleFastLane, true);
+  };
+  const strat = assessTurnStrategy(styleTurn);
+  assert.equal(strat.signals.isStyleLike, true);
+  assert.equal(strat.signals.isPickedStyleFastLane, false);
+  assert.equal(assessTurnStrategy({ ...styleTurn, semanticStyleOnly: true }).signals.isPickedStyleFastLane, true);
+  assert.equal(assessTurnStrategy({ ...styleTurn, semanticStyleOnly: true,
+    text: '把强调色改成墨绿，同时新增审批规则。' }).signals.isPickedStyleFastLane, false);
 
   // Small 2-entity prompt stays direct; 6-entity prompt triggers staged wave decomposition
   assert.equal(shouldDecomposeColdStart({ text: '做一个包含物料（material）和采购单（purchase_order）的简单进销存系统。' }), false);

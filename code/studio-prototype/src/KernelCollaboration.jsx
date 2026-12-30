@@ -1,17 +1,16 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ArrowClockwise, ArrowUpRight, CaretLeft, CaretRight, ClockCounterClockwise,
-  Cpu, FlowArrow, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, Rows, Sparkle, UsersThree, Wrench,
+  Cpu, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, UsersThree, Wrench,
 } from '@phosphor-icons/react'
-import { KernelSwarmCanvas } from './KernelSwarmCanvas.jsx'
 import {
   activeRun, collaborationEdges, collaborationHistory, collaborationLayout, collaborationRequestId, collaborationStage,
-  eventKind, findCollaborationEntry, overlappingTasks, recordedDecision, recordedNodes, replayTimes,
+  eventKind, findCollaborationEntry, overlappingTasks, recordedCallAttempts, recordedDecision, recordedNodes, recordedRetryCount, replayTimes,
   resolveCollaborationRequestIds, timeOf,
 } from './kernel-collaboration.mjs'
-import { buildSwimlane, inferLane, LANE_LABELS } from './kernel-swimlane.mjs'
-import { KernelWorkflowHeader, KernelSwimlane } from './KernelSwimlane.jsx'
 import { useCollaboration } from './useCollaboration.js'
+import { deliveryTaskReason, executionFacts, observedDeliveryTasks } from './kernel-developer-evidence.mjs'
+import { KernelDeliveryEvidence } from './KernelDeliveryEvidence.jsx'
 import './kernel-collaboration.css'
 
 const statuses = {
@@ -78,11 +77,6 @@ const scopes = {
   entities: ['业务对象', 'Entities'], commands: ['业务动作', 'Commands'], queries: ['业务查询', 'Queries'],
   invariants: ['通用约束', 'Invariants'], scenarios: ['业务场景', 'Scenarios'],
 }
-const tabs = [
-  ['swarm', Sparkle, '多 Agent 动效', 'Swarm Animation'],
-  ['swimlane', Rows, '动态工作流', 'Dynamic Workflow'],
-  ['graph', FlowArrow, '依赖图与明细', 'Graph & Details'],
-]
 const eventNames = {
   start: ['开始执行', 'Started'],
   end: ['结束执行', 'Finished'],
@@ -91,6 +85,13 @@ const eventNames = {
   'run-start': ['本轮开始', 'Run started'],
   'run-end': ['本轮结束', 'Run finished'],
   decision: ['执行安排', 'Execution decision'],
+  'task/dispatch': ['任务已派发', 'Task dispatched'],
+  'task/wait': ['任务等待', 'Task waiting'],
+  'task/end': ['任务结束', 'Task finished'],
+  'task/blocked': ['任务受阻', 'Task blocked'],
+  'acceptance/start': ['自动检查开始', 'Automated check started'],
+  'acceptance/end': ['自动检查结束', 'Automated check finished'],
+  'acceptance/invalidated': ['检查结果失效', 'Check result invalidated'],
 }
 const runName = (run, t) => run.kind === 'delivery' ? t('应用交付', 'App delivery') : t('需求轮次', 'Request turn')
 const named = (labels, value, t) => Object.hasOwn(labels, value) ? t(...labels[value]) : value
@@ -138,14 +139,14 @@ function ElapsedTime({ started, time, visible, t, formats }) {
   return <span className="collab-elapsed">{label}</span>
 }
 
-function Status({ value, t }) {
+function Status({ value, t, model = false }) {
   const known = Object.hasOwn(statuses, value)
   return <span className="collab-status" data-status={known ? value : undefined}>
-    <span aria-hidden="true" />{known ? t(...statuses[value]) : t('未记录', 'Unrecorded')}
+    <span aria-hidden="true" />{model && value === 'completed' ? t('已返回', 'Returned') : known ? t(...statuses[value]) : t('未记录', 'Unrecorded')}
   </span>
 }
 
-function NodeButton({ node, selected, onSelect, t, graph, style, overlaps }) {
+function NodeButton({ node, selected, onSelect, t, graph, style, overlaps, attempt }) {
   const { Icon = GearSix, name, short } = executors[node.executor] ?? {}
   const label = stage(node, t)
   return <button type="button" className="collab-node" style={style} title={label}
@@ -155,8 +156,8 @@ function NodeButton({ node, selected, onSelect, t, graph, style, overlaps }) {
     <span className="collab-node-text">
       <strong>{label}</strong>
       <span className="collab-node-meta">
-        {name && <span>{t(...(short ?? name))}</span>}
-        <Status value={node.status} t={t} />
+        {attempt?.ordinal ? <span>{t(`调用 ${attempt.ordinal}`, `Call ${attempt.ordinal}`)}</span> : name && <span>{t(...(short ?? name))}</span>}
+        <Status value={node.status} t={t} model={node.executor === 'model'} />
         {overlaps && <span className="collab-overlap" role="img" title={t('执行时间有重叠', 'Execution overlaps another task')}
           aria-label={t('执行时间有重叠', 'Execution overlaps another task')} />}
       </span>
@@ -164,7 +165,7 @@ function NodeButton({ node, selected, onSelect, t, graph, style, overlaps }) {
   </button>
 }
 
-function Graph({ nodes, edges, selected, onSelect, t, overlap }) {
+function Graph({ nodes, edges, selected, onSelect, t, overlap, attempts }) {
   const host = useRef(null)
   const edgeId = useId()
   const [width, setWidth] = useState(470)
@@ -206,7 +207,7 @@ function Graph({ nodes, edges, selected, onSelect, t, overlap }) {
               className={from === selected || to === selected ? 'collab-edge-selected' : undefined} />)}
         </svg>
         {[...positions].map(([id, { x, y, width, height }]) =>
-          <NodeButton key={id} node={byId.get(id)} graph overlaps={overlap.has(id)} {...{ selected, onSelect, t }}
+          <NodeButton key={id} node={byId.get(id)} graph overlaps={overlap.has(id)} attempt={attempts.get(id)} {...{ selected, onSelect, t }}
             style={{ left: x, top: y, width, height }} />)}
       </div>
     </div>
@@ -261,29 +262,37 @@ function Members({ nodes, selected, onSelect, t }) {
   </div>
 }
 
-function Activity({ events, nodes, selected, onSelect, t, formats }) {
+function Activity({ events, nodes, selected, onSelect, t, formats, legacyIds, attempts }) {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]))
+  const taskMap = new Map(nodes.filter((node) => node.taskId).map((node) => [node.taskId, node]))
   if (!events.length) return <p className="collab-empty">{t('此处还没有事件。', 'No events at this point.')}</p>
   return <ol className="collab-events">
     {events.map((event, index) => {
-      const node = nodeMap.get(event.nodeId)
+      const node = nodeMap.get(event.nodeId) ?? taskMap.get(event.taskId)
       const kind = event.status === 'superseded' ? 'superseded' : eventKind(event.type)
-      const label = named(eventNames, kind, t)
+      const isRegistration = node && legacyIds.has(node.id) && ['start', 'end'].includes(kind)
+      const label = isRegistration
+        ? kind === 'start' ? t('结果开始登记', 'Result registration started') : t('结果登记完成', 'Result registration finished')
+        : kind === 'end' && node?.executor === 'model' && event.status === 'completed' ? t('模型调用返回', 'Model call returned')
+        : named(eventNames, kind, t)
       const message = kind === 'decision' ? decisionMessage(event, t)
+        : kind === 'end' && node?.executor === 'model' && event.status === 'completed' ? t('已返回', 'Returned')
         : kind === 'end' ? named(statuses, event.status ?? event.message, t) : event.message
       return <li key={index}>
-        <RecordedTime value={event.at} formats={formats} />
+        <div>{isRegistration && <small>{t('登记时间', 'Registered')} </small>}<RecordedTime value={event.at} formats={formats} /></div>
         <div>
           <div className="collab-event-title">
             <strong>{label}</strong>
             {kind === 'decision' && Object.hasOwn(planSources, event.source) &&
               <span className="collab-event-source">{named(planSources, event.source, t)}</span>}
             {node ? <button type="button" aria-pressed={selected === node.id} onClick={() => onSelect(node.id)}>
-              {stage(node, t)}
+              {stage(node, t)}{attempts.get(node.id)?.ordinal ? t(` · 调用 ${attempts.get(node.id).ordinal}`, ` · call ${attempts.get(node.id).ordinal}`) : ''}
             </button> : event.nodeId && <code>{event.nodeId}</code>}
           </div>
           {message && <p>{message}</p>}
           {event.code && <code>{event.code}</code>}
+          {event.reason?.code && <code>{event.reason.code}</code>}
+          {!!event.reason?.dependencies?.length && <p>{t('等待前置任务', 'Waiting for dependencies')} · {event.reason.dependencies.join(', ')}</p>}
         </div>
       </li>
     })}
@@ -298,9 +307,10 @@ function decisionMessage(decision, t) {
   ).join(' · ')
 }
 
-function NodeInspector({ node, nodes, events, onSelect, t, formats, overlap, showEvents, time, visible }) {
+function NodeInspector({ node, nodes, events, onSelect, t, formats, overlap, showEvents, time, visible, resultOnly, ledger, run, attempt }) {
   if (!node) return null
-  const taskEvents = events.filter((event) => event.nodeId === node.id)
+  const taskEvents = events.filter((event) => event.nodeId === node.id || (node.taskId && event.taskId === node.taskId))
+  const reason = deliveryTaskReason(time === null ? run : { events: [...events].reverse() }, node)
   const start = taskEvents.findLast((event) => eventKind(event.type) === 'start')
   const startTime = start?.at ?? node.startedAt
   const started = timeOf(startTime)
@@ -315,16 +325,21 @@ function NodeInspector({ node, nodes, events, onSelect, t, formats, overlap, sho
   const artifact = node.artifact && (inProgress ? t('生成中', 'In progress') : hadResult && <code>{node.artifact}</code>)
   const tokens = Number.isFinite(node.tokens) && node.tokens >= 0 ? `${formats.number.format(node.tokens)} tokens`
     : node.tokens === null && !inProgress ? t('未记录', 'Unrecorded') : null
+  const recordedDuration = resultOnly && time === null
+    ? ledger.findLast((item) => !item.synthesized && item.nodeId === node.id && Number.isFinite(item.durationMs) && item.durationMs >= 0)?.durationMs
+    : undefined
   const facts = [
     [t('执行者', 'Executor'), executors[node.executor] && t(...executors[node.executor].name)],
-    [t('触发记录', 'Start record'), start?.message || (Number.isFinite(started) && <RecordedTime value={startTime} formats={formats} />)],
-    inProgress && Number.isFinite(started) ? [t('已用时', 'Elapsed'), <ElapsedTime {...{ started, time, visible, t, formats }} />]
-      : [t('耗时', 'Duration'), Number.isFinite(elapsed) && elapsed >= 0 && durationLabel(elapsed, t, formats)],
+    !resultOnly && [t('触发记录', 'Start record'), start?.message || (Number.isFinite(started) && <RecordedTime value={startTime} formats={formats} />)],
+    resultOnly ? [t('记录的耗时', 'Recorded duration'), Number.isFinite(recordedDuration) && durationLabel(recordedDuration, t, formats)]
+      : inProgress && Number.isFinite(started) ? [t('已用时', 'Elapsed'), <ElapsedTime {...{ started, time, visible, t, formats }} />]
+        : [t('耗时', 'Duration'), Number.isFinite(elapsed) && elapsed >= 0 && durationLabel(elapsed, t, formats)],
     [t('用量', 'Usage'), model && tokens],
     [t('模型', 'Model'), model && node.model],
     [t('推理档位', 'Effort'), model && named({ low: ['低', 'Low'], high: ['高', 'High'] }, node.effort, t)],
-    [t('结束时间', 'Finished at'), Number.isFinite(finished) && <RecordedTime value={node.finishedAt} formats={formats} />],
-  ].filter(([, value]) => value)
+    !resultOnly && [node.status === 'blocked' && !node.startedAt ? t('受阻记录', 'Blocked at') : t('结束时间', 'Finished at'),
+      Number.isFinite(finished) && <RecordedTime value={node.finishedAt} formats={formats} />],
+  ].filter((fact) => fact && fact[1])
   function related(id) {
     return known.has(id) ? <button type="button" onClick={() => onSelect(id)}>{stage(known.get(id), t)}<ArrowUpRight size={12} aria-hidden="true" /></button>
       : <code>{id}</code>
@@ -332,13 +347,17 @@ function NodeInspector({ node, nodes, events, onSelect, t, formats, overlap, sho
   return <aside className="collab-inspector" aria-label={t('节点详情', 'Task details')}>
     <header>
       <h3>{stage(node, t)}</h3>
-      <Status value={node.status} t={t} />
+      <Status value={node.status} t={t} model={model} />
     </header>
     <dl className="collab-facts">
       {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
+    {attempt?.ordinal && <p className="collab-evidence-note">{t(`同名调用 ${attempt.ordinal}`, `Same-stage call ${attempt.ordinal}`)} · {attempt.retry === null
+      ? t('未记录是否为重试', 'Whether it was a retry was not recorded')
+      : attempt.retry === 0 ? t('记录为首次尝试', 'Recorded as the initial attempt') : t(`记录为第 ${attempt.retry} 次重试`, `Recorded as retry ${attempt.retry}`)}</p>}
+    {resultOnly && <p className="collab-evidence-note">{t('任务结果在 Harness 返回后登记；登记时刻不能代表实际起止时间。', 'Task results were registered after the Harness returned; registration times are not execution start or finish times.')}</p>}
     <dl className="collab-evidence">
-      {artifact && <div><dt>{t('产物', 'Artifact')}</dt><dd>{artifact}</dd></div>}
+      {artifact && <div><dt>{t('记录的产物', 'Recorded artifact')}</dt><dd>{artifact}</dd></div>}
       {dependencies.length > 0 && <div><dt>{t('前置', 'Depends on')}</dt><dd>
         {[...new Set(dependencies)].map((id) => <React.Fragment key={id}>{related(id)}</React.Fragment>)}
       </dd></div>}
@@ -347,6 +366,12 @@ function NodeInspector({ node, nodes, events, onSelect, t, formats, overlap, sho
         {overlap.get(node.id).map((id) => <React.Fragment key={id}>{related(id)}</React.Fragment>)}
       </dd></div>}
       {node.code && <div><dt>{t('诊断', 'Diagnostic')}</dt><dd><code>{node.code}</code></dd></div>}
+      {reason?.code && reason.code !== node.code && <div><dt>{t('原因', 'Reason')}</dt><dd><code>{reason.code}</code></dd></div>}
+      {!!reason?.dependencies?.length && <div><dt>{t('等待任务', 'Waiting for')}</dt><dd>{reason.dependencies.join(' · ')}</dd></div>}
+      {reason?.taskId && <div><dt>{t('相关任务', 'Related task')}</dt><dd>{reason.taskId}</dd></div>}
+      {!!reason?.gates?.length && <div><dt>{t('等待检查', 'Waiting for gates')}</dt><dd>{reason.gates.join(' · ')}</dd></div>}
+      {!!reason?.outputs?.length && <div><dt>{t('相关产物', 'Related outputs')}</dt><dd>{reason.outputs.join(' · ')}</dd></div>}
+      {Number.isSafeInteger(reason?.criteriaCount) && <div><dt>{t('相关条件', 'Related criteria')}</dt><dd>{reason.criteriaCount}</dd></div>}
     </dl>
     <details className="collab-id">
       <summary>{t('节点编号', 'Task ID')}</summary><code>{node.id}</code>
@@ -400,120 +425,142 @@ function Playback({ times, time, setTime, visible, t, formats }) {
   </div>
 }
 
-function RunDetails({ decision, t, canLocate, locate }) {
+function RunDetails({ decision, t, canLocate, locate, configure, knowledge }) {
   const items = [
     [t('执行方式', 'Route'), named(routes, decision?.route, t)],
-    [t('开发方法', 'Method'), named(methods, decision?.method, t)],
+    [t('当轮处理方式', 'Turn approach'), named(methods, decision?.method, t)],
     [t('依据', 'Reason'), named(reasons, decision?.reason, t) ||
       (!decision?.route && !decision?.method && decision && decisionMessage(decision, t))],
     [t('目标', 'Targets'), (decision?.targets ?? []).map((value) => named(scopes, value, t)).join(' · ')],
     [t('保留项', 'Preserve'), (decision?.preserve ?? []).map((value) => named(scopes, value, t)).join(' · ')],
   ].filter(([, value]) => value)
-  if (!items.length && !canLocate) return null
   return <details className="collab-run-details">
-    <summary>{t('本轮依据', 'Run evidence')}</summary>
+    <summary>{t('本轮安排与依据', 'Recorded decisions')}</summary>
     {!!items.length && <dl>{items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {!items.length && <p>{t('本轮未记录安排依据。', 'No decision basis was recorded for this run.')}</p>}
     {canLocate && <button type="button" onClick={locate}>{t('查看同轮原话', 'Open original request')}<ArrowUpRight size={13} aria-hidden="true" /></button>}
+    {canLocate && <button type="button" onClick={knowledge}>{t('查看同轮知识', 'Open request knowledge')}<ArrowUpRight size={13} aria-hidden="true" /></button>}
+    <button type="button" onClick={configure}>{t('维护系统策略', 'Manage system policy')}<ArrowUpRight size={13} aria-hidden="true" /></button>
   </details>
 }
 
-function RunWorkspace({ run, turns, t, formats, canLocate, locate, visible }) {
+function RecordedStrategies({ run, t }) {
   const ledger = Array.isArray(run.ledger) && run.ledger.length ? run.ledger
     : Array.isArray(run.blackboard) && run.blackboard.length ? run.blackboard : []
-  const hasLiveLedger = ledger.some((e) => !e.synthesized)
-  const [userPickedMode, setUserPickedMode] = useState(false)
-  const autoSwitchedRef = useRef(hasLiveLedger)
-  const [mode, setMode] = useState('swarm')
+  const decisions = ledger.filter((item) => !item.synthesized && item.strategyDecision)
+  const records = decisions.length ? decisions.map((item) => item.strategyDecision)
+    : run.strategyDecision ? [run.strategyDecision] : []
+  if (!records.length) return null
+  return <details className="collab-run-details">
+    <summary>{t('记录的策略选择', 'Recorded strategy choices')}</summary>
+    <p>{t('以下是记录中的选择，不能单独证明策略已执行。', 'These recorded choices alone do not prove that a strategy ran.')}</p>
+    {records.map((record, index) => <div key={index} className="collab-strategy-record">
+      {record.source && <span>{t('来源：', 'Source: ')}{named({ model: ['模型', 'Model'], kernel: ['Kernel', 'Kernel'], heuristic: ['启发式', 'Heuristic'] }, record.source, t)}</span>}
+      {record.shape && <code>{record.shape}</code>}
+      {(record.activeStrategies ?? []).map((strategy) => <code key={strategy}>{strategy}</code>)}
+      {(record.reasons ?? []).map((reason, i) => <p key={i}>{reason}</p>)}
+    </div>)}
+  </details>
+}
+
+function RecordedDeliveryPlan({ run, t }) {
+  const ledger = Array.isArray(run.ledger) ? run.ledger : []
+  const plans = run.kind === 'delivery' ? ledger.filter((item) => !item.synthesized &&
+    item.kind === 'workflow-wave' && typeof item.summary === 'string' && /^Module B\b/u.test(item.summary)) : []
+  if (!plans.length) return null
+  return <details className="collab-run-details">
+    <summary>{t('记录的交付计划', 'Recorded delivery plan')}</summary>
+    <p>{t('这是计划编制记录；实际任务及其结果请核对下方事件。', 'This records plan compilation; check the events below for actual tasks and results.')}</p>
+    {plans.map((item, index) => <p key={index}>{item.summary}</p>)}
+  </details>
+}
+
+function RunWorkspace({ run, turnWork, t, formats, canLocate, locate, configure, knowledge, visible }) {
   const [selected, onSelect] = useState(null)
   const [time, setTime] = useState(null)
   const [eventFilter, setEventFilter] = useState(null)
-  const [activityOpen, setActivityOpen] = useState(false)
-  const [selectedSeq, setSelectedSeq] = useState(null)
-  // Keep Swarm Animation as primary default view; don't yank users away from it.
-  useEffect(() => {
-    if (!userPickedMode && !autoSwitchedRef.current && hasLiveLedger) {
-      autoSwitchedRef.current = true
-    }
-  }, [userPickedMode, hasLiveLedger])
-  const chooseMode = (next) => {
-    setUserPickedMode(true)
-    setMode(next)
-  }
+  const [activityOpen, setActivityOpen] = useState(true)
   const [allEvents, times] = useMemo(() => [
     [...run.events].reverse().sort((a, b) => (timeOf(b.at) || 0) - (timeOf(a.at) || 0)),
     replayTimes(run.events),
   ], [run.events])
   const nodes = useMemo(() => recordedNodes(run, time), [run, time])
+  const ledger = Array.isArray(run.ledger) ? run.ledger : []
+  const observedTasks = useMemo(() => observedDeliveryTasks(run), [run])
+  const observedBlocks = useMemo(() => new Set(run.events.filter((event) => event.type === 'task/blocked' && event.taskId).map((event) => event.taskId)), [run.events])
+  const legacyIds = useMemo(() => new Set(run.kind === 'delivery' ? nodes.filter((item) => item.stage === 'module-c-task' &&
+    !observedTasks.has(item.taskId) && !observedBlocks.has(item.taskId)).map((item) => item.id) : []), [run.kind, nodes, observedTasks, observedBlocks])
+  const facts = useMemo(() => executionFacts({ nodes, events: time === null ? run.events :
+    run.events.filter((event) => timeOf(event.at) <= time) }), [run, nodes, time])
+  const decisions = facts.decisions.filter((item, index, all) => index === 0 ||
+    ['route', 'method', 'reason'].some((key) => item[key] !== all[index - 1][key]))
+  const endEvent = [...run.events].reverse().find((event) => event.type === 'run-end')
+  const failedRun = ['failed', 'blocked'].includes(run.status)
   const edges = useMemo(() => collaborationEdges(nodes), [nodes])
   const events = time === null ? allEvents : allEvents.filter((event) => timeOf(event.at) <= time)
-  const overlap = useMemo(() => overlappingTasks(nodes, time ?? times.at(-1)), [nodes, time, times])
+  const overlap = useMemo(() => overlappingTasks(nodes.filter((item) => !legacyIds.has(item.id)),
+    time ?? times.at(-1)), [nodes, time, times, legacyIds])
+  const attempts = useMemo(() => recordedCallAttempts(nodes), [nodes])
+  const returnedCalls = nodes.filter((item) => item.executor === 'model' && item.status === 'completed').length
+  const retries = time === null ? recordedRetryCount(nodes, turnWork) : recordedRetryCount(nodes)
+  const unknownRetries = retries === null && [...attempts.values()].some((item) => item.repeated && item.retry === null)
   const decision = recordedDecision(run, time)
-  const swimlaneModel = useMemo(() => buildSwimlane(run, time, t), [run, time, t])
-  const lane = swimlaneModel.lane ?? inferLane(run)
   const node = nodes.find((item) => item.id === selected) ??
-    nodes.find((item) => item.status === 'running') ?? nodes[0]
+    nodes.find((item) => ['failed', 'blocked'].includes(item.status)) ?? nodes.find((item) => item.status === 'running') ?? nodes[0]
   const selectedId = node?.id
   const shared = { nodes, selected: selectedId, onSelect, t }
-  const handleSelectSeq = (seq) => {
-    setSelectedSeq(seq)
-    if (seq != null) {
-      const target = swimlaneModel.entries.find((e) => e.seq === seq)
-      if (target?.nodeId) onSelect(target.nodeId)
-    }
-  }
   return <>
     <div className="collab-run">
       <div className="collab-run-meta">
         <strong>{runName(run, t)}</strong>
         {time === null && <Status value={run.status} t={t} />}
-        {Object.hasOwn(LANE_LABELS, lane) && <span className="collab-plan-source">{t(...LANE_LABELS[lane])}</span>}
         {run.mode && <span>{named(modes, run.mode, t)}</span>}
         {decision?.route && <span>{named(routes, decision.route, t)}</span>}
         {Object.hasOwn(planSources, decision?.source) && <span className="collab-plan-source">{named(planSources, decision.source, t)}</span>}
         {time !== null && <span>{t('历史回放', 'Replay')}</span>}
       </div>
-      <RunDetails {...{ decision, t, locate }} canLocate={time === null && canLocate} />
+      <div className="collab-run-links">
+        {canLocate && <button type="button" onClick={locate}>{t('查看同轮原话', 'Open original request')} ↗</button>}
+        {canLocate && <button type="button" onClick={knowledge}>{t('本轮知识', 'Request knowledge')} ↗</button>}
+      </div>
+      <RunDetails {...{ decision, t, locate, configure, knowledge }} canLocate={time === null && canLocate} />
+      {time === null && <RecordedStrategies run={run} t={t} />}
+      {time === null && <RecordedDeliveryPlan run={run} t={t} />}
     </div>
-    <div className="collab-views" role="group" aria-label={t('协作视角', 'Collaboration views')}>
-      {tabs.map(([id, Icon, zh, en]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => chooseMode(id)}>
-        <Icon size={16} aria-hidden="true" />{t(zh, en)}
-      </button>)}
+    {time === null && failedRun && <div className="collab-failure" role="status">
+      <strong>{run.status === 'blocked' ? t('本轮受阻', 'This run was blocked') : t('本轮未完成', 'This run did not complete')}</strong>
+      <span>{endEvent?.code === 'CONTRACT_INVALID'
+        ? t('契约候选未通过校验', 'The contract candidate did not pass validation')
+        : endEvent?.code ? t('结束时记录了诊断', 'A diagnostic was recorded at the end') : t('具体原因未记录', 'No specific cause was recorded')}
+        {endEvent?.code && <> · <code>{endEvent.code}</code></>}</span>
+      {run.kind === 'turn' && !canLocate && <small>{t('同轮对话未归档，可查看本页任务和事件。', 'The corresponding conversation was not archived; task and event records remain below.')}</small>}
+    </div>}
+    <div className="collab-summary">
+      <span>{returnedCalls ? t(`${returnedCalls} 次模型调用已返回`, `${returnedCalls} model calls returned`)
+        : facts.calls ? t(`记录 ${facts.calls} 次模型调用`, `${facts.calls} recorded model calls`) : t('模型调用未记录', 'No model calls recorded')}</span>
+      {retries !== null ? <span>{t(`其中 ${retries} 次重试`, `Including ${retries} retries`)}</span>
+        : unknownRetries && <span>{t('执行记录未关联重试次数', 'Retry count not linked in this execution record')}</span>}
+      <span>{facts.tokens === null ? t('用量未记录', 'Usage unrecorded') : `${t('节点用量合计', 'Recorded node usage')} ${formats.number.format(facts.tokens)} tokens${facts.unreportedCalls ? t(' · 部分用量未记录', ' · partial usage') : ''}`}</span>
+      {decisions.length > 1 && <span>{t(`${decisions.length - 1} 次安排变更`, `${decisions.length - 1} decision changes`)}</span>}
+      {!!facts.exceptions.length && <span className="collab-summary-warning">{t(`${facts.exceptions.length} 项失败或受阻`, `${facts.exceptions.length} failed or blocked`)}</span>}
     </div>
-    {mode === 'swimlane' ? (
-      <KernelWorkflowHeader model={swimlaneModel} t={t} selectedSeq={selectedSeq} onSelectSeq={handleSelectSeq} />
-    ) : (
-      <KernelWorkflowHeader compact model={swimlaneModel} t={t} onOpenWorkflow={() => chooseMode('swimlane')} />
-    )}
-    <div className="collab-layout" data-has-inspector={mode === 'graph' && Boolean(node)}>
+    {decisions.length > 1 && <details className="collab-replans"><summary>{t('查看安排如何改变', 'See decision changes')}</summary>
+      <ol>{decisions.map((item, index) => <li key={index}>{decisionMessage(item, t) || t('未记录说明', 'No explanation recorded')}</li>)}</ol>
+    </details>}
+    {time === null && <KernelDeliveryEvidence evidence={run.deliveryEvidence} t={t} />}
+    <div className="collab-layout" data-has-inspector={Boolean(node)}>
       <div className="collab-primary">
-        {mode === 'swarm' ? (
-          <KernelSwarmCanvas run={run} turns={turns} isLive={activeRun(run)} t={t} />
-        ) : mode === 'swimlane' ? (
-          <KernelSwimlane
-            run={run}
-            time={time}
-            t={t}
-            model={swimlaneModel}
-            showHeader={false}
-            selectedSeq={selectedSeq}
-            onSelectSeq={handleSelectSeq}
-            onSelectNode={onSelect}
-            onInspectNode={(id) => { onSelect(id); chooseMode('graph') }}
-          />
-        ) : (
-          <>
             {!nodes.length ? <p className="collab-empty">{t('此处还没有任务节点。', 'No tasks at this point.')}</p>
-              : <Graph {...shared} {...{ edges, overlap }} />}
-            {!!nodes.length && (
+              : <Graph {...shared} {...{ edges, overlap, attempts }} />}
               <div className="collab-disclosures">
-                <details className="collab-disclosure">
+                {!!nodes.length && <details className="collab-disclosure">
                   <summary><Kanban size={14} aria-hidden="true" />{t('任务看板', 'Task board')}</summary>
                   <Board {...shared} />
-                </details>
-                <details className="collab-disclosure">
-                  <summary><UsersThree size={14} aria-hidden="true" />{t('执行成员', 'Executors')}</summary>
+                </details>}
+                {!!nodes.length && <details className="collab-disclosure">
+                  <summary><UsersThree size={14} aria-hidden="true" />{t('执行类型', 'Executor types')}</summary>
                   <Members {...shared} />
-                </details>
+                </details>}
                 <details
                   className="collab-disclosure"
                   open={activityOpen || Boolean(eventFilter) || undefined}
@@ -523,18 +570,17 @@ function RunWorkspace({ run, turns, t, formats, canLocate, locate, visible }) {
                   {eventFilter && <button className="collab-event-link" type="button" onClick={() => setEventFilter(null)}>
                     {t('查看全部动态', 'Show all activity')}
                   </button>}
-                  <Activity {...shared} events={eventFilter ? events.filter((event) => event.nodeId === eventFilter) : events} formats={formats} />
+                  <Activity {...shared} events={eventFilter ? events.filter((event) => event.nodeId === eventFilter || (node?.taskId && event.taskId === node.taskId)) : events} {...{ formats, legacyIds, attempts }} />
                 </details>
               </div>
-            )}
-          </>
-        )}
         <Playback {...{ times, time, setTime, t, formats, visible }} />
+        <details className="collab-evidence-details"><summary>{t('记录范围', 'About this record')}</summary>
+          <p>{t('连线表示记录的依赖或调用，不代表消息交接或独立验收。', 'Links show recorded dependencies or calls, not messages or independent acceptance.')}</p>
+          {legacyIds.size > 0 && <p>{t('部分交付任务只记录了结果登记时间，不能据此判断实际并行。', 'Some delivery tasks record result registration only; those times cannot establish concurrency.')}</p>}
+        </details>
       </div>
-      {mode === 'graph' && (
-        <NodeInspector {...{ node, nodes, events, onSelect, t, formats, overlap, time, visible }}
-          showEvents={(id) => { setEventFilter(id); setActivityOpen(true); chooseMode('graph') }} />
-      )}
+        <NodeInspector {...{ node, nodes, events, onSelect, t, formats, overlap, time, visible, ledger, run }} attempt={attempts.get(node?.id)} resultOnly={legacyIds.has(node?.id)}
+          showEvents={(id) => { setEventFilter(id); setActivityOpen(true) }} />
     </div>
   </>
 }
@@ -561,7 +607,7 @@ function Archive({ turn, t, formats, locate, visible }) {
   </>
 }
 
-export function KernelCollaboration({ model, t, projectId, initialRunId, focus, navigate, visible, flight, revision, exporting, notify }) {
+export function KernelCollaboration({ model, t, projectId, initialRunId, focus, navigate, visible, flight, revision, exporting, notify, onRoundChange }) {
   const { runs, loading, error, reload } = useCollaboration(projectId, visible, flight, revision, exporting)
   const requested = focus?.requestId
   const [choice, setChoice] = useState(() => ({ requested, key: initialRunId ? `run:${initialRunId}` : null }))
@@ -593,10 +639,19 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, focus, 
     ].filter(Boolean).join(' · ')
   }
   const requestId = entry?.run?.requestId ?? entry?.turn?.requestId
+  const roundStatus = entry?.run?.status
+  const baseRevision = entry?.run?.baseRevision
+  const baseHash = entry?.run?.baseHash
   const canLocate = !!requestId && model.turns.some((turn) => turn.requestId === requestId)
+  useEffect(() => {
+    if (visible && !loading) onRoundChange?.(entry?.run?.kind === 'delivery' ? null : requestId || null,
+      { roundStatus, baseRevision, baseHash })
+  }, [visible, loading, entry?.key, requestId, roundStatus, baseRevision, baseHash, onRoundChange])
   const locate = () => navigate('understanding', {
     requestId, kind: undefined, id: undefined, file: undefined, path: undefined,
   })
+  const knowledge = () => navigate('knowledge', { requestId, kind: undefined, id: undefined, file: undefined, path: undefined })
+  const configure = () => navigate('policy')
   const copyLabel = t('复制协作链接', 'Copy collaboration link')
   async function copyLink() {
     const url = new URL(location.pathname, location.origin)
@@ -613,7 +668,7 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, focus, 
   }
   return <section className="collab" aria-label={t('协作记录', 'Collaboration records')}>
     <header className="collab-heading">
-      <h2>{t('任务编排', 'Orchestration')}</h2>
+      <h2>{t('执行记录', 'Execution records')}</h2>
       {projectId && <div>
         {!!history.length && <label className="collab-history">
           <ClockCounterClockwise size={16} aria-hidden="true" />
@@ -636,12 +691,11 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, focus, 
       </div>}
     </header>
     {error && <p className="collab-read-error" role="status">{t('无法读取协作记录，可用刷新重试。', 'Could not load collaboration records. Refresh to retry.')}</p>}
-    {entry?.run ? <RunWorkspace key={entry.key} run={entry.run} turns={model.turns} {...{ t, formats, canLocate, locate, visible }} />
+    {entry?.run ? <RunWorkspace key={entry.key} run={entry.run} turnWork={entry.run.kind === 'turn'
+      ? model.turns.find((turn) => turn.requestId === entry.run.requestId)?.result?.trialWork : null}
+      {...{ t, formats, canLocate, locate, configure, knowledge, visible }} />
       : entry?.turn ? (
-        <>
-          <KernelSwarmCanvas run={null} turns={model.turns} isLive={false} t={t} />
-          <Archive key={entry.key} turn={entry.turn} {...{ t, formats, locate, visible }} />
-        </>
+        <Archive key={entry.key} turn={entry.turn} {...{ t, formats, locate, visible }} />
       )
         : !error && <p className="collab-empty" role="status">{loading || model.loading ? t('正在读取协作记录…', 'Loading collaboration records…')
           : scoped ? missingLabel

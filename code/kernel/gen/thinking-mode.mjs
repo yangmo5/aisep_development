@@ -62,13 +62,15 @@ const VAGUE_TEXT_CUE = /(?:帮我做个|做个系统|做一个.{0,8}(?:系统|�
 const COMPLEXITY_TOKEN_RE = /(?:角色|模块|实体|审批|审核|流转|状态|权限|导出|统计|关联|子表|明细|通知|日志|配额|限额|多级|会签|驳回|复核|\b(?:role|module|entity|approval|workflow|status|state|permission|export|report|relation|detail|log|quota|multi-step|review)\b)/giu;
 
 function resolveRecordCount(context) {
+  if (context?.historyScope && Object.hasOwn(context.historyScope, 'existingRecords') &&
+      typeof context.historyScope.existingRecords !== 'number') return null;
   const raw = context?.historyScope?.existingRecordCount
     ?? (typeof context?.historyScope?.existingRecords === 'number' ? context.historyScope.existingRecords : undefined)
     ?? context?.existingRecordCount
     ?? context?.previous?.existingRecordCount
     ?? context?.previous?.recordCount
-    ?? 0;
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    ?? null;
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : null;
 }
 
 function countComplexityHits(text) {
@@ -118,9 +120,13 @@ export function assessTurnStrategy(context = {}) {
   const isPureQuestion = hasQuestion && !hasDirectiveMutation && !hasStyle;
   const isPickedStyleFastLane = Boolean(
     !isRevokeDefault
+    // A selected target identifies the subject, not the requested effect.
+    // Only an explicit semantic assessment may authorize the style shortcut.
+    && context.semanticStyleOnly === true
     && hasPreviousContract
     && hasSelectedTarget
     && rawText.length > 0
+    && hasStyle
     && !isPureQuestion
     && !hasRuleChange
     && !hasStructural
@@ -131,12 +137,11 @@ export function assessTurnStrategy(context = {}) {
 
   const isAmbiguous = !isRevokeDefault && !isQuestionLike && !isStyleLike && !answeredOrProceed && !hasApprovedPlan && rawText.length > 0 && (
     (isInitial && !hasExplicitScope && isVague)
-    || (hasPreviousContract && existingRecordCount > 0 && hasRuleChange && !hasExplicitDisposition)
     || (hasPreviousContract && !hasExplicitScope && isVague)
   );
 
   const isMultiRoleOrStateUpgrade = hasPreviousContract
-    ? ((roleCount >= 2 && hasRuleChange) || (entityCount >= 2 && (hasRuleChange || hasStructural)) || hasStructural || (existingRecordCount > 0 && hasRuleChange))
+    ? ((roleCount >= 2 && hasRuleChange) || (entityCount >= 2 && (hasRuleChange || hasStructural)) || hasStructural)
     : ((hasMultiRoleText && (hasStructural || complexityHits >= 2)) || complexityHits >= 3);
 
   const isStructuralRisk = !isQuestionLike && !isStyleLike && (hasPriorFailure || isMultiRoleOrStateUpgrade);
@@ -147,14 +152,15 @@ export function assessTurnStrategy(context = {}) {
   );
 
   const highBlastRadius = !isRevokeDefault && !isQuestionLike && !isStyleLike && (
-    (hasPreviousContract && existingRecordCount > 0 && (hasStructural || (hasMultiRoleText && hasRuleChange && roleCount >= 2)))
-    || (hasPreviousContract && hasStructural && (roleCount >= 2 || entityCount >= 2 || commandCount >= 3))
+    (hasPreviousContract && hasStructural && (roleCount >= 2 || entityCount >= 2 || commandCount >= 3))
     || (isInitial && hasMultiRoleText && (hasStructural || complexityHits >= 3))
     || (isInitial && complexityHits >= 4)
   );
 
   const triggerGrillMe = isAmbiguous;
-  const triggerPlanGate = Boolean(enablePlanGate && !hasApprovedPlan && !answeredOrProceed && highBlastRadius);
+  // Answering a clarification or asking to proceed is not approval of a plan
+  // that has not yet been presented.
+  const triggerPlanGate = Boolean(enablePlanGate && !hasApprovedPlan && highBlastRadius);
   const triggerBoost = isStructuralRisk;
 
   const activeStrategies = [];
@@ -171,16 +177,10 @@ export function assessTurnStrategy(context = {}) {
     reasons.push('在已有工作版上仅涉及外观或排版调整，走单跳视图路径');
   } else {
     if (triggerGrillMe) {
-      if (hasPreviousContract && existingRecordCount > 0 && hasRuleChange && !hasExplicitDisposition) {
-        reasons.push(`已有 ${existingRecordCount} 条在途记录但变更未说明追溯或仅限新单，优先启用追问对齐`);
-      } else {
-        reasons.push('需求描述宽泛且缺少权限或范围边界，优先启用追问对齐');
-      }
+      reasons.push('需求描述宽泛且缺少权限或范围边界，优先启用追问对齐');
     }
     if (triggerPlanGate) {
-      if (hasPreviousContract && existingRecordCount > 0) {
-        reasons.push(`已有 ${existingRecordCount} 条存量记录且涉及多角色或结构性规则变更，启用方案确认闸门`);
-      } else if (hasPreviousContract) {
+      if (hasPreviousContract) {
         reasons.push('当前变更涉及多模块或多角色结构调整，启用方案确认闸门');
       } else {
         reasons.push('首轮需求包含多角色或复杂流程模块，启用方案确认闸门');
@@ -189,8 +189,6 @@ export function assessTurnStrategy(context = {}) {
     if (triggerBoost) {
       if (hasPriorFailure) {
         reasons.push('检测到先前失败反例，开启深度核验与定向修复');
-      } else if (existingRecordCount > 0 && hasRuleChange) {
-        reasons.push(`涉及 ${existingRecordCount} 条既有记录保护，开启深度核验与定向修复`);
       } else if (roleCount >= 2 || hasMultiRoleText) {
         reasons.push('涉及多角色权限隔离或流转规则，开启深度核验与定向修复');
       } else {
@@ -226,6 +224,7 @@ export function assessTurnStrategy(context = {}) {
     isPickedStyleFastLane,
     isQuestionLike,
     isStyleLike,
+    hasStructural,
     isStructuralRisk,
     isMultiModuleScale,
     hasExplicitDisposition,

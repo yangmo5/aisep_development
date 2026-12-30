@@ -77,6 +77,68 @@ function mapRequirementRefs(compId, objects) {
   }
 }
 
+// A scenario is a usable design input only when the version already names
+// its source, operations, actors and observable outcomes. A bare identifier
+// is not a test, and a design is not itself an acceptance result.
+function explicitScenarios(spec) {
+  const contract = spec.contract ?? spec;
+  const sources = new Set(list(contract.sources).map(item => item?.id));
+  const commands = new Set(list(contract.commands).map(item => item?.id));
+  const queries = new Set(list(contract.queries).map(item => item?.id));
+  const roles = new Set(list(contract.roles));
+  return list(contract.scenarios).filter(scenario =>
+    typeof scenario?.id === 'string' && scenario.id && list(scenario.sources).length > 0 &&
+    scenario.sources.every(id => sources.has(id)) && list(scenario.steps).length > 0 &&
+    scenario.steps.every(step => step?.actor?.id && list(step.actor.roles).length > 0 &&
+      step.actor.roles.every(role => roles.has(role)) &&
+      step.expect && ['ok', 'invalid', 'denied', 'error'].includes(step.expect.status) &&
+      ((step.command && !step.query && commands.has(step.command)) ||
+       (step.query && !step.command && queries.has(step.query)))));
+}
+
+function applyMethodAdaptation(spec, processPlan, tasks, gamma) {
+  const method = processPlan?.methodology?.selectedId ?? null;
+  const paired = method === 'v_model' || method === 'hybrid_iterative_v_model';
+  const scenarios = paired ? explicitScenarios(spec) : [];
+  if (!paired || !scenarios.length) return { methodologyId: method, changes: [],
+    reason: paired ? 'no_explicit_scenarios' : 'no_applicable_adaptation' };
+
+  const refs = [...new Set(scenarios.flatMap(s => [`A:${s.id}`, ...s.steps.map(step =>
+    step.command ? `C:${step.command}` : `Q:${step.query}`)]))];
+  const operationRefs = new Set(refs.filter(ref => ref.startsWith('C:') || ref.startsWith('Q:')));
+  const task = {
+    id: 'TASK-REQ-V-ACCEPTANCE', component: 'REQ-VERIFICATION-DESIGN', stage: 'requirement',
+    title: 'Design verification from explicit versioned scenarios',
+    titleZh: '依据明确场景提前设计对应核验', taskType: 'requirements', granularity: 'deliverable_task',
+    requirementRefs: refs, inputs: ['specification_baseline.json'], outputs: ['verification_design.json'],
+    acceptanceCriteria: [
+      'Map each listed scenario and its referenced operations to observable checks and the specification version.',
+      'Identify checks requiring a later running-system or user observation; do not report the design as passed acceptance.',
+    ],
+    ownerHint: 'requirement_skill', companionSkills: ['requirement_skill'],
+    dependencyHints: ['TASK-REQ-001'], selectionReason: 'v_model:explicit_scenarios',
+    producesGates: ['verification_design_accepted'],
+    methodologyEvidence: { template: 'v_model', scenarioIds: scenarios.map(s => s.id) },
+    dependencyStatus: 'unresolved',
+  };
+  tasks.push(task);
+  for (const ref of refs) gamma.push({ requirementId: ref, taskId: task.id });
+  for (const candidate of tasks) {
+    if (candidate.stage === 'implementation' && candidate.requirementRefs.some(ref => operationRefs.has(ref))) {
+      candidate.dependencyHints.push(task.id);
+      candidate.requiredGates = [...new Set([...(candidate.requiredGates ?? []), 'verification_design_accepted'])];
+    }
+    if (candidate.component === 'QA-SCENARIOS') {
+      candidate.inputs.push(task.outputs[0]);
+      candidate.dependencyHints.push(task.id);
+      candidate.requiredGates = [...new Set([...(candidate.requiredGates ?? []), 'verification_design_accepted'])];
+    }
+  }
+  return { methodologyId: method, changes: [{ taskId: task.id, output: task.outputs[0],
+    gate: 'verification_design_accepted', reason: 'explicit_scenarios_early_verification_design',
+    scenarioIds: scenarios.map(s => s.id) }] };
+}
+
 /**
  * Paper Eq. (16)-(17) Task Decomposer: emits deliverable-level task contracts with full Gamma traceability.
  */
@@ -167,6 +229,7 @@ export function decomposeTasks(spec = {}, processPlan = null, { guidancePack = n
     }
   }
 
+  const methodAdaptation = applyMethodAdaptation(spec, processPlan, tasks, gamma);
   const coveredSet = new Set(gamma.map(pair => pair.requirementId));
   const uncovered = objects.map(o => o.id).filter(id => !coveredSet.has(id));
 
@@ -178,6 +241,7 @@ export function decomposeTasks(spec = {}, processPlan = null, { guidancePack = n
       active: selection.selected.map(s => ({ id: s.component.id, taskId: s.component.taskTemplate, reason: s.reason })),
       dropped: selection.dropped,
     },
+    methodAdaptation,
     requirementObjects: objects,
     tasks,
     traceabilityGamma: gamma,

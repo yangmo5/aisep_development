@@ -75,7 +75,7 @@ export async function start({ port=4390, file=filename, scenarioId, expectation 
       return send(res,200,{status:'ok'});
     }
     if (req.method === 'GET' && pathname === '/api/me') return send(res,200,actor);
-    if (req.method === 'GET' && pathname === '/api/caps') return send(res,200,await kernel.call('caps',actor));
+    if (req.method === 'GET' && pathname === '/api/caps') return send(res,200,{...await kernel.call('caps',actor),roles:Array.isArray(actor.roles)?[...actor.roles]:[]});
     const match = /^\/api\/(cmd|q)\/([A-Za-z][A-Za-z0-9_]*)$/u.exec(pathname);
     if (!match) return fail(res,404,'NOT_FOUND');
     const [,kind,id] = match;

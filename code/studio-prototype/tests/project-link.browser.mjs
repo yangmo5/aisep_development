@@ -123,6 +123,7 @@ async function open(t, url, stored, { delayList = 0 } = {}) {
     if (requestUrl.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html })
     if (assets.has(requestUrl.pathname)) return route.fulfill(assets.get(requestUrl.pathname))
     if (requestUrl.pathname === '/favicon.ico') return route.fulfill({ status: 204 })
+    if (requestUrl.pathname === '/api/providers') return route.fulfill({ json: { models: [], harnesses: [] } })
     if (requestUrl.pathname === '/api/projects') {
       if (delayList) await new Promise((resolve) => setTimeout(resolve, delayList))
       return route.fulfill({
@@ -130,15 +131,17 @@ async function open(t, url, stored, { delayList = 0 } = {}) {
           projects: [
             { id: targetId, title: '同名运行结果', trialBackend: 'kernel' },
             { id: 'p_20261223_other', title: '同名运行结果', trialBackend: 'kernel' },
+            { id: 'p_20261223_third', title: '第三个项目', trialBackend: 'kernel' },
           ],
         },
       })
     }
     const match = requestUrl.pathname.match(
-      /^\/api\/projects\/([^/]+)\/requirement-space\/(workbench|conversation)$/u,
+      /^\/api\/projects\/([^/]+)\/requirement-space\/(workbench|conversation|delivery)$/u,
     )
     if (match) {
       if (match[2] === 'workbench') return route.fulfill({ json: { kernel: { session: 's1' } } })
+      if (match[2] === 'delivery') return route.fulfill({ json: { running: {} } })
       return route.fulfill({ json: { turns: [], prototypeTitle: '同名运行结果' } })
     }
     errors.push(`${request.method()} ${requestUrl.pathname}`)

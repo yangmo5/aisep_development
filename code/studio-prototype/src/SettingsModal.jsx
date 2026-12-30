@@ -262,7 +262,10 @@ export function SettingsModal({
                         type="button"
                         data-role-choice="user"
                         aria-pressed={!developer}
-                        onClick={() => onChangeDeveloper?.(false)}
+                        onClick={() => {
+                          if (developer && workStyle === 'engineering') patch({ workStyle: 'knowledge' })
+                          onChangeDeveloper?.(false)
+                        }}
                       >
                         <User size={13} aria-hidden="true" />
                         {t('普通用户', 'User')}

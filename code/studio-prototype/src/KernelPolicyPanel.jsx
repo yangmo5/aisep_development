@@ -13,6 +13,7 @@ function PolicySwitch({ checked, onChange, label }) {
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={label}
         className={'kp-switch' + (checked ? ' is-checked' : '')}
         onClick={(e) => { e.stopPropagation(); onChange(!checked) }}
       >
@@ -61,7 +62,7 @@ export function KernelPolicyPanel({ t, notify }) {
       const res = await api('/api/system-policy', { method: 'PUT', body: policy })
       setPolicy(res.policy || res)
       setDirty(false)
-      notify?.(t('系统策略已保存并热生效。', 'System policy saved and hot-reloaded.'))
+      notify?.(t('系统策略已保存；实际使用情况请查看运行记录。', 'System policy saved. Check run records for actual use.'))
     } catch (e) {
       setError(e.message || 'SAVE_FAILED')
     } finally {
@@ -88,7 +89,7 @@ export function KernelPolicyPanel({ t, notify }) {
           <SlidersHorizontal size={18} weight="duotone" aria-hidden="true" />
           <div>
             <h2>{t('系统策略维护', 'System Policy Maintenance')}</h2>
-            <p>{t('修改后直接写入 runtime-policy.json 并实时热生效；用户版只读不可修改。', 'Persisted to runtime-policy.json with hot reload; read-only for User Mode.')}</p>
+            <p>{t('修改保存到共享系统配置。配置值与本轮实际采用的安排分别记录。', 'Changes are saved to shared system configuration. Configured values and actual run decisions are distinct.')}</p>
           </div>
         </div>
         <div className="kp-actions">
@@ -97,7 +98,7 @@ export function KernelPolicyPanel({ t, notify }) {
           </button>
           <button type="button" className="kp-btn primary" data-testid="policy-save-btn" onClick={save} disabled={!dirty || saving}>
             {saving ? <ArrowClockwise size={14} /> : dirty ? <FloppyDisk size={14} /> : <Check size={14} />}
-            {saving ? t('保存中…', 'Saving…') : dirty ? t('保存并热生效', 'Save & Apply') : t('已同步', 'Synced')}
+            {saving ? t('保存中…', 'Saving…') : dirty ? t('保存配置', 'Save configuration') : t('已同步', 'Synced')}
           </button>
         </div>
       </header>
@@ -110,7 +111,7 @@ export function KernelPolicyPanel({ t, notify }) {
           <PolicySwitch
             checked={policy.routing?.enablePreTriage !== false}
             onChange={(val) => update('routing', 'enablePreTriage', val)}
-            label={t('启用混合前置分诊（0ms 确定性快通道 + 轻量语义分诊）', 'Enable hybrid pre-triage (0ms fast-lane + lightweight triage)')}
+            label={t('前置分诊配置', 'Pre-triage setting')}
           />
           <label className="kp-field">
             <span>{t('分诊思考档位 (triageEffort)', 'Triage effort tier')}</span>
@@ -121,6 +122,7 @@ export function KernelPolicyPanel({ t, notify }) {
               {EFFORT_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>
           </label>
+          <p className="kp-evidence-note">{t('前置分诊及其档位可保存；当前主生成路径尚无使用这两项的证据，不能据此认定已生效。', 'Pre-triage and its effort can be saved. Their use in the main generation path has not been established.')}</p>
           <PolicySwitch
             checked={policy.routing?.autoStyleDirectApply !== false}
             onChange={(val) => update('routing', 'autoStyleDirectApply', val)}

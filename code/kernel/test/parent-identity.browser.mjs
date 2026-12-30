@@ -11,8 +11,8 @@ import { openStorage } from '../runtime/storage.mjs';
 import { validateUi } from '../ui-check.mjs';
 import { tempFile } from './database.mjs';
 
-const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/availability/stock-low-limit-01', import.meta.url);
-const evidence = new URL('../../identity', archive);
+const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/availability/stock-low-limit-01/', import.meta.url);
+const evidence = new URL('../../identity/', archive);
 const original = readFileSync(new URL('candidate.html', archive), 'utf8');
 const working = JSON.parse(readFileSync(new URL('work-version.json', archive), 'utf8'));
 const edits = readFileSync(new URL('page-edits.json', evidence), 'utf8');

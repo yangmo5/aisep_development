@@ -178,7 +178,7 @@ async function probe(browser, prototype, contract, kernel, scope, sample, comman
         return route.fulfill({ json: result, status: result.status === 'ok' ? 200 : 403 });
       }
       if (req.method() !== 'GET') return route.abort();
-      if (url.pathname === '/api/caps') return route.fulfill({ json: kernel.caps(actor) });
+      if (url.pathname === '/api/caps') return route.fulfill({ json: { ...kernel.caps(actor), roles: [...actor.roles] } });
       const query = contract.queries.find(q => url.pathname === `/api/q/${q.id}`);
       if (!query) return route.abort();
       const { input, id } = queryArgs(query, url.searchParams);

@@ -13,8 +13,10 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react'
 import { label, term } from '../../shared/kernel-vocabulary.js'
-import { renderWorkspaceReview } from './kernel-summary.mjs'
+import { renderWorkspaceReview, renderWorkspaceSummary } from './kernel-summary.mjs'
+import { releaseKernelSummary } from '../../shared/studio/kernel-understanding.js'
 import { resolveVisualModel } from './kernel-visual-model.mjs'
+import { stabilityReceiptView } from './kernel-stability-receipt.mjs'
 import './kernel-understanding-pill.css'
 
 const list = (v) => (Array.isArray(v) ? v : [])
@@ -254,20 +256,26 @@ function StateFlowStrip({ machines, t }) {
   )
 }
 
-function RawRulesDetails({ spec, previous, isPreview, onLocate, t }) {
+function RawRulesDetails({ kernel, spec, previous, isPreview, isHistory, onLocate, t }) {
   const hostRef = useRef(null)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
     const host = hostRef.current
     if (!open || !host || !spec) return
+    releaseKernelSummary(host)
     host.replaceChildren()
-    const node = renderWorkspaceReview(spec, t, previous, isPreview, {
-      ...(onLocate && { onLocate }),
-    })
+    if (!isHistory && kernel && typeof onLocate === 'function') {
+      renderWorkspaceSummary(host, { ...kernel, history: [] }, t, onLocate)
+      return () => {
+        releaseKernelSummary(host)
+        host.replaceChildren()
+      }
+    }
+    const node = renderWorkspaceReview(spec, t, previous, isPreview)
     if (node) host.append(node)
     return () => { host.replaceChildren() }
-  }, [open, spec, previous, isPreview, onLocate, t])
+  }, [open, kernel, spec, previous, isPreview, isHistory, onLocate, t])
 
   const ruleCount =
     list(spec?.contract?.commands).length +
@@ -295,7 +303,7 @@ export function KernelUnderstandingPill({
   isPreview = false,
   isHistory = false,
   activeRoleId = null,
-  aiDefaults = [],
+  aiDefaults,
   onRevokeDefault,
   busy = false,
   onLocate,
@@ -317,9 +325,10 @@ export function KernelUnderstandingPill({
     [spec, previous, visualModel, zh, t],
   )
   const check = useMemo(() => verificationSummary(spec, t), [spec, t])
+  const stability = stabilityReceiptView(spec?.stabilityReceipt, t)
   const activeDefaults = useMemo(
-    () => (Array.isArray(aiDefaults) ? aiDefaults.filter((item) => item && item.active !== false && item.id) : []),
-    [aiDefaults],
+    () => (Array.isArray(aiDefaults ?? spec?.aiDefaults) ? (aiDefaults ?? spec.aiDefaults).filter((item) => item && item.id) : []),
+    [aiDefaults, spec],
   )
 
   const defaultModuleId = useMemo(
@@ -385,8 +394,16 @@ export function KernelUnderstandingPill({
           <span className="kup-icon" aria-hidden="true">
             {isPreview ? <GitBranch size={14} weight="bold" /> : isHistory ? <Stack size={13} /> : <Sparkle size={14} weight="fill" />}
           </span>
-          <strong className="kup-version">{versionLabel}</strong>
-          <span className="kup-meta" title={leadChange}>{leadChange}</span>
+          <strong className="kup-version">{onOpenBlueprint
+            ? isPreview && previous?.number != null
+              ? t(`项目理解 · 基于 V${previous.number}`, `Project understanding · from V${previous.number}`)
+              : t(`项目理解${spec.number == null ? '' : ` V${spec.number}`}`, `Project understanding${spec.number == null ? '' : ` V${spec.number}`}`)
+            : versionLabel}</strong>
+          <span className="kup-meta" title={onOpenBlueprint ? undefined : leadChange}>{onOpenBlueprint
+            ? (isHistory ? t('历史版本 · 只读', 'History · read only') : isPreview
+              ? (spec.presentationOnly ? t('外观预览', 'Appearance preview') : t('业务预览', 'Business preview'))
+              : t('当前工作版', 'Working version'))
+            : leadChange}</span>
         </span>
         <span className="kup-bar-right">
           {check && (
@@ -397,7 +414,7 @@ export function KernelUnderstandingPill({
           )}
           <span className="kup-toggle-label">
             {onOpenBlueprint
-              ? (isBlueprintActive ? t('蓝图已打开', 'Blueprint open') : t('查看蓝图 ↗', 'View blueprint ↗'))
+              ? (isBlueprintActive ? t('已打开', 'Open') : isHistory ? t('看对比 ↗', 'Compare ↗') : t('看全貌 ↗', 'View overview ↗'))
               : (expanded ? t('收起', 'Hide') : t('查看理解', 'Inspect'))}
             {!onOpenBlueprint && (expanded ? <CaretUp size={13} aria-hidden="true" /> : <CaretDown size={13} aria-hidden="true" />)}
           </span>
@@ -540,24 +557,26 @@ export function KernelUnderstandingPill({
             </div>
           )}
 
-          {!isHistory && activeDefaults.length > 0 && (
+          {activeDefaults.length > 0 && (
             <div className="kup-section kup-defaults" aria-label={t('AI 默认补充', 'AI defaults')}>
-              <h4>{t('内置常识保护（可随时关闭）', 'Built-in defaults (optional)')}</h4>
+              <h4>{t('暂定建议，是否落实待核对', 'Provisional suggestions; implementation unconfirmed')}</h4>
               <ul className="kup-default-list">
                 {activeDefaults.map((item) => (
                   <li key={item.id}>
                     <div>
                       <strong>{item.label || item.id}</strong>
                       {item.summary && <small>{item.summary}</small>}
+                      <small>{item.revocationRequested ? t('已请求关闭，是否落实待核对', 'Close requested; implementation unconfirmed') : t('尚未针对这条建议验证', 'This suggestion has not been verified')}</small>
+                      {(item.previousSuggestions ?? []).map((prior, index) => <small key={index}>{t('之前的建议', 'Earlier suggestion')} {prior.label}{prior.summary && ` · ${prior.summary}`}{prior.revocationRequested && ` · ${t('曾请求关闭，落实待核对', 'Close requested; implementation unconfirmed')}`}</small>)}
                     </div>
-                    {item.reversible !== false && onRevokeDefault && (
+                    {!isHistory && item.active !== false && !item.revocationRequested && item.reversible !== false && onRevokeDefault && (
                       <button
                         type="button"
                         className="outline k-ai-revoke"
                         disabled={busy}
                         onClick={() => onRevokeDefault(item.id)}
                       >
-                        {t('关闭', 'Disable')}
+                        {t('请求关闭', 'Request removal')}
                       </button>
                     )}
                   </li>
@@ -567,40 +586,26 @@ export function KernelUnderstandingPill({
           )}
 
           {/* Layer 2D: Deterministic Change Stability Receipt (when present) */}
-          {spec?.stabilityReceipt && (
+          {stability && (
             <div
               className="kup-section kup-stability"
               data-testid="kup-stability-receipt"
-              data-verdict={spec.stabilityReceipt.verdict}
+              data-verdict={stability.verdict}
             >
-              <h4>
-                {spec.stabilityReceipt.passed
-                  ? t('变更稳定性回执 · 冻结区完好', 'Change stability · Frozen locks intact')
-                  : t('变更稳定性回执 · 发现越界漂移', 'Change stability · Scope drift detected')}
-              </h4>
-              <div className="kup-stab-summary">
-                <span>
-                  {t(
-                    `锁定保护 ${spec.stabilityReceipt.frozenReport?.filter((f) => f.intact).length ?? 0}/${spec.stabilityReceipt.frozenReport?.length ?? 0} 项`,
-                    `Frozen intact: ${spec.stabilityReceipt.frozenReport?.filter((f) => f.intact).length ?? 0}/${spec.stabilityReceipt.frozenReport?.length ?? 0}`,
-                  )}
-                </span>
-                {Array.isArray(spec.stabilityReceipt.overrideAudit) && spec.stabilityReceipt.overrideAudit.length > 0 && (
-                  <span>
-                    {t(
-                      `样式记忆存活 ${spec.stabilityReceipt.overrideAudit.filter((o) => o.status !== 'ORPHANED_BLOCKED').length}/${spec.stabilityReceipt.overrideAudit.length} 条`,
-                      `Style overrides preserved: ${spec.stabilityReceipt.overrideAudit.filter((o) => o.status !== 'ORPHANED_BLOCKED').length}/${spec.stabilityReceipt.overrideAudit.length}`,
-                    )}
-                  </span>
-                )}
-              </div>
+              <h4>{stability.label}</h4>
+              {(stability.frozenText || stability.styleText) && <div className="kup-stab-summary">
+                {stability.frozenText && <span>{stability.frozenText}</span>}
+                {stability.styleText && <span>{stability.styleText}</span>}
+              </div>}
             </div>
           )}
 
           <RawRulesDetails
+            kernel={kernel}
             spec={spec}
             previous={previous}
             isPreview={isPreview}
+            isHistory={isHistory}
             onLocate={onLocate}
             t={t}
           />

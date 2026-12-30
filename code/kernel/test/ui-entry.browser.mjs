@@ -8,7 +8,7 @@ import { validateUi } from '../ui-check.mjs';
 import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
 
-const cases = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio', import.meta.url);
+const cases = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/', import.meta.url);
 function archived(name, request) {
   const base = new URL(`${name}/requests/${request}/`, cases);
   return {

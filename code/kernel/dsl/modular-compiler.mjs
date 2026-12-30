@@ -278,17 +278,27 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
     }
   }
 
-  // Auto-backfill newly added nullable/default columns into preserved V1 scenario expect.rows
-  // whenever an existing query's projection gained those newly added columns.
+  // A default describes the initial value, not the value after an arbitrary
+  // command. Only extend a preserved assertion while every preceding command
+  // is statically unable to write that field. Never derive an assertion from
+  // the candidate's observed output.
   if (addedFieldsByEntity.size > 0 && Array.isArray(next.scenarios)) {
     const editedScenarioIds = new Set([
       ...(Array.isArray(delta.addScenarios) ? delta.addScenarios.map(s => s?.id) : []),
       ...(Array.isArray(delta.replaceScenarios) ? delta.replaceScenarios.map(s => s?.id) : []),
     ]);
     const queryById = new Map(next.queries.map(q => [q.id, q]));
+    const commandById = new Map(next.commands.map(command => [command.id, command]));
+    const mayWrite = (command, entity, field) => {
+      if (!command) return true;
+      if (command.impl) return !Array.isArray(command.modifies) || command.modifies.includes(`${entity}.${field}`);
+      if (!Array.isArray(command.effects)) return true;
+      return command.effects.some(effect => effect?.entity === entity &&
+        (effect.op === 'update' || effect.op === 'insert') && Object.hasOwn(effect.set ?? {}, field));
+    };
     for (const sc of next.scenarios) {
       if (editedScenarioIds.has(sc.id) || !Array.isArray(sc.steps)) continue;
-      for (const step of sc.steps) {
+      for (const [index, step] of sc.steps.entries()) {
         if (!step?.query || step.expect?.status !== 'ok' || !Array.isArray(step.expect.rows)) continue;
         const q = queryById.get(step.query);
         if (!q) continue;
@@ -299,7 +309,9 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
         for (const row of step.expect.rows) {
           if (!isObj(row)) continue;
           for (const f of projectedAdded) {
-            if (!Object.hasOwn(row, f.id)) {
+            const written = sc.steps.slice(0, index).some(prior =>
+              prior.command && mayWrite(commandById.get(prior.command), q.entity, f.id));
+            if (!Object.hasOwn(row, f.id) && !written) {
               row[f.id] = Object.hasOwn(f, 'default') ? f.default : null;
             }
           }
@@ -392,6 +404,7 @@ export function normalizeSubsystems(rawSubsystems, entities = []) {
 
 export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译器起稿器。当前已有工作版契约（见 previousSummary），请**仅输出本次新增或变更的增量补丁 JSON**。
 严禁输出顶层 "contract" 字段，严禁重复抄写未改动的旧实体、旧命令、旧查询、旧不变量和旧场景（宿主编译器会自动冻结并无损保留它们）。
+previousSummary.scenarios 是完整旧自测。仅当本轮原话或实答明确改变某部分业务时，按原编号在 replaceScenarios 完整提交受影响场景，保留不受影响的步骤、权限、边界和拒绝，不得仅新增场景就以为旧场景被替换。依据旧规则和已完成的历史状态，另外验证历史记录后续办理、结果不重复及其他对象不变；仍应允许办理的旧记录必须实际成功办理并读回，不能仅通过拒绝办理证明不重复，不得把改口后新建的记录冒充历史记录。新接口的额外输入须有真实业务依据，旧调用缺必填值时不能猜值；旧记录仍需办理时保留可行路径。新增字段的默认值只说明初始值，不能当作经过写入后的预期，也不能把实际结果抄成预期。查询只暴露业务需要且原话允许的字段，新增内部跟踪列不自动成为面向用户的查询字段。
 
 严格返回以下 JSON 结构：
 {
@@ -419,6 +432,7 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
     "addQualityContracts"?: [
       {"id": "<k_id>", "sources": ["s1"], "label": "<中文指标名>", "metric": "http_p95_ms|startup_ms|http_error_rate_pct|auth_isolation_pass_rate", "operator": "lte|lt|eq|gte|gt", "target": 200, "unit": "ms|pct"}
     ],
+    "replaceScenarios": [ /* 仅完整替换确实受明确改口影响的旧场景，保留原 id */ ],
     "addScenarios": [
       {"id": "<sc_id>", "sources": ["s_new_1"], "steps": [{"actor": {"id": "a1", "roles": ["<r>"], "attrs"?: {"k": 1}}, "command"|"query": "<id>", "input": {...}, "expect": {"status": "ok", "id": 1} | {"status": "ok", "rows": [...]} | {"status": "denied", "code": "GUARD|ROLE|TARGET|INVARIANT", "ruleId": "<id>"} | {"status": "invalid", "code": "TYPE", "ruleId": "<id>"}}]}
     ]
@@ -441,8 +455,8 @@ RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符�
   * ["sum","entity",<whereBooleanExpr>,<numberValueExpr>]（先放布尔条件，最后放数值表达式如 ["row","amount"]！）
   * 集合内 ["row","f"] 指被遍历行；仅在嵌套聚合内部访问外层行才用 ["row","f",1]，离开内层集合后立即恢复 ["row","f"]（例：["not",["exists","parent",["gt",["sum","child",["eq",["row","parent_id"],["row","_id",1]],["row","val"]],["row","limit"]]]]）；全局 invariant 只能在 exists/count/sum 内使用 row。
 - 重要约束：
-  1. 每个 command 必填 "guard"（无条件写 true）；若通过 replaceCommands 改动已有命令，必须完整保留该命令原有 guard、effects 与 modifies 中的既有规则，只增量追加新规则，绝不丢弃旧条件；
-  2. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移（宿主编译器会自动向冻结的旧自测回填新增可空列的默认值）；
+  1. 每个 command 必填 "guard"（无条件写 true）；通过 replaceCommands 改动已有命令时，保留未被本轮明确改口覆盖的守卫、写入和条件；明确取代的行为按其生效范围修订，不得留下可对新记录执行旧规则的入口。
+  2. extendEntities 新增字段须可兼容旧数据；默认值不能证明历史业务事实。旧自测初始行可按字段默认值补齐，经过命令后该值可能已变化，需要根据业务独立填写相应断言。
   3. 非 target 的 ref(entity) 或带 min/max/maxLength/values 的 command.input，运行时已在进入 guard 前统一校验并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；若希望数值范围由 guard 返回 GUARD，不要在 command.input 上重复声明 min/max；insert 或无 id 的 update 其 effect.set 仍在主目标行作用域，直接写 ["row","<字段>"] 严禁加 ,1；仅带 id 的跨实体 effect 中，effect.id 写 ["row","<外键>"]（严禁带 ,1），进入其 effect.set 后才用 ["row","<字段>",1] 访问主目标行；
   4. 关于 actor.attr 跨组织隔离与旧版兼容：运行时 if / and / or 严格短路，但读取 ["actor.attr","k"] 时若当前身份未提供 attrs.k 会报 EXPRESSION。因此：若用户明确要求按归属组织/工厂隔离，(a) 在新增查询/命令中可用 ["if",["actor.hasRole","<上级管理角色>"],true,["eq",...,["actor.attr","<k>"]]] 并在 addScenarios 为对应角色补全 attrs；(b) 在既有旧查询/旧命令中若加入归属过滤，必须用 if 先短路放行旧数据（例如 ["if",["eq",["row","<新增外键>"],null],true,...]），确保不带 attrs 的冻结旧自测和历史记录完全兼容、绝不触发 EXPRESSION；
   5. addScenarios 中所有成功 command 的 expect 必须包含 "id"（如 {"status":"ok","id":1}；无 target 且含 insert 与跨实体 update 的命令返回新插行自增 id 而非被更新关联行 id，带 target 的 update/delete/insert 命令返回目标行 id）；带 target 的命令若目标对当前角色不可见，拒绝码为 "TARGET" 而非 "GUARD"；
@@ -461,6 +475,7 @@ export function summarizePreviousContract(previous) {
     queries: c.queries || [],
     invariants: c.invariants || [],
     frozenScenarioIds: (c.scenarios || []).map(s => s.id),
+    scenarios: c.scenarios || [],
     sources: c.sources,
   };
 }

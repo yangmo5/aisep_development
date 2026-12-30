@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { trialFormAgent } from '../../shared/studio/kernel-drafts.js';
 
 test('the Studio query bridge displays only returned actor fields and leaves query and command data intact', async t => {
   let chromium;
@@ -25,17 +26,18 @@ test('the Studio query bridge displays only returned actor fields and leaves que
       entities:[{ id:'Entry', fields:[{ id:'author', type:'actor' }, { id:'body', type:'text' }] }],
       queries:[{ id:'list', entity:'Entry', fields:Object.keys(${JSON.stringify(row)}) }] };
     const kernel = { session:'test', actors, current:{ number:1, contract } };
+    window.commands = [];
     window.mount = enable => {
       window.host?.destroy();
       window.host = mountKernelTrial({ root:document.querySelector('main'), kernel, base:'/trial', tr:zh => zh,
         project:'test', onReference() {}, ...(enable && { actorNames:new Map(trialPeople(kernel, true).map(p => [p.id, p.name])) }),
-        api:async (_url, {body}) => body.method === 'command' ? { status:'ok', input:body.input }
+        api:async (_url, {body}) => body.method === 'command' ? (commands.push(body), { status:'ok', input:body.input })
           : body.input.denied ? { status:'error', code:'ROLE' }
           : { status:'ok', rows:body.input.empty ? [] : [${JSON.stringify(row)}] } });
     };
     window.mount(true);
   </script>`;
-  const prototype = `<article data-aisep-entity="Entry" data-aisep-id="1">
+  const prototype = `<script>(${trialFormAgent})([])</script><article data-aisep-entity="Entry" data-aisep-id="1">
     <span id="author" data-aisep-field="author">member-1</span>
     <span id="body" data-aisep-field="body">member-1</span>
     <span id="wrong-value" data-aisep-field="author"> member-1</span>
@@ -43,9 +45,12 @@ test('the Studio query bridge displays only returned actor fields and leaves que
     <form><span id="form-label" data-aisep-field="author">member-1</span><input value="member-1"></form>
   </article>
   <article id="other" data-aisep-entity="Entry" data-aisep-id="2"><span data-aisep-field="author">member-1</span></article>
+  <button id="write" type="button">Write</button>
   <script src="/code/kernel/client/aisep-client.js"></script>
   <script>window.replies = []; window.addEventListener('message', ({data}) => {
     if (data?.type === 'aisep:response') replies.push(data);
+  }); document.querySelector('#write').addEventListener('click', async () => {
+    window.writeResult = await aisep.command('write', { author:'member-1' });
   });</script>`;
   await page.route(`${origin}/**`, route => {
     const { pathname } = new URL(route.request().url());
@@ -61,6 +66,7 @@ test('the Studio query bridge displays only returned actor fields and leaves que
   const getFrame = async () => (await page.locator('iframe').elementHandle()).contentFrame();
   const frame = await getFrame();
   await frame.waitForFunction(() => window.aisep && window.replies);
+  await page.getByTestId('kernel-frame-loading').waitFor({ state:'detached' });
   assert.deepEqual(await frame.evaluate(() => aisep.query('list')), { status:'ok', rows:[row] });
   const [reply] = await frame.evaluate(() => replies);
   assert.deepEqual(reply.actorAliases, { entity:'Entry', entries:['author', '_createdBy'].map(field => ({
@@ -73,8 +79,14 @@ test('the Studio query bridge displays only returned actor fields and leaves que
   await frame.evaluate(() => document.querySelector('article').insertAdjacentHTML('beforeend',
     '<span id="creator" data-aisep-field="_createdBy">member-1</span>'));
   await frame.waitForFunction(() => document.querySelector('#creator').textContent === '林夏');
-  assert.deepEqual(await frame.evaluate(() => aisep.command('write', { author:'member-1' })),
-    { status:'ok', input:{ author:'member-1' } });
+  assert.equal(await frame.evaluate(async () => {
+    try { await aisep.command('write', { author:'member-1' }); } catch (error) { return error.code; }
+  }), 'UI_INTERACTION_REQUIRED');
+  assert.equal(await page.evaluate(() => window.commands.length), 0);
+  await frame.locator('#write').click();
+  await frame.waitForFunction(() => window.writeResult);
+  assert.deepEqual(await frame.evaluate(() => window.writeResult), { status:'ok', input:{ author:'member-1' } });
+  assert.equal(await page.evaluate(() => window.commands.length), 1);
   assert.equal(await frame.evaluate(async () => {
     try { await aisep.query('list', { denied:true }); } catch (error) { return error.code; }
   }), 'ROLE');

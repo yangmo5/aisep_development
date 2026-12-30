@@ -2,13 +2,15 @@
 // Supports Track A (kernel-native deterministic delivery) and Track B (DeepSeek Harness real SDK
 // execution with AISEP black-box acceptance gate), plus reserved slots for Codex / Claude Code / Antigravity.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { HANDOFF_STRATEGIES, runReleaseAcceptance } from '../export/handoff.mjs';
 import { inspectRelease, recordReleaseCheck, resealReleaseManifest } from '../export/release-record.mjs';
-import { getNextDispatchableTasks } from '../orchestration/workflow-compiler.mjs';
+import { isDispatchable } from '../orchestration/workflow-compiler.mjs';
+import { boundaryAllowsArtifact, boundaryConflict, normalizeExecutionBoundary } from '../orchestration/execution-boundary.mjs';
 import { resolveDeepSeekHarnessRuntime, runDeepSeekHarnessTask } from './deepseek-harness-runner.mjs';
+import { inspectTaskEvidence, recheckEvidence, snapshotEvidenceFiles } from './task-evidence.mjs';
 
 export const HARNESS_STATUS = Object.freeze({
   ACTIVE: 'active',
@@ -110,6 +112,26 @@ function resealVerifiedRelease(releaseDir, acceptance) {
   }
 }
 
+// External workers may edit a release. Do not execute an acceptance program
+// they have replaced; compare its bytes with the built-in checker first.
+function releaseCheckerHash(releaseDir) {
+  try { return createHash('sha256').update(readFileSync(join(releaseDir, 'tests', 'acceptance.mjs'))).digest('hex'); }
+  catch { return null; }
+}
+
+function trustedReleaseChecker(releaseDir) {
+  try {
+    const actual = releaseCheckerHash(releaseDir);
+    const trusted = createHash('sha256').update(readFileSync(new URL('../export/acceptance.mjs', import.meta.url))).digest('hex');
+    return actual !== null && actual === trusted;
+  } catch { return false; }
+}
+
+async function runTrustedReleaseAcceptance(releaseDir, options) {
+  if (!trustedReleaseChecker(releaseDir)) return { passed: false, code: 'ACCEPTANCE_CHECKER_UNTRUSTED', report: null };
+  return runReleaseAcceptance(releaseDir, options);
+}
+
 /**
  * Build a standardized placeholder adapter for planned external coding harnesses.
  */
@@ -169,7 +191,7 @@ function createKernelNativeAdapter() {
         return { ok: true, harnessId: id, track: 'A', mode: 'ready' };
       }
       options.onEvent?.({ seq: 1, at: new Date().toISOString(), type: 'acceptance/start', summary: 'Running AISEP black-box acceptance gate (node tests/acceptance.mjs)...' });
-      const acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: options.timeoutMs ?? 90_000 });
+      const acceptance = await runTrustedReleaseAcceptance(releaseDir, { timeoutMs: options.timeoutMs ?? 90_000 });
       const receipt = {
         harnessId: id,
         track: 'A',
@@ -205,6 +227,61 @@ function readCompiledWorkflow(releaseDir) {
   }
 }
 
+function workflowIssues(workflow) {
+  if (!workflow || !Array.isArray(workflow.bindings)) return [{ code: 'WORKFLOW_INVALID' }];
+  const declared = Array.isArray(workflow.blockingIssues) ? workflow.blockingIssues : [];
+  const issues = workflow.dispatchable ? [] : (declared.length ? [...declared] : [{ code: 'WORKFLOW_INVALID' }]);
+  if (!workflow.bindings.length) return issues.length ? issues : [{ code: 'WORKFLOW_INVALID' }];
+  const byId = new Map();
+  for (const binding of workflow.bindings) {
+    const task = binding?.task, id = task?.id;
+    if (typeof id !== 'string' || !id || byId.has(id) || typeof task?.stage !== 'string' ||
+        ['dependsOn', 'inputs', 'outputs', 'acceptanceCriteria'].some(key =>
+          !Array.isArray(task?.[key]) || task[key].some(item => typeof item !== 'string')) ||
+        (task?.producesGates !== undefined && (!Array.isArray(task.producesGates) ||
+          task.producesGates.some(gate => typeof gate !== 'string' || !gate))) ||
+        !binding?.constraints || !Array.isArray(binding.constraints.requiredGates)) {
+      issues.push({ code: 'WORKFLOW_INVALID_TASK', taskId: typeof id === 'string' ? id : null });
+      continue;
+    }
+    byId.set(id, binding);
+    if (task.producesGates?.some(gate => gate !== 'verification_design_accepted') ||
+        (task.producesGates?.length && (id !== 'TASK-REQ-V-ACCEPTANCE' || task.stage !== 'requirement' ||
+          !task.outputs.includes('verification_design.json')))) {
+      issues.push({ code: 'WORKFLOW_INVALID_GATE_PRODUCER', taskId: id });
+    }
+    if (binding.routed?.status !== 'resolved' || !binding.routed.owner || binding.constraints.valid !== true)
+      issues.push({ code: 'TASK_CAPABILITY_UNAVAILABLE', taskId: id });
+  }
+  for (const [id, binding] of byId) for (const dependency of binding.task.dependsOn) {
+    if (!byId.has(dependency)) issues.push({ code: 'UNKNOWN_DEPENDENCY', taskId: id, dependency });
+  }
+  const producers = new Map();
+  for (const [id, binding] of byId) for (const output of binding.task.outputs) {
+    if (producers.has(output) && producers.get(output) !== id)
+      issues.push({ code: 'COMPETING_PRODUCER', taskId: id, output });
+    else producers.set(output, id);
+  }
+  for (const [id, binding] of byId) for (const input of binding.task.inputs) {
+    if (input === 'contract.json' || input === 'presentation.json') continue;
+    const producer = producers.get(input);
+    if (!producer) issues.push({ code: 'MISSING_PRODUCER', taskId: id, input });
+    else if (producer !== id && !binding.task.dependsOn.includes(producer))
+      issues.push({ code: 'MISSING_ARTIFACT_EDGE', taskId: id, input, producer });
+  }
+  const visiting = new Set(), visited = new Set();
+  function visit(id) {
+    if (visiting.has(id)) { issues.push({ code: 'CYCLE_DETECTED', taskId: id }); return; }
+    if (visited.has(id) || !byId.has(id)) return;
+    visiting.add(id);
+    for (const dependency of byId.get(id).task.dependsOn) visit(dependency);
+    visiting.delete(id);
+    visited.add(id);
+  }
+  for (const id of byId.keys()) visit(id);
+  return issues;
+}
+
 function buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt }) {
   const { task, routed, constraints } = binding;
   const skillFile = routed?.skillPath ? `handoff/skills/${basename(routed.skillPath)}` : null;
@@ -217,6 +294,8 @@ function buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt }) {
     `Inputs: ${(task.inputs || []).join(', ') || 'none'}`,
     `Expected Outputs: ${(task.outputs || []).join(', ') || 'none'}`,
     `Requirement Coverage Refs: ${(task.requirementRefs || []).slice(0, 20).join(', ')}`,
+    ...(Array.isArray(task.methodologyEvidence?.scenarioIds)
+      ? [`Verification design scenario IDs: ${task.methodologyEvidence.scenarioIds.join(', ')}`] : []),
     'Acceptance Criteria:',
     ...(task.acceptanceCriteria || []).map((c, i) => `  ${i + 1}. ${c}`),
     `Execution Constraints (lambda_t): sandbox=${constraints.sandboxMode}, prohibitions=[${(constraints.prohibitions || []).join(', ')}]`,
@@ -300,97 +379,166 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
       const compiledWorkflow = readCompiledWorkflow(releaseDir);
 
       // Paper §3.8 Eq. (24) Task-DAG Wave Execution Mode (when explicitly requested or with custom taskRunner)
-      if ((task.executionMode === 'workflow-dag' || typeof options.taskRunner === 'function') && compiledWorkflow?.dispatchable) {
+      if (task.executionMode === 'workflow-dag' || typeof options.taskRunner === 'function') {
         const startedAt = Date.now();
+        const initialCheckerHash = releaseCheckerHash(releaseDir);
+        const checkerWasTrusted = trustedReleaseChecker(releaseDir);
         const accepted = new Set();
         const satisfiedGates = new Set();
         const taskExecutions = [];
         const allTraces = [];
         const aggregatedUsage = {};
+        const finished = new Map();
+        const active = new Map();
+        const queuedAt = new Date().toISOString();
+        const waits = new Map();
+        const boundaries = new Map();
+        const requestedConcurrency = Number.isInteger(options.maxConcurrency) ? options.maxConcurrency : 2;
+        const maxConcurrency = Math.max(1, Math.min(4, requestedConcurrency));
         const waveByTask = new Map();
-        for (const [idx, waveIds] of (compiledWorkflow.graph?.waves || []).entries()) {
+        const workflowWaves = Array.isArray(compiledWorkflow?.graph?.waves) ? compiledWorkflow.graph.waves : [];
+        for (const [idx, waveIds] of workflowWaves.entries()) {
+          if (!Array.isArray(waveIds)) continue;
           for (const tid of waveIds) waveByTask.set(tid, idx + 1);
         }
         let lastModel = null;
         let acceptance = null;
+        const acceptanceHistory = [];
         let failedTask = null;
-
-        while (accepted.size < compiledWorkflow.bindings.length && !failedTask) {
-          const allQaDone = compiledWorkflow.bindings
-            .filter((b) => b.task.stage === 'verification')
-            .every((b) => accepted.has(b.task.id));
-          if (allQaDone && !satisfiedGates.has('acceptance_verified')) {
-            acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
-            if (acceptance.passed) satisfiedGates.add('acceptance_verified');
-            else {
-              failedTask = { taskId: 'ACCEPTANCE_GATE', status: 'failed', reason: acceptance.error || 'Acceptance failed' };
-              break;
-            }
+        const emit = event => {
+          const item = { seq: allTraces.length + 1, at: new Date().toISOString(), ...event };
+          allTraces.push(item);
+          options.onEvent?.(item);
+        };
+        const remember = record => {
+          taskExecutions.push(record);
+          finished.set(record.taskId, record);
+          if (record.status !== 'completed' && !failedTask) failedTask = record;
+        };
+        const block = (binding, reason) => {
+          const record = { taskId: binding.task.id, component: binding.task.component, stage: binding.task.stage,
+            wave: waveByTask.get(binding.task.id) ?? null, ok: false, status: 'blocked',
+            executionStatus: 'not_started', acceptanceStatus: 'not_checked', startedAt: null,
+            queuedAt, endedAt: new Date().toISOString(), waitReasons: waits.get(binding.task.id) ?? [], reason };
+          remember(record);
+          emit({ type: 'task/blocked', taskId: record.taskId, reason });
+        };
+        const staleEvidence = () => taskExecutions.filter(record => record.ok && !recheckEvidence(releaseDir,
+          [...(record.artifacts ?? []), ...(record.checks ?? []).map(check => check.evidence)]))
+          .map(record => record.taskId);
+        const runGate = async () => {
+          emit({ type: 'acceptance/start', summary: 'Running release acceptance.' });
+          const stale = staleEvidence();
+          acceptance = stale.length
+            ? { passed: false, code: 'TASK_EVIDENCE_CHANGED', changedTasks: stale, report: null }
+            : !initialCheckerHash || releaseCheckerHash(releaseDir) !== initialCheckerHash
+              ? { passed: false, code: 'ACCEPTANCE_CHECKER_UNTRUSTED', report: null }
+              : await (typeof options.taskRunner === 'function' && !checkerWasTrusted
+                ? runReleaseAcceptance : runTrustedReleaseAcceptance)(releaseDir, { timeoutMs: options.timeoutMs ?? 90_000 });
+          if (acceptance.passed && acceptance.report?.passed !== true) {
+            acceptance = { ...acceptance, passed: false, code: 'ACCEPTANCE_REPORT_INVALID', error: 'Acceptance report did not state that it passed.' };
           }
+          acceptanceHistory.push(structuredClone(acceptance));
+          if (acceptance.passed) satisfiedGates.add('acceptance_verified');
+          else if (!failedTask) failedTask = { taskId: 'ACCEPTANCE_GATE', status: 'failed',
+            reason: { code: acceptance.code || 'ACCEPTANCE_FAILED' } };
+          emit({ type: 'acceptance/end', passed: acceptance.passed, code: acceptance.code ?? null });
+        };
 
-          const ready = getNextDispatchableTasks(compiledWorkflow, { acceptedTasks: accepted, satisfiedGates });
-          if (!ready.length) break;
-
-          for (const binding of ready) {
+        const issues = workflowIssues(compiledWorkflow);
+        if (issues.length) {
+          failedTask = { taskId: null, status: 'blocked', reason: { code: 'WORKFLOW_NOT_DISPATCHABLE',
+            issues } };
+        }
+        const bindings = issues.length ? [] : compiledWorkflow.bindings;
+        const requestFor = binding => ({
+          taskId: binding.task.id,
+          component: binding.task.component,
+          stage: binding.task.stage,
+          wave: waveByTask.get(binding.task.id) ?? null,
+          title: binding.task.title,
+          owner: binding.routed?.owner ?? null,
+          skillPath: binding.routed?.skillPath ? `handoff/skills/${basename(binding.routed.skillPath)}` : null,
+          inputs: binding.task.inputs,
+          requirementRefs: binding.task.requirementRefs ?? [],
+          ...(binding.task.methodologyEvidence ? { methodologyEvidence: binding.task.methodologyEvidence } : {}),
+          expectedOutputs: binding.task.outputs,
+          acceptanceCriteria: binding.task.acceptanceCriteria,
+          constraints: binding.constraints,
+          prompt: buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt: task.customPrompt || '' }),
+        });
+        for (const binding of bindings) {
+          let boundary = null;
+          if (typeof options.taskRunner === 'function' && typeof options.taskBoundary === 'function') {
+            try { boundary = normalizeExecutionBoundary(options.taskBoundary(requestFor(binding), { releaseDir })); }
+            catch { /* No usable boundary means serial execution. */ }
+          }
+          boundaries.set(binding.task.id, boundary);
+        }
+        const noteWait = (binding, reason) => {
+          const prior = waits.get(binding.task.id) ?? [];
+          if (!prior.some(item => JSON.stringify(item) === JSON.stringify(reason))) {
+            prior.push(reason);
+            waits.set(binding.task.id, prior);
+            emit({ type: 'task/wait', taskId: binding.task.id, reason });
+          }
+        };
+        const executeNode = async binding => {
             const nodeStart = Date.now();
+            const started = new Date(nodeStart).toISOString();
             const waveNum = waveByTask.get(binding.task.id) ?? null;
-            const requestPayload = {
-              taskId: binding.task.id,
-              component: binding.task.component,
-              stage: binding.task.stage,
-              wave: waveNum,
-              title: binding.task.title,
-              owner: binding.routed?.owner ?? null,
-              skillPath: binding.routed?.skillPath ? `handoff/skills/${basename(binding.routed.skillPath)}` : null,
-              inputs: binding.task.inputs,
-              expectedOutputs: binding.task.outputs,
-              acceptanceCriteria: binding.task.acceptanceCriteria,
-              constraints: binding.constraints,
-              prompt: buildTaskNodePrompt(binding, { releaseDir, strategy, customPrompt: task.customPrompt || '' }),
-            };
-            allTraces.push({
-              seq: allTraces.length + 1,
-              at: new Date().toISOString(),
+            const requestPayload = requestFor(binding);
+            const boundary = boundaries.get(binding.task.id);
+            emit({
               type: 'task/dispatch',
               taskId: binding.task.id,
               skillId: requestPayload.owner,
               summary: `Dispatched ${binding.task.id} (${binding.task.component}) -> ${requestPayload.owner}`,
             });
-            options.onEvent?.(allTraces.at(-1));
 
-            let execOut;
-            if (typeof options.taskRunner === 'function') {
-              execOut = await options.taskRunner(requestPayload, { releaseDir, workflow: compiledWorkflow });
-            } else if (binding.task.stage === 'verification' || binding.task.stage === 'requirement' || binding.task.stage === 'delivery') {
-              execOut = { status: 'completed', summary: `Deterministic kernel stage ${binding.task.id} satisfied.` };
-            } else {
-              const run = await runDeepSeekHarnessTask({
-                workspaceDir: releaseDir,
-                homeDir,
-                sessionId: `${task.sessionId || `aisep-${randomUUID().slice(0, 8)}`}-${binding.task.id.toLowerCase()}`,
-                prompt: requestPayload.prompt,
-                env: runEnv,
-                reasoningEffort: task.reasoningEffort || 'low',
-                timeoutMs: options.timeoutMs ?? 15 * 60_000,
-                signal: options.signal,
-                onEvent: (ev) => {
-                  allTraces.push({ ...ev, taskId: binding.task.id, skillId: requestPayload.owner });
-                  options.onEvent?.(allTraces.at(-1));
-                },
-              });
-              execOut = {
-                status: 'completed',
-                summary: (run?.finalResponse || '').slice(0, 400),
-                usage: run?.usage ?? null,
-                model: run?.model ?? null,
-              };
+            let execOut, beforeExecution;
+            let executionError;
+            try {
+              if (requestPayload.expectedOutputs.length) beforeExecution = snapshotEvidenceFiles(releaseDir, requestPayload.expectedOutputs);
+              if (typeof options.taskRunner === 'function') {
+                execOut = await options.taskRunner(requestPayload, { releaseDir, workflow: compiledWorkflow });
+              } else if (!isReady) {
+                executionError = { code: 'TASK_EXECUTOR_UNAVAILABLE' };
+              } else if ((requestPayload.acceptanceCriteria ?? []).length && typeof options.taskVerifier !== 'function') {
+                executionError = { code: 'TASK_VERIFIER_UNAVAILABLE' };
+              } else {
+                const run = await runDeepSeekHarnessTask({
+                  workspaceDir: releaseDir,
+                  homeDir,
+                  sessionId: `${task.sessionId || `aisep-${randomUUID().slice(0, 8)}`}-${binding.task.id.toLowerCase()}`,
+                  prompt: requestPayload.prompt,
+                  env: runEnv,
+                  reasoningEffort: task.reasoningEffort || 'low',
+                  timeoutMs: options.timeoutMs ?? 15 * 60_000,
+                  signal: options.signal,
+                  onEvent: (ev) => emit({ ...ev, taskId: binding.task.id, skillId: requestPayload.owner }),
+                });
+                execOut = { status: 'completed', summary: (run?.finalResponse || '').slice(0, 400),
+                  usage: run?.usage ?? null, model: run?.model ?? null };
+              }
+            } catch (error) {
+              executionError = { code: typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.code)
+                ? error.code : 'TASK_EXECUTION_FAILED' };
             }
 
-            const okNode = execOut?.ok !== false && execOut?.status !== 'failed';
+            const processCompleted = !executionError && execOut?.ok !== false &&
+              (execOut?.status === 'completed' || (execOut?.status === undefined && execOut?.ok === true));
+            let checked = processCompleted ? await inspectTaskEvidence({ releaseDir, request: requestPayload,
+              execution: execOut, verifier: options.taskVerifier, beforeExecution }) : { accepted: false, artifacts: [],
+              acceptanceStatus: 'not_checked', reason: executionError ?? { code: 'TASK_EXECUTION_FAILED' } };
+            if (checked.accepted && boundary && checked.artifacts.some(item => !boundaryAllowsArtifact(boundary, item.path))) {
+              checked = { ...checked, accepted: false, acceptanceStatus: 'failed', reason: { code: 'TASK_ARTIFACT_OUTSIDE_BOUNDARY' } };
+            }
+            const okNode = checked.accepted;
             const nodeUsage = finalizeUsage(mergeUsage({}, execOut?.usage));
             if (nodeUsage) mergeUsage(aggregatedUsage, execOut.usage);
             if (execOut?.model) lastModel = execOut.model;
-            taskExecutions.push({
+            const record = {
               taskId: binding.task.id,
               component: binding.task.component,
               stage: binding.task.stage,
@@ -400,40 +548,134 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
               skillId: requestPayload.owner,
               skillPath: requestPayload.skillPath,
               status: okNode ? 'completed' : 'failed',
+              executionStatus: processCompleted ? 'completed' : ['TASK_EXECUTOR_UNAVAILABLE', 'TASK_VERIFIER_UNAVAILABLE'].includes(executionError?.code) ? 'not_started' : 'failed',
+              acceptanceStatus: checked.acceptanceStatus,
+              executorSource: typeof options.taskRunner === 'function' ? 'injected' : 'deepseek-harness',
+              boundary,
+              queuedAt,
+              waitReasons: waits.get(binding.task.id) ?? [],
+              startedAt: ['TASK_EXECUTOR_UNAVAILABLE', 'TASK_VERIFIER_UNAVAILABLE'].includes(executionError?.code) ? null : started,
+              endedAt: new Date().toISOString(),
               durationMs: Date.now() - nodeStart,
               summary: execOut?.summary || '',
               ...(nodeUsage ? { usage: nodeUsage } : {}),
-              ...(execOut?.artifacts && { artifacts: execOut.artifacts }),
-            });
-            if (!okNode) {
-              failedTask = taskExecutions.at(-1);
-              break;
+              artifacts: checked.artifacts,
+              ...(checked.checks ? { checks: checked.checks } : {}),
+              ...(checked.verifier ? { verifier: checked.verifier } : {}),
+              ...(checked.independence ? { verificationIndependence: checked.independence } : {}),
+              ...(checked.reason ? { reason: checked.reason } : {}),
+            };
+            return record;
+        };
+
+        while (finished.size < bindings.length) {
+          if (options.signal?.aborted) {
+            for (const binding of bindings) if (!finished.has(binding.task.id) && !active.has(binding.task.id))
+              block(binding, { code: 'HARNESS_ABORTED' });
+          }
+          for (const binding of bindings) {
+            if (finished.has(binding.task.id) || active.has(binding.task.id)) continue;
+            const failedDeps = (binding.task.dependsOn ?? []).filter(dep => finished.has(dep) && !accepted.has(dep));
+            if (failedDeps.length) block(binding, { code: 'TASK_DEPENDENCY_FAILED', dependencies: failedDeps });
+          }
+          const gateNeeded = bindings.some(binding => !finished.has(binding.task.id) && !active.has(binding.task.id) &&
+            (binding.constraints.requiredGates ?? []).includes('acceptance_verified'));
+          const beforeGate = bindings.filter(binding => !(binding.constraints.requiredGates ?? []).includes('acceptance_verified'));
+          if (gateNeeded && !acceptance && !active.size && beforeGate.every(binding => accepted.has(binding.task.id))) await runGate();
+
+          for (const binding of bindings) {
+            const id = binding.task.id;
+            if (finished.has(id) || active.has(id)) continue;
+            if (options.signal?.aborted) { block(binding, { code: 'HARNESS_ABORTED' }); continue; }
+            const busyExclusiveResources = new Set([...active.values()].map(item => item.resource).filter(Boolean));
+            const eligibility = isDispatchable(compiledWorkflow, id, { acceptedTasks: accepted, satisfiedGates,
+              runningTasks: active.keys(), busyExclusiveResources });
+            if (!eligibility.dispatchable) {
+              noteWait(binding, { code: 'TASK_CONSTRAINT_WAIT', reasons: eligibility.reasons });
+              continue;
             }
-            accepted.add(binding.task.id);
+            if (active.size >= maxConcurrency) {
+              noteWait(binding, { code: 'TASK_CONCURRENCY_LIMIT', limit: maxConcurrency });
+              continue;
+            }
+            const boundary = boundaries.get(id);
+            const conflict = [...active.entries()].map(([otherId, item]) => ({ otherId, code: boundaryConflict(boundary, item.boundary) }))
+              .find(item => item.code);
+            if (conflict) {
+              noteWait(binding, { code: conflict.code, taskId: conflict.otherId });
+              continue;
+            }
+            const dependencies = (binding.task.dependsOn ?? []).map(dep => finished.get(dep)).filter(Boolean);
+            const evidence = dependencies.flatMap(record => [...(record.artifacts ?? []),
+              ...(record.checks ?? []).map(check => check.evidence)]);
+            if (!recheckEvidence(releaseDir, evidence)) {
+              block(binding, { code: 'TASK_DEPENDENCY_EVIDENCE_CHANGED', dependencies: dependencies.map(item => item.taskId) });
+              continue;
+            }
+            const promise = executeNode(binding).catch(error => ({
+              taskId: id, component: binding.task.component, stage: binding.task.stage,
+              wave: waveByTask.get(id) ?? null, ok: false, status: 'failed', executionStatus: 'failed',
+              acceptanceStatus: 'not_checked', queuedAt, startedAt: null, endedAt: new Date().toISOString(),
+              waitReasons: waits.get(id) ?? [], reason: { code: typeof error?.code === 'string' &&
+                /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.code) ? error.code : 'TASK_EXECUTION_FAILED' },
+            })).then(record => {
+              active.delete(id);
+              remember(record);
+              if (record.ok) {
+                accepted.add(id);
+                for (const gate of binding.task.producesGates ?? []) {
+                  satisfiedGates.add(gate);
+                  emit({ type: 'task/gate_satisfied', taskId: id, gate });
+                }
+              }
+              emit({ type: 'task/end', taskId: id, status: record.status, reason: record.reason ?? null });
+            });
+            active.set(id, { promise, boundary, resource: binding.constraints.resourceLimits?.exclusiveResource });
+          }
+          if (active.size) {
+            await Promise.race([...active.values()].map(item => item.promise));
+            continue;
+          }
+          for (const binding of bindings) if (!finished.has(binding.task.id)) {
+            block(binding, { code: acceptance && !acceptance.passed ? 'TASK_GATE_FAILED' : 'TASK_NOT_DISPATCHABLE',
+              dependencies: (binding.task.dependsOn ?? []).filter(dep => !accepted.has(dep)),
+              gates: (binding.constraints.requiredGates ?? []).filter(gate => !satisfiedGates.has(gate)) });
           }
         }
 
-        if (!acceptance && !failedTask) {
-          acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
+        if (options.signal?.aborted && !failedTask) failedTask = { taskId: null, status: 'blocked', reason: { code: 'HARNESS_ABORTED' } };
+        if (!failedTask) await runGate();
+        if (acceptance?.passed) {
+          const stale = staleEvidence();
+          if (stale.length) {
+            acceptance = { ...acceptance, passed: false, previousReportPassed: true,
+              code: 'TASK_EVIDENCE_CHANGED', changedTasks: stale };
+            failedTask ??= { taskId: 'ACCEPTANCE_GATE', status: 'failed', reason: { code: 'TASK_EVIDENCE_CHANGED', changedTasks: stale } };
+            emit({ type: 'acceptance/invalidated', code: 'TASK_EVIDENCE_CHANGED', changedTasks: stale });
+          }
         }
-        const passed = !failedTask && Boolean(acceptance?.passed) && accepted.size === compiledWorkflow.bindings.length;
+        const bindingOrder = new Map(bindings.map((binding, index) => [binding.task.id, index]));
+        taskExecutions.sort((left, right) => bindingOrder.get(left.taskId) - bindingOrder.get(right.taskId));
+        const passed = !failedTask && Boolean(acceptance?.passed) && accepted.size === bindings.length;
         const sealInfo = passed ? resealVerifiedRelease(releaseDir, acceptance) : null;
         const receipt = {
           harnessId: id,
           track: 'B',
           executionMode: 'workflow-dag',
           strategy,
-          model: lastModel || runtimeInfo.model,
-          workflowSummary: compiledWorkflow.summary,
+          model: lastModel || (typeof options.taskRunner === 'function' ? null : runtimeInfo.model),
+          workflowSummary: compiledWorkflow?.summary ?? null,
           taskExecutions,
+          ...(failedTask ? { failure: failedTask.reason ?? { code: 'WORKFLOW_FAILED' } } : {}),
           usage: finalizeUsage(aggregatedUsage),
           durationMs: Date.now() - startedAt,
           completedAt: new Date().toISOString(),
           passed,
           ...(sealInfo ? sealInfo : {}),
           traceCount: allTraces.length,
-          trace: allTraces.slice(-60),
+          trace: allTraces,
           acceptance,
+          acceptanceHistory,
         };
         writeReceipt(releaseDir, receipt);
         return { ok: passed, ...receipt };
@@ -483,7 +725,7 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
           type: 'acceptance/start',
           summary: 'Running AISEP black-box acceptance gate (node tests/acceptance.mjs)...',
         });
-        acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
+        acceptance = await runTrustedReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
         if (acceptance.passed) break;
         attempt++;
       }

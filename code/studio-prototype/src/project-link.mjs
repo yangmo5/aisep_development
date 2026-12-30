@@ -1,5 +1,5 @@
 const remoteIdPattern = /^p_[A-Za-z0-9][A-Za-z0-9_-]*$/u
-const defaultViews = ['understanding', 'dsl', 'changes', 'knowledge', 'prototype', 'collaboration', 'delivery']
+const defaultViews = ['understanding', 'dsl', 'changes', 'knowledge', 'policy', 'prototype', 'collaboration', 'delivery']
 
 export function readProjectLink(search) {
   const params = new URLSearchParams(search)

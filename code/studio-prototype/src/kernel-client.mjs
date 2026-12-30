@@ -90,10 +90,11 @@ export async function deleteRemote(id) {
     method: 'DELETE',
   })
 }
-export async function createRemote(p, text) {
+export async function createRemote(p, text, signal) {
   const { project } = await api(root, {
     method: 'POST',
     body: { title: p.title || limitProjectTitle(text), titleSource: p.title ? 'user' : 'opening' },
+    signal,
   })
   if (project?.trialBackend !== 'kernel') throw new Error('WRONG_BACKEND')
   return project
@@ -127,9 +128,17 @@ export function workingRequest(body, kernel) {
     : body
 }
 
+export function conversationScope(kernel, actor) {
+  return { session:kernel.session, actor, working:kernel.working ?? null,
+    previewRequestId:kernel.preview?.request ?? null }
+}
+export function requestStatusPath(path, flight) {
+  return `${path}/conversation?requestStatus=${encodeURIComponent(flight.requestId)}&scope=${encodeURIComponent(JSON.stringify(flight.requestScope))}`
+}
+
 export function finishSubmission(project, flight, turn, error) {
   if (project.inFlight?.requestId !== flight.requestId) return project
-  const succeeded = turn && turn.status !== 'blocked' && !error
+  const succeeded = turn?.requestId === flight.requestId && turn.status !== 'blocked' && !error
   const blockedCode = turn?.requestId === flight.requestId && turn.status === 'blocked'
     ? turn.result?.unimplemented?.code
     : null
@@ -143,6 +152,7 @@ export function finishSubmission(project, flight, turn, error) {
     ...project,
     inFlight: null,
     error: error ?? blockedError,
+    requestNotice: succeeded && project.inFlight.stopRequested ? 'committed' : null,
     failed: succeeded ? null : flight,
     sync: flight.requestId,
     drafts: { ...project.drafts, [flight.owner]: draft },
@@ -249,7 +259,7 @@ export function issue(code, t) {
     NO_PREVIEW: ['这份预览已结束，请重新载入。', 'This preview has ended. Reload the project.'],
     UNIMPLEMENTED_CHANGE: ['还有未落实的要求。解决或撤回后再生成应用。', 'Resolve or withdraw the outstanding changes before generating the app.'],
     STALE_CARD: ['问题已更新，请重新载入后作答。', 'Questions changed. Reload and answer again.'],
-    STALE_REFERENCE: ['引用已变动，请在原型中重新选择。', 'Select the changed record again.'],
+    STALE_REFERENCE: ['引用已过期或目标不可用，请重新选择或移除引用。', 'The reference expired or its target is unavailable. Reselect or remove it.'],
     TARGET: [
       '这条记录已不可用，请重新选择。',
       'This record is no longer available. Select another one.',
@@ -279,6 +289,22 @@ export function issue(code, t) {
       '独立检查发现业务结果与预期不一致。',
       'Independent checks found a mismatch between expected and observed results.',
     ],
+    DELIVERY_NATIVE_EXPECTATIONS_UNRESOLVED: [
+      '当前版本仍有未对齐的独立检查分歧，请先在对话中修正规则后再生成本机应用。',
+      'This version still has unresolved independent check disagreements. Align the rules in chat before generating a local app.',
+    ],
+    DELIVERY_NATIVE_EXPECTATIONS_UNTRUSTED: [
+      '独立检查基线尚未验证，无法生成本机应用。',
+      'Independent check evidence is unverified; local app generation is blocked.',
+    ],
+    DELIVERY_NATIVE_EXPECTATION_DUPLICATED: [
+      '独立检查样例与规则来源重合，请重新核验后再生成本机应用。',
+      'Independent check scenarios overlap the rule source. Re-verify before generating a local app.',
+    ],
+    DELIVERY_NATIVE_EXTERN_UNAVAILABLE: [
+      '本机应用暂不支持包含外部扩展函数的规则，请改用工程生成。',
+      'Local app export does not support external functions; use engineering build instead.',
+    ],
     OUTPUT_TRUNCATED: [
       '这次生成达到长度上限，没能返回完整结果。',
       'The generated response hit its length limit and was cut off.',
@@ -302,7 +328,8 @@ export function issue(code, t) {
       'This page can no longer be resumed. Submitting again will recheck the rules.',
     ],
     MODEL_ERROR: ['模型请求中断。', 'The model request stopped.'],
-    CANCELLED: ['已暂停等待。你可以稍后重新发送或刷新查看进度。', 'Stopped waiting. You can resend or reload to check progress.'],
+    CANCELLED: ['已暂停等待。请刷新检查服务器的实际结果。', 'Stopped waiting. Reload to check the server outcome.'],
+    REQUEST_STOPPED: ['已停止本轮处理，已发出的模型请求可能仍在完成。', 'This turn has stopped. A model request already sent may still finish.'],
     INTERRUPTED: ['未收到完整结果。', 'No complete response was received.'],
     TRANSLATION_FAILED: ['翻译未完成，已保留原文。', 'Translation failed. Original text kept.'],
     'project-title-too-long': ['项目名称最多 32 个字。', 'Use at most 32 characters.'],

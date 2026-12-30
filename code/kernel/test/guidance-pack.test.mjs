@@ -290,11 +290,9 @@ test('Sample 1 deterministic retrieval hits security_review, enterprise_workflow
   assert.equal(pack.slices.uiHints.accent, 'indigo');
 
   const contractRuleText = pack.slices.contractRules.map((r) => `${r.sourceId}:${r.text}`).join('\n');
-  assert.match(contractRuleText, /security_review:independent-reviews/u);
-  assert.match(contractRuleText, /重复提交/u);
-  assert.match(contractRuleText, /互不可见|严禁泄露/u);
-  assert.match(contractRuleText, /分歧/u);
-  assert.match(contractRuleText, /终态锁定/u);
+  // The source is retained, but a matched template is not itself a policy.
+  assert.ok(pack.layers.L2.matchedClauses.some((c) => c.clauseId === 'security_review:independent-reviews'));
+  assert.match(contractRuleText, /已确定.*条件/u);
   assert.ok(
     pack.slices.contractRules.some((r) => r.sourceId.includes('scoped-visibility') || r.sourceId === 'security_review'),
     'contractRules must carry scoped-visibility rule',
@@ -305,9 +303,8 @@ test('Sample 1 deterministic retrieval hits security_review, enterprise_workflow
   );
 
   const verifyText = pack.slices.verificationChecks.map((v) => `${v.sourceId}:${v.text}`).join('\n');
-  assert.match(verifyText, /双盲|互不可见/u);
-  assert.match(verifyText, /重复提交/u);
-  assert.match(verifyText, /终态/u);
+  assert.match(verifyText, /原话和真实实答/u);
+  assert.match(verifyText, /暂定项.*不是用户决定/u);
 
   // Strict slice budgets
   assert.ok(pack.slices.intakeChecks.length <= 4);

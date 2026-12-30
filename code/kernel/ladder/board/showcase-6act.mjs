@@ -1623,12 +1623,17 @@ export async function runSixActShowcase({ outputDir, keepRunning = false, port =
     // Also export V5 release into Studio's own exports/ directory and copy its verified acceptance check
     // so Studio's 交付 tab displays the matching verified V5 package directly!
     const currentV5 = trial.view().kernel.working;
+    // Isolated showcase: the review and confirmation below are simulated, not user approval.
+    const exportReview = (await trial.action({ method:'export', session:trial.view().kernel.session,
+      number:currentV5.revision, hash:currentV5.hash, reviewOnly:true })).deliveryReview;
     const studioV5Receipt = await trial.action({
       method: 'export',
       session: trial.view().kernel.session,
       confirmed: true,
       number: currentV5.revision,
       hash: currentV5.hash,
+      defaultsApproval: { confirmed:true, version:exportReview.version, hash:exportReview.hash,
+        reviewDigest:exportReview.digest, reviewedIds:exportReview.items.map(item => item.id) },
       requestId: 'act6-export-v5',
     });
     const studioAcc = spawnSync(process.execPath, ['tests/acceptance.mjs'], {

@@ -2,10 +2,8 @@ import { trialDrafts } from '../../shared/studio/kernel-drafts.js'
 
 export const workspaceGroups = [
   { id: 'prototype', label: ['原型', 'Prototype'], views: ['prototype'] },
-  { id: 'dsl', label: ['8 元组 DSL', '8-Tuple DSL'], views: ['dsl', 'understanding', 'changes'] },
-  { id: 'collaboration', label: ['多 Agent 协作', 'Multi-Agent'], views: ['collaboration'] },
-  { id: 'knowledge', label: ['知识与技能', 'Knowledge & Skills'], views: ['knowledge'] },
-  { id: 'policy', label: ['系统策略', 'Policy'], views: ['policy'] },
+  { id: 'dsl', label: ['规格', 'Specification'], views: ['dsl', 'understanding', 'changes', 'knowledge', 'policy'] },
+  { id: 'collaboration', label: ['执行', 'Execution'], views: ['collaboration'] },
   { id: 'delivery', label: ['交付', 'Delivery'], views: ['delivery'] },
 ]
 
@@ -25,9 +23,12 @@ export function openWorkspaceView(state, view, selection) {
   const { view: previous, opened, focuses, trail } = state
   const rules = groupForView(view) === 'dsl'
   const detail = rules && view !== 'dsl'
+  const configViews = ['knowledge', 'policy']
   let nextTrail = []
   if (detail && view === previous) nextTrail = trail
-  else if (detail && groupForView(previous) === 'dsl') {
+  else if (detail && configViews.includes(view) && configViews.includes(previous)) {
+    nextTrail = trail.length ? trail : [{ view: 'dsl', focus: focuses.dsl }]
+  } else if (detail && groupForView(previous) === 'dsl') {
     nextTrail = [...trail.filter((entry) => entry.view !== view && entry.view !== previous),
       { view: previous, focus: focuses[previous] }]
   } else if (detail) {

@@ -73,7 +73,7 @@ test('assessTurnStrategy: direct QA, single-hop style, and no false triggers fro
   assert.equal(simpleInitial.shape, 'single-hop');
 });
 
-test('assessTurnStrategy: auto grill-me on ambiguity and unaddressed in-flight records', () => {
+test('assessTurnStrategy: ambiguity triggers clarification, an unrelated total does not', () => {
   const vagueInitial = assessTurnStrategy({ text: '帮我做个协作系统' });
   assert.equal(vagueInitial.triggerGrillMe, true);
   assert.equal(vagueInitial.shape, 'clarify-gate');
@@ -86,9 +86,9 @@ test('assessTurnStrategy: auto grill-me on ambiguity and unaddressed in-flight r
     previous: prev,
     historyScope: { existingRecordCount: 5 },
   });
-  assert.equal(legacyUnstated.triggerGrillMe, true);
+  assert.equal(legacyUnstated.triggerGrillMe, false);
   assert.equal(legacyUnstated.triggerBoost, true);
-  assert.ok(legacyUnstated.activeStrategies.includes('grill-me'));
+  assert.ok(!legacyUnstated.reasons.some(reason => reason.includes('在途记录')));
   assert.ok(legacyUnstated.activeStrategies.includes('boost'));
 
   // Explicit disposition avoids grill-me.
@@ -112,14 +112,14 @@ test('assessTurnStrategy: auto grill-me on ambiguity and unaddressed in-flight r
 test('assessTurnStrategy: auto plan-gate on high blast radius, disabled after approvedPlan, and auto boost on priorFailure/multi-role', () => {
   const prev = { contract: makeMultiRoleContract() };
 
-  // With existing records, omitting disposition triggers clarify-gate first; stating disposition proceeds to plan-gate
+  // A total does not establish which historical records are affected.
   const unstatedImpact = assessTurnStrategy({
     text: '引入审批流程并调整多角色可见范围',
     previous: prev,
     historyScope: { existingRecordCount: 5 },
     enablePlanGate: true,
   });
-  assert.equal(unstatedImpact.shape, 'clarify-gate');
+  assert.equal(unstatedImpact.shape, 'plan-gate');
   assert.equal(unstatedImpact.triggerPlanGate, true);
 
   const highImpact = assessTurnStrategy({
@@ -133,7 +133,7 @@ test('assessTurnStrategy: auto plan-gate on high blast radius, disabled after ap
   assert.equal(highImpact.shape, 'plan-gate');
   assert.ok(highImpact.activeStrategies.includes('plan'));
   assert.ok(highImpact.activeStrategies.includes('boost'));
-  assert.ok(highImpact.reasons.some(r => r.includes('5 条存量记录')));
+  assert.ok(highImpact.reasons.every(r => !r.includes('5 条存量记录')));
 
   // Same request without enablePlanGate does not pause on plan-gate, runs boost dynamic-dag.
   const noGate = assessTurnStrategy({
@@ -216,9 +216,11 @@ test('pipeline autonomous routing: auto plan-gate, approvedPlan continuation, au
   assert.equal(gateResult.signals.existingRecordCount, 5);
   assert.deepEqual(gateResult.planProposal.strategyReasons, gateResult.strategyReasons);
   const gateLedger = gateResult.ledger;
-  assert.equal(gateLedger[0].edgeType, 'gate');
-  assert.deepEqual(gateLedger[0].reusedArtifacts, ['contract', 'data']);
-  assert.equal(gateLedger[0].strategyDecision.shape, 'plan-gate');
+  // Scope analysis may be recorded before the approval gate; verify the gate itself.
+  const gateEntry = gateLedger.find(entry => entry.agent === 'coordinator' && entry.kind === 'route' && entry.edgeType === 'gate');
+  assert.ok(gateEntry);
+  assert.deepEqual(gateEntry.reusedArtifacts, ['contract', 'data']);
+  assert.equal(gateEntry.strategyDecision.shape, 'plan-gate');
 
   // 2. Re-running with approvedPlan bypasses plan-gate and automatically uses boost effort
   const seenEfforts = [];
@@ -257,8 +259,8 @@ test('pipeline autonomous routing: auto plan-gate, approvedPlan continuation, au
   assert.equal(resumed.strategyDecision.shape, 'dynamic-dag');
   assert.equal(resumed.strategyDecision.triggerPlanGate, false);
   assert.equal(resumed.strategyDecision.triggerBoost, true);
-  // Epoch 2 keeps initial boost contract drafting at 'low' effort to prevent thinking-token truncation, while expectation runs at 'high'
-  assert.equal(seenEfforts.find(e => e.stage === 'contract')?.effort, 'low');
+  // Structural drafting and independent verification both receive high preferences.
+  assert.equal(seenEfforts.find(e => e.stage === 'contract')?.effort, 'high');
   assert.equal(seenEfforts.find(e => e.stage === 'contract')?.hasPlan, true);
   assert.equal(seenEfforts.find(e => e.stage === 'expectation')?.effort, 'high');
   const routeEntry = resumed.ledger.find(e => e.agent === 'coordinator' && e.kind === 'route');

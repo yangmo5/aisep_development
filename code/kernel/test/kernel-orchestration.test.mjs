@@ -205,11 +205,19 @@ test('the confirmed export graph uses the adopted version and keeps old conversa
     assert.equal(delivery.reason,'DELIVERY_TARGET_UNKNOWN');
     assert.equal(delivery.source,'kernel');
     assert.equal(delivery.events.find(event => event.type === 'decision').source,'kernel');
-    const [assemble,pkg,check,deliver] = delivery.nodes;
-    assert.deepEqual(delivery.nodes.map(node => node.stage),['assemble','package','checkPackage','deliver']);
+    assert.deepEqual(delivery.nodes.map(node => node.taskId),
+      ['assemble','package','checkPackage','handoff','acceptance.native','checkFinal','authorization','deliver']);
+    const byTask = Object.fromEntries(delivery.nodes.map(node => [node.taskId,node]));
+    const { assemble,package:pkg,checkPackage:check,handoff,'acceptance.native':acceptance,checkFinal,authorization,deliver } = byTask;
     assert.deepEqual(pkg.dependsOn,[assemble.id]);
     assert.deepEqual(new Set(check.dependsOn),new Set([assemble.id,pkg.id]));
-    assert.deepEqual(new Set(deliver.dependsOn),new Set([check.id,pkg.id]));
+    assert.ok(handoff.dependsOn.includes(pkg.id));
+    assert.ok(acceptance.dependsOn.includes(check.id) && acceptance.dependsOn.includes(handoff.id));
+    assert.ok(checkFinal.dependsOn.includes(acceptance.id));
+    assert.ok(authorization.dependsOn.includes(checkFinal.id));
+    assert.ok(deliver.dependsOn.includes(authorization.id) && deliver.dependsOn.includes(pkg.id));
+    assert.equal(delivery.deliveryEvidence.acceptance.status,'passed');
+    assert.equal(delivery.deliveryEvidence.acceptance.executions,1);
     assert.ok(delivery.nodes.every(node => node.executor === 'kernel' && node.tokens === undefined));
     assert.doesNotMatch(JSON.stringify(delivery),/PRIVATE|[A-Za-z]:[\\/]/);
     assert.equal(calls,0);
@@ -233,8 +241,9 @@ test('the confirmed export graph uses the adopted version and keeps old conversa
     assert.equal(aborted.status,'failed');
     assert.ok(aborted.nodes.some(node => node.status === 'failed'));
     const withheld = aborted.nodes.find(node => node.stage === 'deliver');
-    assert.equal(withheld.status,'blocked');
-    assert.equal(withheld.startedAt,undefined);
+    assert.equal(withheld.status,'failed');
+    assert.ok(withheld.startedAt);
+    assert.equal(aborted.deliveryEvidence.acceptance.status,'passed');
     assert.equal(calls,1);
   });
 

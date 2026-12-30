@@ -162,7 +162,7 @@ test('Epoch3-RC1: targetless insert + cross-entity update returns inserted row i
   assert.equal(strictKernel.query('listDispositions', aud).rows.length, 0);
 });
 
-test('Epoch3-RC2a: E1 domain-modified existing-record preservation phrases bypass grill-me while unstated changes still trigger', () => {
+test('Epoch3-RC2a: explicit preservation is recognized and a record total alone does not determine impact', () => {
   const prev = { contract: crossWriteParentChildContract() };
   const explicitCases = [
     '新增一条规则：单笔支出上限 50000，已有收支记录和攒钱目标保持原样不动。',
@@ -178,17 +178,18 @@ test('Epoch3-RC2a: E1 domain-modified existing-record preservation phrases bypas
     assert.notEqual(strat.shape, 'clarify-gate');
   }
 
-  const unsafeCases = [
+  const unstatedCases = [
     '新增一条规则：单笔支出上限 50000。',
     '新增一条规则：单笔支出上限 50000，其他模块保持原样不动。',
     '把状态流转改成必须审批，原有权限保持不变。',
     '保留现有数据结构，把上限改成 50000。',
     '给现有单据加一个必填备注字段。',
   ];
-  for (const text of unsafeCases) {
+  for (const text of unstatedCases) {
     const strat = assessTurnStrategy({ text, previous: prev, historyScope: { existingRecordCount: 3 } });
     assert.equal(strat.signals.hasExplicitDisposition, false, `expected hasExplicitDisposition=false for: ${text}`);
-    assert.equal(strat.triggerGrillMe, true, `expected triggerGrillMe=true for: ${text}`);
+    assert.equal(strat.signals.existingRecordCount, 3);
+    assert.equal(strat.triggerGrillMe, false, `a total alone does not prove an affected record: ${text}`);
   }
 });
 
@@ -216,7 +217,8 @@ test('Epoch3-RC2b: negated multi-role phrases on cold start do not false-trigger
     previous: { contract: crossWriteParentChildContract() },
     historyScope: { existingRecordCount: 2 },
   });
-  assert.equal(removeApproval.triggerGrillMe, true);
+  assert.equal(removeApproval.signals.isStructuralRisk, true);
+  assert.equal(removeApproval.triggerGrillMe, false);
 });
 
 test('Epoch3-RC4: single-arg and/or compiles cleanly and preserves arity/type guardrails', () => {
@@ -631,8 +633,8 @@ test('Epoch3-RC10: usage meter keeps lockEffort and JSON SyntaxError retries at 
     await ask('contract', 'p', { failure: "SyntaxError: Expected ',' or '}' after property value in JSON at position 2586" }, 1, { effort: 'low' });
     // 2. Explicit lockEffort:true keeps wave retry low even on semantic failure
     await ask('contract', 'p', { failure: { code: 'REPLAY_FAILED' } }, 1, { effort: 'low', lockEffort: true });
-    // 3. Normal non-locked semantic failure still escalates to high
-    await ask('contract', 'p', { failure: { code: 'CONTRACT' } }, 1, { effort: 'low' });
+    // 3. A semantic retry explicitly permitting adaptation still escalates to high
+    await ask('contract', 'p', { failure: { code: 'CONTRACT' } }, 1, { effort: 'low', lockEffort: false });
     assert.deepEqual(seen, ['low', 'low', 'high']);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
@@ -642,8 +644,9 @@ test('Epoch3-RC10: usage meter keeps lockEffort and JSON SyntaxError retries at 
 test('Epoch3-RC11 & RC12: wave 2..N retryPrompt + RC1 id hint + WAVE_ENTITIES_MISSING guard, and kernel-trial lockEffort passthrough', async () => {
   // 1. Verify kernel-trial.mjs forwards lockEffort and responseFormat to send()
   const trialSrc = readFileSync(fileURLToPath(new URL('../../server/core/kernel-trial.mjs', import.meta.url)), 'utf8');
-  assert.match(trialSrc, /const ask=\(kind,instruction,data,retry=0,\{parallel=false,effort,lockEffort=false,responseFormat,parentId,onCallId\}=\{\}\)=>/u);
-  assert.match(trialSrc, /\.\.\.\(lockEffort && \{lockEffort:true\}\), \.\.\.\(responseFormat && \{responseFormat\}\)/u);
+  assert.match(trialSrc, /const ask=\(kind,instruction,data,retry=0,\{parallel=false,effort,lockEffort,responseFormat,parentId,onCallId,onCallEnd,effortDecision\}=\{\}\)=>/u);
+  assert.match(trialSrc, /\.\.\.\(effortDecision && \{effortDecision\}\)/u);
+  assert.match(trialSrc, /\.\.\.\(typeof lockEffort === 'boolean' && \{lockEffort\}\), \.\.\.\(responseFormat && \{responseFormat\}\)/u);
 
   // 2. Multi-wave Wave 2 retry: attempt 1 has RC1 id mismatch -> retry gets retryPrompt + RC1 hint;
   // attempt 2 omits wave.entities -> WAVE_ENTITIES_MISSING; attempt 3 emits full delta -> passes!

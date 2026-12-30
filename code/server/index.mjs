@@ -32,12 +32,15 @@ import { readKernelKnowledge } from './core/kernel-knowledge-library.mjs';
 import { readKernelRuns } from './core/kernel-orchestration.mjs';
 import { readKernelSources } from './core/kernel-source-library.mjs';
 import { createKernelTrial } from './core/kernel-trial.mjs';
+import { version as readKernelVersion } from '../kernel/gen/change.mjs';
 import {
   canAutoUpdateTitle,
   extractContractSummary,
+  projectTitleForWorkingVersion,
   sanitizeSummarizedTitle,
   summarizeProjectTitle,
 } from './core/project-title-summarizer.mjs';
+import { trackedTitleClient } from './core/project-title-usage.mjs';
 import { configureTrialBackend, trialBackend } from './core/trial-backend-storage.mjs';
 import { createModelRegistry } from './model-registry.mjs';
 import { loadRuntimePolicy, saveRuntimePolicy } from './policy.mjs';
@@ -251,8 +254,10 @@ export function createApp(options = {}) {
   const titleModelClient = injectedTitleClient
     ? options.titleModelClient
     : (!offlineDemo && !injectedModelClient && config.apiKey
-      ? createModelClient(config, { timeoutMs: 12_000, maxRetries: 1 })
+      ? createModelClient(config, { timeoutMs: 12_000, maxRetries: 0 })
       : null);
+  const titleMode = ['local', 'first-prompt', 'all-prompts'].includes(env.AISEP_TITLE_MODE)
+    ? env.AISEP_TITLE_MODE : injectedTitleClient ? 'all-prompts' : 'local';
   const modelConfigured = offlineDemo ? false : (injectedModelClient ? Boolean(modelClient) : Boolean(config.apiKey));
   const modelName = options.modelName || (modelClient && typeof modelClient.model === 'string' && modelClient.model) || config.model;
   const baseUrlHost = modelInfo(config).baseUrlHost;
@@ -308,6 +313,7 @@ export function createApp(options = {}) {
       const modelMeta = modelRegistry.get(modelName);
       kernelTrials.set(pid, createKernelTrial(store.projectDir(pid), {
         authoring: options.kernelAuthoring,
+        ...(options.nativePresentation !== undefined && { nativePresentation: options.nativePresentation }),
         modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
         orchestration: !offlineDemo && (options.orchestration ?? !injectedModelClient),
         modelId: modelName,
@@ -321,7 +327,7 @@ export function createApp(options = {}) {
     return kernelTrials.get(pid);
   }
 
-  function applyProjectTitleUpdate(pid, { title, source = 'ai', provider = null } = {}) {
+  function applyProjectTitleUpdate(pid, { title, source = 'ai', provider = null, requestId = null } = {}) {
     const project = store.readProject(pid);
     if (!project || !canAutoUpdateTitle(project)) return project;
     const normalized = sanitizeSummarizedTitle(title) || normalizePrototypeTitle(title);
@@ -332,10 +338,23 @@ export function createApp(options = {}) {
       title: normalized,
       titleSource: source,
       titleProvider: provider ?? null,
+      titleBasisRequestId: requestId,
       titleMessageSeqs: [],
       titleUpdatedAt: nowIso(),
       updatedAt: nowIso(),
     }));
+  }
+
+  function displayProjectTitle(project, current = undefined, turns = undefined) {
+    if (!project || !['ai', 'provider', 'prototype'].includes(project.titleSource) || project.titleBasisRequestId) return project;
+    const directory = store.projectDir(project.id);
+    const journal = turns ?? readTurnsReadOnly(directory);
+    try {
+      const spec = current === undefined ? readKernelVersion(path.join(directory, 'kernel', 'working.sqlite')) : current;
+      return projectTitleForWorkingVersion(project, journal, spec);
+    } catch {
+      return project;
+    }
   }
 
   async function refreshProjectTitleAfterTurn(pid, trial, turn, latestText = '') {
@@ -345,8 +364,10 @@ export function createApp(options = {}) {
       return store.updateProject(pid, (current) => ({ ...current, updatedAt: nowIso() }));
     }
     let contractSummary = null;
+    let current = null;
     try {
       const view = trial.view();
+      current = view?.kernel?.current ?? null;
       contractSummary = extractContractSummary(view?.kernel?.current ? {
         contract: view.kernel.current,
         labels: view.kernel.labels,
@@ -354,17 +375,29 @@ export function createApp(options = {}) {
     } catch {
       contractSummary = null;
     }
+    // Once there is an adopted version, later clarification, failed work and
+    // previews do not rename it. An explicit user rename remains untouched.
+    if (current && !turn?.initial) {
+      const updated = store.updateProject(pid, (value) => ({ ...value, updatedAt: nowIso() }));
+      return displayProjectTitle(updated, current, trial.turns());
+    }
+    const turns = trial.turns();
+    const initialIndex = current && turn?.initial ? turns.findIndex((item) => item.requestId === turn.requestId) : -1;
+    const effectiveTitleMode = project.titlePreference === 'ai' ? 'all-prompts' : titleMode;
+    const askTitle = effectiveTitleMode === 'all-prompts' ||
+      (effectiveTitleMode === 'first-prompt' && turns.find(item => item.text?.trim())?.requestId === turn?.requestId);
     const summarized = await summarizeProjectTitle({
       currentTitle: project.title,
       titleSource: project.titleSource,
-      turns: trial.turns(),
+      turns: initialIndex >= 0 ? turns.slice(0, initialIndex + 1) : turns,
       latestTurn: turn,
       latestText: latestText || turn?.text || '',
       contractSummary,
-      modelClient: titleModelClient,
+      modelClient: askTitle ? trackedTitleClient(titleModelClient, { projectDir:store.projectDir(pid),
+        requestId:turn?.requestId, mode:injectedTitleClient ? 'simulated' : 'live' }) : null,
     });
     if (summarized?.title) {
-      return applyProjectTitleUpdate(pid, summarized);
+      return applyProjectTitleUpdate(pid, { ...summarized, requestId: turn?.requestId });
     }
     return store.updateProject(pid, (current) => ({ ...current, updatedAt: nowIso() }));
   }
@@ -416,7 +449,8 @@ export function createApp(options = {}) {
   }
 
   function handleListProjects(res) {
-    const all = store.listProjects().map((project) => {
+    const all = store.listProjects().map((storedProject) => {
+      const project = displayProjectTitle(storedProject);
       const dir = store.projectDir(project.id);
       const isKernel = trialBackend(dir) === 'kernel';
       const titleZh = ['prototype', 'provider', 'ai'].includes(project.titleSource) && /[a-z]/iu.test(project.title)
@@ -505,9 +539,13 @@ export function createApp(options = {}) {
     const existing = requireProject(pid);
     const body = await readJsonBody(req);
     if (body?.autoTitle === true) {
+      const displayed = displayProjectTitle(existing);
       const unlocked = store.updateProject(pid, (current) => ({
         ...current,
+        title: displayed.title,
         titleSource: 'ai',
+        titlePreference: 'ai',
+        titleBasisRequestId: null,
         titleUpdatedAt: nowIso(),
         updatedAt: nowIso(),
       }));
@@ -515,7 +553,9 @@ export function createApp(options = {}) {
       if (trialBackend(dir) === 'kernel') {
         const trial = kernelForProject(pid);
         const turns = trial.turns();
-        const latestTurn = turns.at(-1) ?? null;
+        const latestTurn = trial.view()?.kernel?.current
+          ? turns.find((turn) => turn.initial) ?? null
+          : turns.at(-1) ?? null;
         if (latestTurn) {
           const refreshed = await refreshProjectTitleAfterTurn(pid, trial, latestTurn, latestTurn.text || '');
           return sendJson(res, 200, { ok: true, project: refreshed || unlocked });
@@ -537,6 +577,7 @@ export function createApp(options = {}) {
       title,
       titleSource: 'user',
       titleProvider: null,
+      titleBasisRequestId: null,
       titleMessageSeqs: [],
       titleUpdatedAt: nowIso(),
       updatedAt: nowIso(),
@@ -988,7 +1029,13 @@ export function createApp(options = {}) {
             if (endpoint === 'workbench') return sendJson(res, 200, trial.view());
             if (endpoint === 'conversation') {
               if (url.searchParams.has('progress')) return sendJson(res, 200, trial.progress(url.searchParams.get('progress')));
-              const latestProject = store.readProject(pid) || project;
+              if (url.searchParams.has('requestStatus')) {
+                requireSameOrigin(req);
+                let scope;
+                try { scope = JSON.parse(url.searchParams.get('scope')); } catch { throw new HttpError(400, 'Invalid request scope.', 'REQUEST_SCOPE'); }
+                return sendJson(res, 200, trial.requestStatus(url.searchParams.get('requestStatus'), scope));
+              }
+              const latestProject = displayProjectTitle(store.readProject(pid) || project, trial.view()?.kernel?.current, trial.turns());
               return sendJson(res, 200, {
                 turns: trial.turns(),
                 projectTitle: latestProject.title,
@@ -1007,10 +1054,14 @@ export function createApp(options = {}) {
           }
           if (method === 'POST' && endpoint === 'conversation') {
             const reqBody = await readJsonBody(req);
+            if (reqBody?.method === 'stop') {
+              requireSameOrigin(req);
+              return sendJson(res, 200, trial.stopRequest(reqBody.requestId, reqBody.requestScope));
+            }
             const hadTurn = Boolean(reqBody?.requestId && trial.turns().some((t) => t.requestId === reqBody.requestId));
             const turn = await trial.submit(reqBody);
             const updated = hadTurn
-              ? store.readProject(pid)
+              ? displayProjectTitle(store.readProject(pid), trial.view()?.kernel?.current, trial.turns())
               : await refreshProjectTitleAfterTurn(pid, trial, turn, reqBody?.text || turn?.text || '');
             return sendJson(res, 200, {
               turn,
@@ -1110,6 +1161,7 @@ export function createApp(options = {}) {
     modelConfigured,
     baseUrlHost,
     store,
+    displayProjectTitle,
     state,
     recover: () => [],
     listen,

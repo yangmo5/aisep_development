@@ -113,10 +113,10 @@ test('a recorded reply can accompany a question or an initial version, and ordin
   assert.equal(replyForTurn(card, working, en), answer)
   assert.equal(replyForTurn({ ...card, result: { ...card.result, message: '' } }, working, zh), '有一条规则想和你确认。')
   const initial = { requestId: 'initial', status: 'prototype', result: { message: answer } }
-  // User mode wraps initial prototype reply in structuredPrototypeReply; developer mode keeps it verbatim
-  assert.equal(replyForTurn(initial, working, en), 'Your interactive prototype V1 is ready on the right:\n\n' + answer)
+  // The recorded business answer remains visible alongside the actual current version.
+  assert.equal(replyForTurn(initial, working, en), 'The V1 prototype is ready to try on the right.\n\n' + answer)
   assert.equal(replyForTurn(initial, working, en, [], { developer: true }), answer)
-  assert.match(replyForTurn({ ...initial, result: {} }, working, zh), /第一版.*原型|第一版可以试了/u)
+  assert.match(replyForTurn({ ...initial, result: {} }, working, zh), /V1.*原型.*右侧.*试用/u)
   assert.equal(replyForTurn({ status: 'answered', result: { message: answer } }, working, en), answer)
 })
 
@@ -126,10 +126,12 @@ test('blocked turns and failed verification keep their factual feedback', () => 
     unimplemented: { quotes: ['允许其他人查看'], revision: 1 },
   } }
   const reply = replyForTurn(failed, pending, zh)
-  assert.match(reply, /还没能实现「允许其他人查看」/u)
+  assert.match(reply, /未落实.*未生效/u)
+  assert.match(reply, /保留 V1 和试用记录/u)
+  assert.doesNotMatch(reply, /允许其他人查看/u) // The outstanding-change disclosure retains the exact text.
   assert.doesNotMatch(reply, /已确认|已成功/u)
   assert.doesNotMatch(replyForTurn({ ...failed, result: { message: failed.result.message } }, working, zh), /已确认|已成功/u)
   const unverified = { status: 'prototype', result: { message: '所有检查均已通过。', verification: { aligned: false } } }
-  assert.match(replyForTurn(unverified, working, zh), /实测结果和预期不同/u)
+  assert.match(replyForTurn(unverified, working, zh), /尚未通过核对/u)
   assert.doesNotMatch(replyForTurn(unverified, working, zh), /所有检查均已通过/u)
 })

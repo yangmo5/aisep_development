@@ -59,7 +59,7 @@ export function createKernelHttp({ contract, filename, uiFile, actors = {}, now,
     const token = /(?:^|;\s*)aisep_session=([\w-]+)(?:;|$)/u.exec(req.headers.cookie ?? '')?.[1];
     const actor = sessions.get(token);
     if (!actor) return fail(res, 401, 'SESSION_REQUIRED');
-    if (req.method === 'GET' && pathname === '/api/caps') return send(res, 200, kernel.caps(actor));
+    if (req.method === 'GET' && pathname === '/api/caps') return send(res, 200, { ...kernel.caps(actor), roles: Array.isArray(actor.roles) ? [...actor.roles] : [] });
     const match = /^\/api\/(q|cmd)\/([A-Za-z][A-Za-z0-9_]*)$/u.exec(pathname);
     if (!match) return fail(res, 404, 'NOT_FOUND');
     const [, kind, id] = match;

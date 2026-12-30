@@ -96,7 +96,10 @@ function cleanStrategyDecision(decision) {
     ? [...new Set(decision.reasons.map(item => cleanText(item, 160)).filter(Boolean))].slice(0, 8)
     : [];
   if (!shape && !topology && !activeStrategies.length && !reasons.length) return null;
-  return { shape, ...(topology && { topology }), activeStrategies, reasons };
+  const source = ['model', 'heuristic', 'kernel'].includes(decision.source) ? decision.source : undefined;
+  const semanticRoute = ['direct', 'clarify', 'plan', 'rule', 'structure'].includes(decision.semanticRoute) ? decision.semanticRoute : undefined;
+  const previousShape = VALID_SHAPES.has(decision.previousShape) ? decision.previousShape : undefined;
+  return { shape, ...(topology && { topology }), ...(source && { source }), ...(semanticRoute && { semanticRoute }), ...(previousShape && { previousShape }), activeStrategies, reasons };
 }
 
 function cleanEdgeType(edgeType) {

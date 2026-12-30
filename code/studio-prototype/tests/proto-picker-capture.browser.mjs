@@ -59,18 +59,23 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   <script type="module">
     import { renderCaptureToDataUrl } from '/proto-capture.mjs'
     window.__picked = []
+    window.__hover = null
+    window.__checks = []
     window.__captured = null
     window.__rendered = null
     const frame = document.getElementById('sandbox')
     window.addEventListener('message', async (ev) => {
       if (ev.source !== frame.contentWindow) return
       if (ev.data?.type === 'aisep:picked') window.__picked.push(ev.data)
+      if (ev.data?.type === 'aisep:pick-hover') window.__hover = ev.data
+      if (ev.data?.type === 'aisep:pick-check-result') window.__checks.push(ev.data)
       if (ev.data?.type === 'aisep:captured') {
         window.__captured = ev.data
         window.__rendered = await renderCaptureToDataUrl(ev.data, { scale: 1 })
       }
     })
     window.__setPick = (active) => frame.contentWindow.postMessage({ type: 'aisep:pick', active }, '*')
+    window.__checkPick = (seq, token) => frame.contentWindow.postMessage({ type: 'aisep:pick-check', seq, token }, '*')
     window.__capture = (rect = null) => {
       window.__rendered = null
       frame.contentWindow.postMessage({ type: 'aisep:capture', seq: 1, rect }, '*')
@@ -116,13 +121,11 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   await page.evaluate(() => window.__setPick(true))
   await frame.locator('#topBtn').hover()
   assert.equal(await frame.locator('body').innerText(), originalBodyText)
-  const overlayPresent = await frame.locator('#topBtn').evaluate(() => {
-    const host = document.querySelector('[data-aisep-pick-overlay]')
-    const tip = host?.shadowRoot?.querySelector('.tip')
-    return { hasHost: Boolean(host), tipText: tip?.textContent || '' }
-  })
-  assert.equal(overlayPresent.hasHost, true)
-  assert.match(overlayPresent.tipText, /button · 「新建条目」/)
+  await page.waitForFunction(() => window.__hover?.label?.includes('新建条目'))
+  const hover = await page.evaluate(() => window.__hover)
+  assert.match(hover.label, /button · 「新建条目」/)
+  assert.equal(hover.hasRecord, false)
+  assert.ok(hover.rect.width > 0 && hover.rect.height > 0)
 
   await frame.locator('#topBtn').click()
   await page.waitForFunction(() => window.__picked.length === 1)
@@ -131,15 +134,24 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   assert.equal(firstPick.uiElement.tag, 'button')
   assert.equal(firstPick.uiElement.label, '新建条目')
   assert.match(firstPick.uiElement.cssPath, /#topBtn/)
+  assert.ok(firstPick.uiElement.pickToken)
   assert.equal(await frame.locator('#topBtn').evaluate(() => window.__clicks), 0)
+  await page.evaluate(token => window.__checkPick(1, token), firstPick.uiElement.pickToken)
+  await page.waitForFunction(() => window.__checks.some(result => result.seq === 1))
+  assert.equal(await page.evaluate(() => window.__checks.find(result => result.seq === 1).valid), true)
+  await frame.locator('#topBtn').evaluate(el => { const duplicate = el.cloneNode(); el.after(duplicate) })
+  await page.evaluate(token => window.__checkPick(2, token), firstPick.uiElement.pickToken)
+  await page.waitForFunction(() => window.__checks.some(result => result.seq === 2))
+  assert.equal(await page.evaluate(() => window.__checks.find(result => result.seq === 2).valid), false)
+  await frame.locator('#topBtn').last().evaluate(el => el.remove())
 
   // 2. Hover & click child button inside a record -> preserves entity/id + uiElement
   await page.evaluate(() => window.__setPick(true))
   await frame.locator('#recBtn').hover()
-  const recTip = await frame.locator('#recBtn').evaluate(() =>
-    document.querySelector('[data-aisep-pick-overlay]')?.shadowRoot?.querySelector('.tip')?.textContent || '',
-  )
-  assert.match(recTip, /button · 「修订正文」 \(#8\)/)
+  await page.waitForFunction(() => window.__hover?.label?.includes('修订正文'))
+  const recTip = await page.evaluate(() => window.__hover)
+  assert.match(recTip.label, /button · 「修订正文」 \(#8\)/)
+  assert.equal(recTip.hasRecord, true)
   assert.equal(await frame.locator('#rec8').getAttribute('data-aisep-pick-highlight'), '')
 
   await frame.locator('#recBtn').click()
@@ -149,6 +161,7 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   assert.equal(secondPick.id, 8)
   assert.equal(secondPick.uiElement.tag, 'button')
   assert.equal(secondPick.uiElement.label, '修订正文')
+  assert.ok(secondPick.uiElement.pickToken)
   assert.equal(await frame.locator('#recBtn').evaluate(() => window.__clicks), 0)
 
   // 3. Escape cancels cleanly and removes overlay
@@ -157,7 +170,7 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => window.__picked.length === 3)
   assert.deepEqual(await page.evaluate(() => window.__picked[2]), { type: 'aisep:picked' })
-  assert.equal(await frame.locator('[data-aisep-pick-overlay]').count(), 0)
+  await page.waitForFunction(() => window.__hover?.rect === null)
 
   // 4. Modify live form controls and capture full viewport screenshot -> PNG
   await frame.locator('#searchBox').fill('实时输入内容')
@@ -185,4 +198,50 @@ test('DevTools picker overlay selects arbitrary UI and record elements and captu
   assert.ok(cropShot.width < 300 && cropShot.height < 120)
 
   assert.deepEqual(errors, [])
+})
+
+test('ordinary HTTP selection keeps the record and a verifiable token without executing its action', { timeout:30000 }, async t => {
+  const { chromium } = createRequire(import.meta.url)('playwright')
+  const executablePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+  const browser = await chromium.launch({ headless:true, executablePath })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const origin = 'http://selection.test'
+  const host = `<iframe id="frame" sandbox="allow-scripts" src="/frame"></iframe><script>
+    window.picks=[]; window.checks=[];
+    addEventListener('message',e=>{if(e.source!==document.querySelector('#frame').contentWindow)return;
+      if(e.data?.type==='aisep:picked') picks.push(e.data);
+      if(e.data?.type==='aisep:pick-check-result') checks.push(e.data)});
+    window.pick=()=>document.querySelector('#frame').contentWindow.postMessage({type:'aisep:pick',active:true},'*');
+    window.check=(seq,token)=>document.querySelector('#frame').contentWindow.postMessage({type:'aisep:pick-check',seq,token},'*');
+  </script>`
+  const frameHtml = `<script>${clientScript}</script><article data-aisep-entity="item" data-aisep-id="1">
+    <button id="action" type="button">Select</button></article><script>
+    window.writes=0; document.querySelector('#action').onclick=()=>writes++;
+  </script>`
+  await page.route(`${origin}/**`, route => route.fulfill({ contentType:'text/html',
+    body:new URL(route.request().url()).pathname === '/frame' ? frameHtml : host }))
+  await page.goto(origin)
+  const frame = page.frameLocator('#frame')
+  await frame.locator('#action').waitFor()
+  assert.deepEqual(await frame.locator('#action').evaluate(() => ({ secure:isSecureContext,
+    randomUUID:typeof crypto.randomUUID, randomBytes:typeof crypto.getRandomValues })),
+  { secure:false, randomUUID:'undefined', randomBytes:'function' })
+  await page.evaluate(() => window.pick())
+  await frame.locator('#action').click()
+  await page.waitForFunction(() => window.picks.length === 1)
+  const pick = await page.evaluate(() => window.picks[0])
+  assert.equal(pick.entity,'item')
+  assert.equal(pick.id,1)
+  assert.equal(pick.uiElement.label,'Select')
+  assert.match(pick.uiElement.cssPath,/#action/u)
+  assert.ok(pick.uiElement.pickToken)
+  assert.equal(await frame.locator('#action').evaluate(() => window.writes),0)
+  await page.evaluate(token => window.check(1,token),pick.uiElement.pickToken)
+  await page.waitForFunction(() => window.checks.some(item=>item.seq===1))
+  assert.equal(await page.evaluate(() => window.checks.find(item=>item.seq===1).valid),true)
+  await frame.locator('#action').evaluate(node => node.remove())
+  await page.evaluate(token => window.check(2,token),pick.uiElement.pickToken)
+  await page.waitForFunction(() => window.checks.some(item=>item.seq===2))
+  assert.equal(await page.evaluate(() => window.checks.find(item=>item.seq===2).valid),false)
 })

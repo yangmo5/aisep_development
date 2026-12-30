@@ -113,7 +113,7 @@ function makeLiveCounterContract({ includeSetupModalCmd = false } = {}) {
 function collectConsoleStats(presentation) {
   let topLevelButtons = 0;
   let displayTexts = 0;
-  let lastMetrics = 0;
+  const liveReadouts = [];
   let liveBadges = 0;
   let modals = 0;
   const visit = (node, nestedHidden = false) => {
@@ -121,7 +121,9 @@ function collectConsoleStats(presentation) {
     if (node.type === 'modal') modals += 1;
     if (node.type === 'button' && !nestedHidden) topLevelButtons += 1;
     if (node.type === 'text' && node.role === 'display' && !nestedHidden) displayTexts += 1;
-    if (node.type === 'metric' && node.aggregate === 'last' && !nestedHidden) lastMetrics += 1;
+    if (!nestedHidden && node.query && node.field && ((node.type === 'text' && node.role === 'display') || (node.type === 'metric' && node.aggregate === 'last'))) {
+      liveReadouts.push(`${node.query}:${node.field}`);
+    }
     if (node.type === 'badge' && node.query && node.field && !nestedHidden) liveBadges += 1;
     const inOverlay = nestedHidden || node.type === 'modal' || node.type === 'drawer';
     for (const k of ['children', 'headerActions']) {
@@ -133,7 +135,7 @@ function collectConsoleStats(presentation) {
     if (Array.isArray(node.steps)) node.steps.forEach((s) => visit(s?.content, inOverlay));
   };
   for (const v of presentation?.views || []) visit(v?.root, false);
-  return { topLevelButtons, displayTexts, lastMetrics, liveBadges, modals };
+  return { topLevelButtons, displayTexts, liveReadouts, liveBadges, modals };
 }
 
 test('live-interactive-console UI pattern matches scoreboard/counter consoles and never misclassifies todo, personal ledger, or 2-role console', () => {
@@ -257,7 +259,7 @@ test('deriveFallbackPresentation builds valid inline-console with display readou
 
   const stats = collectConsoleStats(presentation);
   assert.ok(stats.displayTexts >= 2, `Expected >=2 display text nodes, got ${stats.displayTexts}`);
-  assert.ok(stats.lastMetrics >= 2, `Expected >=2 last metrics, got ${stats.lastMetrics}`);
+  assert.deepEqual(stats.liveReadouts.sort(), ['listSessions:roundNo', 'listSessions:sideA', 'listSessions:sideB']);
   assert.ok(stats.liveBadges >= 1, `Expected >=1 live badge, got ${stats.liveBadges}`);
   assert.ok(stats.topLevelButtons >= 3, `Expected >=3 top-level direct buttons, got ${stats.topLevelButtons}`);
   assert.equal(stats.modals, 0, 'Zero-input commands must not be wrapped in modal triggers');
@@ -385,13 +387,14 @@ test('generateNativePresentation inline-console guard falls back to basePresenta
 
   assert.equal(resFallback.attempts, 2, 'Guard should reject degraded CRUD and retry once');
   assert.equal(seenFailures.length, 1);
-  assert.equal(seenFailures[0][0].code, 'CONSOLE_STRUCTURE_DEGRADED');
+  assert.equal(seenFailures[0][0].code, 'CONSOLE_RESULT_BINDING_MISSING');
+  assert.deepEqual(new Set(seenFailures[0][0].missing.map(({ field }) => field)), new Set(['sideA', 'sideB', 'roundNo', 'status']));
   assert.equal(resFallback.mode, 'fallback');
   assert.equal(validatePresentation(contract, resFallback.presentation).ok, true);
   const fbStats = collectConsoleStats(resFallback.presentation);
   assert.ok(fbStats.topLevelButtons >= 2);
   assert.ok(fbStats.displayTexts >= 1);
-  assert.ok(fbStats.lastMetrics >= 2);
+  assert.deepEqual(fbStats.liveReadouts.sort(), ['listSessions:roundNo', 'listSessions:sideA', 'listSessions:sideB']);
 
   // 2. Mock LLM preserving inline-console structure succeeds on attempt 1
   const validConsole = deriveFallbackPresentation(contract, labels, { title: '精修操作台' }, pack.slices.uiHints);
@@ -618,7 +621,7 @@ test('Phase 3.5 Fix B: missingReferences ignores policyChecks when decisions exi
   assert.equal(seenPrompts.find((c) => c.stage === 'productReview').prompt, productReviewPrompt);
 });
 
-test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidancePacks carry tightened rules within strict budgets', () => {
+test('S1-S6 retain scoped engineering methods and source retrieval within strict budgets', () => {
   const prompts = {
     S1: '我想做一个小团队用的采购入库和领料出库工具，能登记商品库存，入库加库存、出库减库存，库存不够就不让出。',
     S2: '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。',
@@ -648,78 +651,36 @@ test('S4 hits interval-policy + booking-intervals and S1-S6 + Sample 1/2 guidanc
     assert.ok(pack.slices.verificationChecks.reduce((n, x) => n + x.text.length, 0) <= 900, `${id} verificationChecks chars <= 900`);
   }
 
-  // S1: inventory_management + stock-retry + compact-single-item rule + intake restraint
+  // Matching sources remain traceable, while business choices come from the request.
   assert.ok(packs.S1.layers.L2.matchedTemplates.some((t) => t.id === 'inventory_management'));
-  assert.ok(packs.S1.layers.L2.matchedPractices.some((p) => p.id === 'stock-retry'));
-  assert.ok(packs.S1.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
-  const s1Rule = packs.S1.slices.contractRules.find((r) => r.sourceId === 'inventory_management:compact-single-item')?.text ?? '';
-  assert.match(s1Rule, /整数初始库存（>=0/u);
-  assert.match(s1Rule, /严禁强制单独期初建账步骤或小数精度配置/u);
-  assert.match(s1Rule, /stock>=qty/u);
-  assert.match(s1Rule, /真实写权限隔离/u);
-  assert.ok(!s1Rule.endsWith('…'), 'S1 compact-single-item rule must not be truncated');
+  assert.ok(packs.S1.slices.contractRules.some((r) => r.provenance?.id === 'stock-retry'));
+  assert.match(packs.S1.slices.contractRules.find((r) => r.provenance?.id === 'stock-consistency').text, /已声明.*变动关系/u);
 
-  // S2: expense_reimbursement + tightened flat 3-role rule (no boss/guest/outsider/finance_lead/supervisorId/dup-gate) + verification
   assert.ok(packs.S2.layers.L2.matchedTemplates.some((t) => t.id === 'expense_reimbursement'));
-  assert.ok(packs.S2.layers.L2.matchedPractices.some((p) => p.id === 'guarded-transitions'));
-  assert.ok(packs.S2.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
-  const s2Rule = packs.S2.slices.contractRules.find((r) => r.sourceId === 'expense_reimbursement')?.text ?? '';
-  assert.match(s2Rule, /employee\/manager\/finance/u);
-  assert.match(s2Rule, /单一报销单实体/u);
-  assert.match(s2Rule, /boss\/guest\/outsider\/finance_lead/u);
-  assert.match(s2Rule, /supervisorId/u);
-  assert.match(s2Rule, /重复确认闸门/u);
-  assert.match(s2Rule, /\["eq",\["row","_createdBy"\],\["actor\.id"\]\]/u);
-  assert.match(s2Rule, /approved/u);
-  assert.match(s2Rule, /paid（不可逆终态/u);
-  assert.ok(!s2Rule.endsWith('…'), 'S2 expense_reimbursement rule must not be truncated');
+  assert.match(packs.S2.slices.contractRules.find((r) => r.provenance?.id === 'guarded-transitions').text, /已确定.*操作人.*前提/u);
+  assert.doesNotMatch(packs.S2.slices.contractRules.map(r => r.text).join(' '), /employee\/manager\/finance|严禁新增boss/u);
 
-  // S3: live-interactive-console + game-scoring-rules + zero-required-input & any-state reset rule
   assert.equal(packs.S3.slices.uiHints.patternId, 'live-interactive-console');
   assert.equal(packs.S3.slices.uiHints.createPlacement, 'inline-console');
   assert.ok(packs.S3.layers.L2.matchedPractices.some((p) => p.id === 'game-scoring-rules'));
-  const s3Rule = packs.S3.slices.contractRules.find((r) => r.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
-  assert.match(s3Rule, /所有加分与开新局命令均零必填输入/u);
-  assert.match(s3Rule, /进行中active或已结束finished/u);
-  assert.match(s3Rule, /0:0.*active.*清空胜者/u);
-  assert.ok(!s3Rule.endsWith('…'), 'S3 live-interactive-console rule must not be truncated');
-  assert.ok(packs.S3.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+  assert.match(packs.S3.slices.contractRules.find((r) => r.provenance?.id === 'game-scoring-rules').text, /用户已选|待选择/u);
 
-  // S4: interval-policy + booking-intervals + exact AST room equality + ["actor.id"] cancel guard
-  assert.ok(packs.S4.layers.L2.matchedPractices.some((p) => p.id === 'interval-policy'));
   assert.ok(packs.S4.layers.L2.matchedClauses.some((c) => c.clauseId === 'enterprise_workflow_app:booking-intervals'));
-  const s4Rule = packs.S4.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
-  assert.match(s4Rule, /无target的insert/u);
-  assert.match(s4Rule, /\["eq",\["row","roomId"\],\["input","roomId"\]\]/u);
-  assert.match(s4Rule, /status==active/u);
-  assert.match(s4Rule, /start<existing\.end && end>existing\.start/u);
-  assert.match(s4Rule, /严禁在exists内写\["row","_id"\]致误拦其他房间/u);
-  assert.match(s4Rule, /now\(\)/u);
-  assert.match(s4Rule, /\["eq",\["row","_createdBy"\],\["actor\.id"\]\]/u);
-  assert.match(s4Rule, /取消后不阻塞重约/u);
-  assert.ok(!s4Rule.endsWith('…'), 'S4 booking-intervals rule must not be truncated');
-  assert.ok(packs.S4.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+  const interval = packs.S4.slices.contractRules.find((r) => r.provenance?.id === 'interval-policy');
+  assert.match(interval.text, /资源引用匹配输入资源/u);
+  assert.match(interval.text, /保留指定的间隔、时长及例外/u);
+  assert.doesNotMatch(interval.text, /roomId|严格允许首尾相接/u);
 
-  // S5: ticket_service_desk + 4-stage lifecycle rule & verification
   assert.ok(packs.S5.layers.L2.matchedTemplates.some((t) => t.id === 'ticket_service_desk'));
-  const s5Rule = packs.S5.slices.contractRules.find((r) => r.sourceId === 'ticket_service_desk')?.text ?? '';
-  assert.match(s5Rule, /open→in_progress→pending_verify→closed/u);
-  assert.match(s5Rule, /严禁开发直接关闭/u);
-  const s5Verify = packs.S5.slices.verificationChecks.find((v) => v.sourceId === 'ticket_service_desk')?.text ?? '';
-  assert.match(s5Verify, /打回至in_progress/u);
-  assert.ok(packs.S5.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+  assert.match(packs.S5.slices.contractRules.find((r) => r.provenance?.id === 'guarded-transitions').text, /前提和效果/u);
 
-  // S6: personal-ledger + single-user-utility + targetless insert amount>0 + single-param _id delete + KPI rule
   assert.equal(packs.S6.slices.uiHints.patternId, 'single-user-utility');
   assert.ok(packs.S6.layers.L2.matchedClauses.some((c) => c.clauseId === 'financial_reporting:personal-ledger'));
-  const s6Rule = packs.S6.slices.contractRules.find((r) => r.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
-  assert.match(s6Rule, /amount>0/u);
-  assert.match(s6Rule, /按_id直接删除/u);
-  assert.match(s6Rule, /删除命令仅收目标_id一个入参/u);
-  assert.match(s6Rule, /target\.where/u);
-  assert.match(s6Rule, /KPI/u);
-  assert.ok(!s6Rule.endsWith('…'), 'S6 personal-ledger rule must not be truncated');
-  assert.ok(packs.S6.slices.intakeChecks.some((c) => c.sourceId === 'compact-intake-restraint'));
+  assert.match(packs.S6.slices.contractRules.find((r) => r.provenance?.id === 'form-errors').text, /不从样例推断业务范围/u);
+  for (const pack of Object.values(packs)) {
+    assert.ok(pack.slices.intakeChecks.some((c) => c.sourceId === 'business-evidence-intake'));
+    assert.ok(pack.slices.verificationChecks.some((c) => /原话和真实实答/u.test(c.text)));
+  }
 });
 
 test('Phase 3.5 Fix D: pipeline.mjs stays < 900 lines and honors configured maxSelfHealRounds in orchestrated standard mode', async t => {
@@ -873,7 +834,7 @@ test('Phase 3.7: reviewProduct enforces hard 2-question cap only when compact-in
   assert.equal(res3.decisions.length, 4);
 });
 
-test('Phase 3.9 Fix 1: cold-start designReview in standard mode defers auto grill-me to reviewProduct (enforcing <=2 cap & clarify-before-plan), while designReview:false and explicit grill-me keep runGrillMeGate', async t => {
+test('cold-start designReview defers to product review without a legacy two-question cap and keeps clarify-before-plan', async t => {
   const s2Prompt = '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。';
   const s4Prompt = '做一个团队会议室预约工具，大家按日期和时间段订会议室，别把同一间撞期了。';
   const makeQuestion = (n) => ({
@@ -882,7 +843,7 @@ test('Phase 3.9 Fix 1: cold-start designReview in standard mode defers auto gril
     reason: `方案 ${n}A 边界更清晰。`,
   });
 
-  // 1. designReview: true + thinkingMode: 'standard' on compact VAGUE_TEXT_CUE prompts (S2 & S4) runs reviewProduct, NEVER runGrillMeGate, and enforces <= 2 cap
+  // 1. A short request still uses product review and may retain three consequential questions.
   for (const prompt of [s2Prompt, s4Prompt]) {
     const dir = dirname(tempFile(t));
     const pack = assembleGuidancePack({ text: prompt });
@@ -922,8 +883,8 @@ test('Phase 3.9 Fix 1: cold-start designReview in standard mode defers auto gril
     });
     assert.equal(seenStages.some((s) => s.isGrill), false, 'must NOT call runGrillMeGate on cold designReview standard start');
     assert.ok(seenStages.some((s) => s.stage === 'productReview'), 'must run reviewProduct');
-    assert.equal(reviewCalls, 2, 'must enforce compact <= 2 cap via retry');
-    assert.equal(out.decisions.length, 2);
+    assert.equal(reviewCalls, 1, 'a valid three-question review must not be retried');
+    assert.equal(out.decisions.length, 3);
   }
 
   // 2. Plan-gate ordering invariant with deferAutoGrillToProductReview:
@@ -1023,7 +984,7 @@ test('Phase 3.9 Fix 1: cold-start designReview in standard mode defers auto gril
   assert.equal(outExplicit.decisions.length, 1);
 });
 
-test('Phase 3.9 Fix 2: guidance-pack emits zero _actor substrings across S1-S6 + Sample 1/2 and enforces exact AST/S3/S4/S6 rules within budgets', () => {
+test('guidance packs retain valid source identities and budgets without injecting invalid actor syntax', () => {
   const prompts = {
     S1: '我想做一个小团队用的采购入库和领料出库工具，能登记商品库存，入库加库存、出库减库存，库存不够就不让出。',
     S2: '帮我做一个小公司费用报销工具，员工提报销单，主管审批通过后财务打款。',
@@ -1044,33 +1005,17 @@ test('Phase 3.9 Fix 2: guidance-pack emits zero _actor substrings across S1-S6 +
     assert.ok(pack.slices.verificationChecks.length <= 6 && pack.slices.verificationChecks.reduce((n, x) => n + x.text.length, 0) <= 900, `${id} verificationChecks budget`);
   }
 
-  const s2Pack = assembleGuidancePack({ text: prompts.S2 });
-  const s3Pack = assembleGuidancePack({ text: prompts.S3 });
-  const s4Pack = assembleGuidancePack({ text: prompts.S4 });
-  const s6Pack = assembleGuidancePack({ text: prompts.S6 });
-
-  const s2Rule = s2Pack.slices.contractRules.find((r) => r.sourceId === 'expense_reimbursement')?.text ?? '';
-  assert.ok(s2Rule.includes('["actor.id"]'));
-
-  const s4Rule = s4Pack.slices.contractRules.find((r) => r.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
-  const s4Verify = s4Pack.slices.verificationChecks.find((v) => v.sourceId === 'enterprise_workflow_app:booking-intervals')?.text ?? '';
-  assert.ok(s4Rule.includes('无target的insert'));
-  assert.ok(s4Rule.includes('["eq",["row","roomId"],["input","roomId"]]'));
-  assert.ok(s4Rule.includes('["eq",["row","_createdBy"],["actor.id"]]'));
-  assert.ok(s4Verify.includes('["eq",["row","_createdBy"],["actor.id"]]'));
-
-  const s6Rule = s6Pack.slices.contractRules.find((r) => r.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
-  const s6Verify = s6Pack.slices.verificationChecks.find((v) => v.sourceId === 'financial_reporting:personal-ledger')?.text ?? '';
-  assert.ok(s6Rule.includes('删除命令仅收目标_id一个入参'));
-  assert.ok(s6Rule.includes('target.where'));
-  assert.ok(s6Verify.includes('仅收目标_id一个入参'));
-
-  const s3Rule = s3Pack.slices.contractRules.find((r) => r.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
-  const s3Verify = s3Pack.slices.verificationChecks.find((v) => v.sourceId === 'ui-pattern:live-interactive-console')?.text ?? '';
-  assert.ok(s3Rule.includes('所有加分与开新局命令均零必填输入'));
-  assert.ok(s3Rule.includes('进行中active或已结束finished'));
-  assert.ok(s3Verify.includes('零必填输入'));
-  assert.ok(s3Verify.includes('进行中或已结束任意状态'));
+  const intervalPack = assembleGuidancePack({ text: prompts.S4 });
+  const interval = intervalPack.slices.contractRules.find((r) => r.provenance?.id === 'interval-policy');
+  assert.match(interval.text, /资源引用匹配输入资源/u);
+  assert.match(interval.text, /记录自身标识误作资源键/u);
+  assert.ok(interval.provenance.version && interval.provenance.hash);
+  assert.match(intervalPack.slices.verificationChecks[0].text, /原话和真实实答/u);
+  for (const text of Object.values(prompts)) {
+    const pack = assembleGuidancePack({ text });
+    assert.ok(pack.slices.contractRules.every((r) =>
+      r.kind === 'engineering-method' && r.provenance?.id && r.provenance?.version && r.provenance?.hash));
+  }
 });
 
 test('Phase 3.9 Fix 3: OpenAIChatClient retries transient HTTP 429/503 up to DEFAULT_MAX_RETRIES (4) with exponential backoff and Retry-After support', async () => {

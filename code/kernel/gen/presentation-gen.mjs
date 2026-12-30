@@ -8,11 +8,12 @@ import {
   walkPresentationNode,
   normalizePresentation,
   validatePresentation,
-  applyPresentationPatch,
   deriveDeterministicFkSubsystems,
   deriveFallbackPresentation,
   verifyChangeStability,
+  extractViewDependencies,
 } from '../dsl/index.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import {
   ALLOWED_NAVIGATION,
   ALLOWED_PRESETS,
@@ -22,6 +23,8 @@ import {
 } from '../dsl/presentation.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
 import { formatUiGuidance } from './guidance-prompt.mjs';
+import { deriveScopeEvidence } from './scope-evidence.mjs';
+import { applyNativePatch } from './native-patch.mjs';
 
 const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契约与设计线索，生成 8 元组原生展示层 Presentation (P) 的严格 JSON。严禁编写任何 HTML、CSS 或 JavaScript。
 
@@ -51,15 +54,16 @@ const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契
 
 可用零领域原生原语（全部节点必须带全局唯一 id）：
 - 容器：stack(dir:"v"|"h", gap:"sm"|"md"|"lg", align?:"between"|"center"), grid(cols|ratios[], gap?), tabs(items:[{id,label,content:单节点}]), stepper(steps:[{id,label,content:单节点}]), card(title?, subtitle?, surface?:"plain"|"subtle"|"elevated", accentEdge?:"none"|"info"|"warning"|"danger"|"success", visibleTo?, headerActions?, children[]), drawer/modal(title, triggerLabel, triggerVariant?, content:单节点), repeat(query, layout?:"list"|"grid", cols?, emptyText?, item:单节点)
-- 展示：metric(label, query, aggregate?:"count"|"sum"|"avg"|"first"|"last", field?, filter?:{field,op,value}, unit?, tone?, emptyValue?), table(query, columns:[{field,label,kind?:"text"|"number"|"badge",toneMap?}], rowActions?, rowToneWhen?, emptyText?), tree(query, parentField?, labelField?, metaField?, selectCommand?), workflow(label, entity, query, field, states:[{id,label,tone}]), diff(beforeField, afterField, beforeLabel?, afterLabel?), progress(label, query, field, max?, unit?, tone?), chart(title, kind:"bar"|"line"|"donut", query, xField, yField), callout(title, body, tone?), text(query?, field?|text?, role?:"title"|"body"|"muted"|"display"|"code", mono?, align?, emptyValue?), badge(query?, field, toneMap?)
-- 交互：form(command, submitLabel?, layout?:"vertical"|"inline", fields?:[{name,label,widget:"text"|"textarea"|"number"|"select"|"checkbox"|"datetime-local",required?,placeholder?,options?}]), checkbox(command, field?, label?, labelField?, args?), button(label, command, variant?:"primary"|"secondary"|"danger"|"ghost", size?:"sm"|"lg", args?)
+- 展示：metric(label, query, aggregate?:"count"|"sum"|"avg"|"first"|"last", field?, filter?:{field,op,value}, unit?, tone?, emptyValue?), table(query, columns:[{field,label,kind?:"text"|"number"|"badge"|"minute-of-day",toneMap?}], rowActions?, rowToneWhen?, emptyText?), tree(query, parentField?, labelField?, metaField?, selectCommand?), workflow(label, entity, query, field, states:[{id,label,tone}]), diff(beforeField, afterField, beforeLabel?, afterLabel?), progress(label, query, field, max?, unit?, tone?), chart(title, kind:"bar"|"line"|"donut", query, xField, yField), callout(title, body, tone?), text(query?, field?|text?, role?:"title"|"body"|"muted"|"display"|"code", mono?, align?, emptyValue?), badge(query?, field, toneMap?)
+- 交互：form(command, submitLabel?, layout?:"vertical"|"inline", fields?:[{name,label,widget:"text"|"textarea"|"number"|"select"|"checkbox"|"datetime-local"|"minute-of-day",required?,placeholder?,options?}]), checkbox(command, field?, label?, labelField?, args?), button(label, command, variant?:"primary"|"secondary"|"danger"|"ghost", size?:"sm"|"lg", args?)
 
 硬性规则：
 1. 静态绑定 β_P：所有 query、command、roles、visibleTo 必须精确取自输入 contract；table.columns[].field、metric.field、chart.xField/yField 必须在对应 query.fields 中；form.fields[].name 必须在对应 command.input 中。
-2. 同业务页面所有角色共享同一棵 view 树（由运行时按权限自动裁剪不可用控件），切勿为每个角色复制页面。
-3. 多实体/多模块系统使用 navigation:"sidebar" 与多个 views；若系统明确包含多个子系统（如上层管理平台 + 下层子系统），填写 subsystems:[{id,title}] 并给每个 view 设置对应 group，渲染器将自动升级为「顶栏子系统切换 + 左侧模块栏」二级布局；单主题简洁系统使用 navigation:"single"。
-4. 行级操作（带 target 的命令）必须写成完整 button 节点数组放入 table.rowActions，例如 [{"id":"btn_...","type":"button","label":"中文动作名","command":"<cmdId>","variant":"secondary","size":"sm"}]，严禁写裸命令字符串数组；新建命令放 modal。
-5. 多张 KPI metric 指标卡必须放入 grid(cols:2..4, gap:"md") 容器以等宽撑满主区域，禁止放入 stack(dir:"h")。只返回严格 JSON，不要解释文字。`;
+2. 按参与者、业务任务与真实权限组织页面，确保必要动作和结果可达；可以复用同一页面，也可以按业务分组。
+3. 依据任务选择导航、容器和布局。若输入明确包含多个子系统，可填写 subsystems 与 view.group。
+4. 行级动作须绑定真实目标；table.rowActions 若使用，必须是完整 button 节点数组。创建动作可根据业务放在合适位置。
+5. 局部修改保留无关页面、已采用样式和规则。参考实践和基底布局均可按业务及用户要求调整，不是固定模板。只返回严格 JSON，不要解释文字。
+6. 仅当已有明确依据表明整数是自当日零点起的分钟数、并适合按时分显示时，表单对应字段可用 widget:"minute-of-day"，对应查询表格列用 kind:"minute-of-day"；时分控件提交仍为原整数，1440 显示为 24:00。不要把时长、计数或无依据的整数当成时刻。`;
 
 const PRESENTATION_PATCH_GUIDE = `你是 AISEP 原生展示层 Presentation (P) 的局部修订器。根据用户的样式/布局要求、可选的「已点选元素 selectedTarget」与当前 Presentation (P)，输出最小局部补丁 JSON（严禁重写整棵树，绝不修改业务规则绑定）：
 
@@ -97,7 +101,8 @@ const PRESENTATION_PATCH_GUIDE = `你是 AISEP 原生展示层 Presentation (P) 
 
 关键规则：
 1. 若传入 selectedTarget，样式改动必须写入 styleOverrides 并将 target 精确设为 selectedTarget.target。
-2. 绝不改动任何 query/command 绑定，只返回严格 JSON。`;
+2. 绝不改动任何 query/command 绑定，只返回严格 JSON。
+3. 明确依据表明整数是自当日零点起的分钟数且要求时分展示时，可分别更新 form.fields 的 widget 和相应 table.columns 的 kind 为 "minute-of-day"；输入仍提交原整数，列表与详情共用列格式。不能凭字段名将时长、计数或其他整数改成时刻。`;
 
 function parseJsonObject(raw) {
   if (raw && typeof raw === 'object') return raw;
@@ -138,6 +143,85 @@ function preserveOverrides(nextPresentation, previousPresentation) {
   for (const ovr of prevOverrides) merged.set(ovr.target, ovr);
   for (const ovr of Array.isArray(next.overrides) ? next.overrides : []) merged.set(ovr.target, ovr);
   next.overrides = [...merged.values()];
+  return next;
+}
+
+function mergeNewBindings(oldNode, candidateNode, newCommands, newQueries) {
+  if (!oldNode || !candidateNode || oldNode.id !== candidateNode.id) return structuredClone(oldNode);
+  const result = structuredClone(oldNode);
+  const hasNewBinding = node => {
+    let found = false;
+    walkPresentationNode(node, part => {
+      if (newCommands.has(part.command) || newQueries.has(part.query)) found = true;
+    });
+    return found;
+  };
+  for (const slot of ['children', 'headerActions', 'rowActions']) {
+    const oldChildren = Array.isArray(oldNode[slot]) ? oldNode[slot] : [];
+    const nextChildren = Array.isArray(candidateNode[slot]) ? candidateNode[slot] : [];
+    if (!oldChildren.length && !nextChildren.length) continue;
+    const nextById = new Map(nextChildren.map(child => [child?.id, child]));
+    const oldIds = new Set(oldChildren.map(child => child?.id));
+    result[slot] = oldChildren.map(child => nextById.has(child?.id)
+      ? mergeNewBindings(child, nextById.get(child.id), newCommands, newQueries) : structuredClone(child));
+    for (const child of nextChildren) if (!oldIds.has(child?.id) && hasNewBinding(child)) result[slot].push(structuredClone(child));
+  }
+  for (const slot of ['content', 'item']) {
+    if (oldNode[slot] && candidateNode[slot]) result[slot] = mergeNewBindings(oldNode[slot], candidateNode[slot], newCommands, newQueries);
+  }
+  return result;
+}
+
+function preserveUnrelatedViews(presentation, previous, beforeContract, afterContract, scope, fallback) {
+  if (!previous) return presentation;
+  if (scope.status === 'unknown') {
+    // Reuse an old view when the candidate merely repeats the generated base
+    // and all its actual dependencies are unchanged. Other changes remain
+    // visible for review instead of being mistaken for unrelated content.
+    const next = structuredClone(presentation);
+    for (const oldView of previous.views || []) {
+      const at = next.views?.findIndex(view => view.id === oldView.id) ?? -1;
+      const base = fallback?.views?.find(view => view.id === oldView.id);
+      if (at < 0 || !base || !isDeepStrictEqual(next.views[at], base)) continue;
+      const oldDeps = extractViewDependencies(oldView, beforeContract);
+      const newDeps = extractViewDependencies(next.views[at], afterContract);
+      const unchanged = ['entities', 'commands', 'queries'].every(group =>
+        isDeepStrictEqual([...oldDeps[group]].sort(), [...newDeps[group]].sort())
+        && oldDeps[group].every(id => isDeepStrictEqual((beforeContract[group] || []).find(item => item.id === id),
+          (afterContract[group] || []).find(item => item.id === id))));
+      if (unchanged) next.views[at] = structuredClone(oldView);
+    }
+    return next;
+  }
+  const next = structuredClone(presentation);
+  const views = new Set(scope.views);
+  const newCommands = new Set((afterContract.commands || []).filter(item => !(beforeContract.commands || []).some(old => old.id === item.id)).map(item => item.id));
+  const newQueries = new Set((afterContract.queries || []).filter(item => !(beforeContract.queries || []).some(old => old.id === item.id)).map(item => item.id));
+  for (const [index, view] of (previous.views || []).entries()) {
+    if (views.has(view.id)) continue;
+    const at = (next.views || []).findIndex(candidate => candidate.id === view.id);
+    const deps = extractViewDependencies(view, beforeContract);
+    const relevant = ['entities', 'commands', 'queries'].some(group => deps[group].some(id => scope[group].includes(id)));
+    const bindingChanged = ['entities', 'commands', 'queries'].some(group => deps[group].some(id => scope[group].includes(id)
+      && !isDeepStrictEqual((beforeContract[group] || []).find(item => item.id === id), (afterContract[group] || []).find(item => item.id === id))));
+    if (relevant && (bindingChanged || at < 0 || !isDeepStrictEqual(view, next.views[at]))) {
+      scope.unverifiedViews = [...(scope.unverifiedViews || []), view.id];
+    }
+    if (at >= 0 && (scope.status === 'unknown' || relevant)) {
+      const merged = { ...structuredClone(view), root: mergeNewBindings(view.root, next.views[at].root, newCommands, newQueries) };
+      if (!isDeepStrictEqual(merged, view)) {
+        scope.unverifiedViews = [...new Set([...(scope.unverifiedViews || []), view.id])];
+      }
+      next.views[at] = merged;
+    } else if (at >= 0) next.views[at] = structuredClone(view);
+    else next.views.splice(Math.min(index, next.views.length), 0, structuredClone(view));
+  }
+  if (!scope.allowShellChange) {
+    for (const key of ['navigation', 'brandTitle', 'theme', 'homeByRole', 'subsystems']) {
+      if (Object.hasOwn(previous, key)) next[key] = structuredClone(previous[key]);
+      else delete next[key];
+    }
+  }
   return next;
 }
 
@@ -391,30 +475,84 @@ export function reconcileCanonicalEntityViews(presentation, contract, labels = {
   return recheck.ok ? next : presentation;
 }
 
-function hasInlineConsoleStructure(presentation) {
-  let topLevelButtonCount = 0;
-  let displayTextCount = 0;
-  let metricCount = 0;
-  const visit = (node, nestedHidden = false) => {
+// Traverse only slots the native renderer actually renders. A binding buried
+// in an ignored property cannot establish that the result or action is present.
+function walkConsoleRendered(presentation, contract, visit) {
+  const roles = contract.roles || [];
+  const queries = new Map((contract.queries || []).map(query => [query.id, query]));
+  const walk = (node, allowed, context = {}) => {
     if (!node || typeof node !== 'object') return;
-    if (node.type === 'button' && !nestedHidden) topLevelButtonCount += 1;
-    if (node.type === 'text' && node.role === 'display' && !nestedHidden) displayTextCount += 1;
-    if (node.type === 'metric' && !nestedHidden) metricCount += 1;
-    const inOverlay = nestedHidden || node.type === 'modal' || node.type === 'drawer';
-    for (const key of ['children', 'headerActions']) {
-      if (Array.isArray(node[key])) node[key].forEach((c) => visit(c, inOverlay));
+    let visible = Array.isArray(node.visibleTo) && node.visibleTo.length
+      ? allowed.filter(role => node.visibleTo.includes(role)) : allowed;
+    const query = queries.get(node.query);
+    if (['repeat', 'table', 'tree'].includes(node.type)) {
+      visible = query ? visible.filter(role => !query.roles?.length || query.roles.includes(role)) : [];
     }
-    if (Array.isArray(node.rowActions)) {
-      node.rowActions.forEach((c) => visit(c, true));
+    visit(node, visible, context, query);
+    const next = { ...context, overlay: context.overlay || node.type === 'modal' || node.type === 'drawer' };
+    if (['stack', 'grid', 'card'].includes(node.type)) {
+      for (const child of node.children || []) walk(child, visible, next);
+      if (node.type === 'card') for (const child of node.headerActions || []) walk(child, visible, next);
+    } else if (node.type === 'modal' || node.type === 'drawer') {
+      walk(node.content, visible, next);
+    } else if (node.type === 'tabs' || node.type === 'stepper') {
+      for (const entry of (node.type === 'tabs' ? node.items : node.steps) || []) walk(entry?.content, visible, next);
+    } else if (node.type === 'repeat') {
+      walk(node.item, visible, { ...next, rowQuery: query });
+    } else if (node.type === 'table') {
+      for (const child of node.rowActions || []) walk(child, visible, { ...next, rowQuery: query });
     }
-    for (const key of ['content', 'item']) {
-      if (node[key]) visit(node[key], inOverlay);
-    }
-    if (Array.isArray(node.items)) node.items.forEach((t) => visit(t?.content, inOverlay));
-    if (Array.isArray(node.steps)) node.steps.forEach((s) => visit(s?.content, inOverlay));
   };
-  for (const view of presentation?.views || []) visit(view?.root, false);
-  return topLevelButtonCount >= 1 && (displayTextCount >= 1 || metricCount >= 2);
+  for (const view of presentation?.views || []) {
+    const allowed = view.roles?.length ? roles.filter(role => view.roles.includes(role)) : roles;
+    walk(view.root, allowed);
+  }
+}
+
+// Compare the authorized live readouts in the supplied base with the candidate.
+// The same query/field may be rendered with different nodes or containers.
+function missingConsoleResults(base, candidate, contract) {
+  const collect = presentation => {
+    const result = new Map();
+    walkConsoleRendered(presentation, contract, (node, visible, context, query) => {
+      const isLatest = ['text', 'badge'].includes(node.type) || (node.type === 'metric' && node.aggregate === 'last');
+      if (!context.overlay && !context.rowQuery && query && node.field && isLatest && !node.filter && query.fields?.includes(node.field)) {
+        const readers = visible.filter(role => !query.roles?.length || query.roles.includes(role));
+        for (const role of readers) result.set(JSON.stringify([node.query, node.field, role]), { query: node.query, field: node.field, role });
+      }
+    });
+    return result;
+  };
+  const expected = collect(base), actual = collect(candidate);
+  return [...expected].filter(([key]) => !actual.has(key)).map(([, value]) => value);
+}
+
+function missingConsoleActions(base, candidate, contract) {
+  const commands = new Map((contract.commands || []).map(command => [command.id, command]));
+  const collect = presentation => {
+    const result = new Map();
+    walkConsoleRendered(presentation, contract, (node, visible, context, query) => {
+      const id = node.type === 'tree' ? node.selectCommand : node.command;
+      const command = commands.get(id);
+      if (!command || command.guard === false || !['button', 'form', 'checkbox', 'tree'].includes(node.type)) return;
+      const rowQuery = node.type === 'tree' ? query : context.rowQuery;
+      if (rowQuery && command.target?.entity && rowQuery.entity !== command.target.entity) return;
+      const provided = node.type === 'form'
+        ? new Set([...(node.fields?.length ? node.fields.map(field => field.name)
+          : (command.input || []).filter(field => field.id !== command.target?.by).map(field => field.id)),
+        ...Object.keys(node.presetInput || {})])
+        : new Set(Object.keys(node.args || {}));
+      if (node.type !== 'button' && (command.input || []).some(field => field.required && field.default === undefined
+        && !provided.has(field.id) && !(rowQuery && field.id === command.target?.by))) return;
+      const needsRecord = Boolean(rowQuery || command.target?.by);
+      for (const role of visible.filter(role => !command.roles?.length || command.roles.includes(role))) {
+        result.set(JSON.stringify([id, role, needsRecord]), { command: id, role, needsRecord });
+      }
+    });
+    return result;
+  };
+  const expected = collect(base), actual = collect(candidate);
+  return [...expected].filter(([key]) => !actual.has(key)).map(([, value]) => value);
 }
 
 function resolveSubsystemPolicy(uiHints, guidancePack, contract) {
@@ -531,6 +669,8 @@ export async function generateNativePresentation({
   request = '',
   cosmetic = false,
   selectedTarget = null,
+  changeContext = null,
+  impactScope = null,
   subsystems = null,
   lang = 'zh-CN',
   guidancePack = null,
@@ -561,10 +701,18 @@ export async function generateNativePresentation({
     : payloadDesign;
   const basePresentation = deriveFallbackPresentation(contract, labels, baseDesign, effectiveUiHints);
   const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design, effectiveUiHints) : null);
-  const enforceCanonicalViews = Boolean(effectiveUiHints?.lockShell === true && effectiveUiHints?.canonicalViews !== false);
+  const evidenceInput = { previous: { ...previous, presentation: prevP }, text: changeContext?.text || request,
+    answers: changeContext?.answers, selection: changeContext?.selection,
+    selectedTarget: changeContext?.selectedTarget || selectedTarget, cosmetic };
+  const scope = deriveScopeEvidence(evidenceInput);
+  // impactScope is the same pre-draft evidence carried by the caller; never
+  // infer missing permissions from candidate differences.
+  if (scope.status === 'unknown' && impactScope?.status === 'known' && !changeContext) {
+    Object.assign(scope, structuredClone(impactScope));
+  }
 
   // Path A: Cosmetic / Style / Layout surgical patch on existing Presentation (P)
-  if ((cosmetic || selectedTarget) && prevP && typeof ask === 'function' && request) {
+  if (cosmetic && isDeepStrictEqual(previous?.contract, contract) && prevP && typeof ask === 'function' && request) {
     let attempts = 0;
     let lastErrors = null;
     for (let retry = 0; retry < 2; retry++) {
@@ -578,13 +726,31 @@ export async function generateNativePresentation({
           ...(lastErrors ? { failure: lastErrors } : {}),
         }, retry, { effort: 'off', responseFormat: 'json_object' });
         const patch = parseJsonObject(raw);
-        const { presentation: rawCandidate, applied, overrideCount } = applyPresentationPatch(prevP, patch, {
+        if (selectedTarget && (!(scope.styleTargets || []).includes(selectedTarget.target) || patch.appPatch || patch.themePatch || patch.ops?.length
+          || !Array.isArray(patch.styleOverrides) || !patch.styleOverrides.length
+          || patch.styleOverrides.some(override => override?.target !== selectedTarget.target))) {
+          lastErrors = [{ code: 'UI_EDIT_SCOPE', detail: 'The selected element only permits a style override for that exact target.' }];
+          continue;
+        }
+        const { presentation: rawCandidate, applied, overrideCount } = applyNativePatch(prevP, patch, {
           userPrompt: request,
           selectedTarget,
         });
-        const candidate = normalizePresentation(contract, rawCandidate, labels);
+        // An exact selected-target patch changes only its override. Normalizing
+        // the entire old tree here can silently alter unrelated valid nodes.
+        const candidate = selectedTarget ? rawCandidate : normalizePresentation(contract, rawCandidate, labels);
         const check = validatePresentation(contract, candidate);
         if (check.ok) {
+          const stabilityReceipt = verifyChangeStability({ beforeContract: previous.contract, afterContract: contract,
+            beforePresentation: prevP, afterPresentation: candidate, scopeConfig: scope, replayControls: true });
+          if (stabilityReceipt.verdict === 'BLOCKED_SCOPE_VIOLATION') {
+            if (stabilityReceipt.violations.some(item => item.code === 'SCOPE_VIOLATION' || item.code === 'CROSS_ENTITY_WRITE')) {
+              throw Object.assign(new Error('UI_CHANGE_SCOPE'), { code: 'UI_INVALID',
+                failure: { code: 'UI_CHANGE_SCOPE', violations: stabilityReceipt.violations, receipt: stabilityReceipt } });
+            }
+            lastErrors = stabilityReceipt.violations;
+            continue;
+          }
           const html = renderPresentationHtml({ contract, presentation: candidate, labels, lang });
           return {
             presentation: candidate,
@@ -595,10 +761,12 @@ export async function generateNativePresentation({
             patchSummary: patch.summary || '',
             applied,
             overrideCount,
+            stabilityReceipt,
           };
         }
         lastErrors = check.errors;
       } catch (err) {
+        if (err?.failure?.code === 'UI_CHANGE_SCOPE') throw err;
         lastErrors = [{ code: 'PATCH_PARSE_ERROR', detail: String(err?.code || err) }];
       }
     }
@@ -610,6 +778,7 @@ export async function generateNativePresentation({
       title: prevP.brandTitle || prevP.views?.[0]?.title,
       attempts,
       mode: 'patch-fallback',
+      diagnostics: lastErrors,
     };
   }
 
@@ -621,10 +790,10 @@ export async function generateNativePresentation({
   if (typeof ask === 'function') {
     const tpUiGuide = formatUiGuidance(guidancePack);
     const isInlineConsole = effectiveUiHints?.createPlacement === 'inline-console';
-    const baseHasConsole = isInlineConsole && hasInlineConsoleStructure(basePresentation);
+    const baseHasConsole = isInlineConsole && contract.entities?.length === 1;
     const refinementNote = isInlineConsole
-      ? '已提供确定性实时操作台基底 basePresentation（含主展示区、实时数值读数与顶层快捷按钮）。请基于 basePresentation 做有界业务精修（优化中文标题、大号 display 读数、metric(aggregate:"last") 指标卡、状态徽章 toneMap 与快捷按钮文案），严格保留主展示区（text(role:"display") 与 metric(aggregate:"last")）及顶层直达 button 控件，禁止退化为仅靠 modal 表单和表格行操作驱动的台账页；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致。'
-      : '已提供确定性基底 basePresentation（含稳定视图骨架、导航与主题壳层）。请基于 basePresentation 做有界业务精修（优化中文标题、KPI metric 指标卡、状态徽章 toneMap、列序与表单标签），保留每个实体视图、新建放 modal 与目标操作放 table.rowActions；若 uiHints.lockShell 为 true 须严格保持 navigation 与 theme(preset/accent/density/radius) 一致；仅当输入提供 subsystems(>=2) 时保留 subsystems 与 view.group，否则不要自造 subsystems。';
+      ? '已提供实时操作台基底 basePresentation。根据业务组织布局，保留有权参与者需要的实时结果与可达动作；局部修改保留无关内容和已采用样式。'
+      : '已提供可参考的 basePresentation。根据业务和用户要求组织页面与动作；局部修改保留无关内容和已采用样式。';
     const authorGuide = [PRESENTATION_AUTHOR_GUIDE, tpUiGuide, refinementNote].filter(Boolean).join('\n');
     const slimBase = slimBasePresentationForRefinement(basePresentation);
     const uiPractices = Array.isArray(direction?.practices) && direction.practices.length ? direction.practices : undefined;
@@ -647,11 +816,8 @@ export async function generateNativePresentation({
         const parsed = parseJsonObject(raw);
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
         const normalized = normalizePresentation(contract, preserveOverrides(parsed, prevP), labels);
-        const reconciled = enforceCanonicalViews
-          ? reconcileCanonicalEntityViews(normalized, contract, labels, baseDesign, effectiveUiHints)
-          : normalized;
         const withOverrides = stabilizePresentationShell(
-          reconciled,
+          normalized,
           contract,
           effectiveSubsystems,
           effectiveUiHints,
@@ -659,10 +825,24 @@ export async function generateNativePresentation({
         );
         const check = validatePresentation(contract, withOverrides);
         if (check.ok) {
-          if (baseHasConsole && !hasInlineConsoleStructure(withOverrides)) {
+          // Initial authoring must not drop the live outputs offered by the
+          // authorized base. Later changes are assessed against the adopted
+          // presentation and remain reviewable when the scope is unknown.
+          const missing = baseHasConsole && !prevP ? missingConsoleResults(basePresentation, withOverrides, contract) : [];
+          if (missing.length) {
             lastErrors = [{
-              code: 'CONSOLE_STRUCTURE_DEGRADED',
-              detail: 'Inline console presentation must keep at least one top-level button outside rowActions/modal and a live display readout (text role="display" or >=2 metrics).',
+              code: 'CONSOLE_RESULT_BINDING_MISSING',
+              detail: 'An authorized live result in the base is missing from the candidate.',
+              missing,
+            }];
+            continue;
+          }
+          const missingActions = baseHasConsole && !prevP ? missingConsoleActions(basePresentation, withOverrides, contract) : [];
+          if (missingActions.length) {
+            lastErrors = [{
+              code: 'CONSOLE_ACTION_BINDING_MISSING',
+              detail: 'An authorized action in the base is not reachable in the candidate.',
+              missing: missingActions,
             }];
             continue;
           }
@@ -679,11 +859,8 @@ export async function generateNativePresentation({
   let mode = 'native';
   if (!presentation) {
     const fallbackWithOverrides = preserveOverrides(basePresentation, prevP);
-    const fallbackReconciled = enforceCanonicalViews
-      ? reconcileCanonicalEntityViews(fallbackWithOverrides, contract, labels, baseDesign, effectiveUiHints)
-      : fallbackWithOverrides;
     presentation = stabilizePresentationShell(
-      fallbackReconciled,
+      fallbackWithOverrides,
       contract,
       effectiveSubsystems,
       effectiveUiHints,
@@ -694,31 +871,21 @@ export async function generateNativePresentation({
 
   let stabilityReceipt = null;
   if (previous?.contract && prevP) {
-    // Infer changed entities so untouched modules/views are audited as Frozen
-    const changedEntities = [];
-    for (const ent of contract.entities || []) {
-      const oldEnt = (previous.contract.entities || []).find((e) => e.id === ent.id);
-      if (!oldEnt || JSON.stringify(oldEnt) !== JSON.stringify(ent)) changedEntities.push(ent.id);
-    }
-    for (const cmd of contract.commands || []) {
-      const oldCmd = (previous.contract.commands || []).find((c) => c.id === cmd.id);
-      if (!oldCmd || JSON.stringify(oldCmd) !== JSON.stringify(cmd)) {
-        if (cmd.target?.entity) changedEntities.push(cmd.target.entity);
-        for (const eff of cmd.effects || []) if (eff?.entity) changedEntities.push(eff.entity);
-      }
-    }
-    const unlockedEntities = [...new Set(changedEntities)];
+    const fallback = stabilizePresentationShell(normalizePresentation(contract, basePresentation, labels),
+      contract, effectiveSubsystems, effectiveUiHints, subsystemPolicy);
+    presentation = preserveUnrelatedViews(presentation, prevP, previous.contract, contract, scope, fallback);
     stabilityReceipt = verifyChangeStability({
       beforeContract: previous.contract,
       afterContract: contract,
       beforePresentation: prevP,
       afterPresentation: presentation,
-      scopeConfig: {
-        entities: unlockedEntities.length ? unlockedEntities : (contract.entities || []).map((e) => e.id),
-        allowShellChange: true,
-      },
+      scopeConfig: scope,
       replayControls: true,
     });
+    if (stabilityReceipt.verdict === 'BLOCKED_SCOPE_VIOLATION') {
+      throw Object.assign(new Error('UI_CHANGE_SCOPE'), { code: 'UI_INVALID',
+        failure: { code: 'UI_CHANGE_SCOPE', violations: stabilityReceipt.violations, receipt: stabilityReceipt } });
+    }
   }
 
   const enrichedLabels = backfillLabelsFromPresentation(contract, presentation, labels);
@@ -736,6 +903,7 @@ export async function generateNativePresentation({
     title: presentation.brandTitle || presentation.views?.[0]?.title,
     attempts,
     mode,
+    ...(mode === 'fallback' && lastErrors?.length ? { diagnostics: lastErrors } : {}),
     ...(stabilityReceipt ? { stabilityReceipt } : {}),
   };
 }

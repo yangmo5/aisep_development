@@ -389,7 +389,7 @@ async function createEntryReplay(browser, prototype, contract) {
       } });
     }
     if (req.method() === 'GET' && url.pathname === '/api/caps') {
-      await route.fulfill({ json: entry.kernel.caps(entry.actor) });
+      await route.fulfill({ json: { ...entry.kernel.caps(entry.actor), roles: [...entry.actor.roles] } });
       entry.capabilityRead = true;
       return;
     }
@@ -615,7 +615,7 @@ function probeData(contract, { externDir, sampleTargets }) {
   let caps;
   {
     using kernel = openKernel(contract, { externDir });
-    caps = kernel.caps({ id: 'preview', roles: contract.roles });
+    caps = { ...kernel.caps({ id: 'preview', roles: contract.roles }), roles: [...contract.roles] };
   }
   const ids = sampleKeys(contract);
   if (sampleTargets) {

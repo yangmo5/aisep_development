@@ -17,6 +17,14 @@ export function trialFormAgent(recordInputs = []) {
   const references = new Map(recordInputs), drafts = new Map(), seen = new WeakMap();
   let touchedRecord = false;
   const notify = data => window.parent.postMessage(data, '*');
+  // This is a best-effort signal for the Studio host, not proof against an
+  // arbitrary page script, which can also send messages to its parent.
+  function interaction(event) {
+    if (event.isTrusted) notify({type:'aisep:interaction'});
+  }
+  window.addEventListener('pointerdown',interaction,true);
+  window.addEventListener('keydown',interaction,true);
+  window.addEventListener('click',interaction,true);
   function remember(el,entry) {
     seen.set(el,entry);
     touchedRecord ||= Boolean(entry.row || entry.records);

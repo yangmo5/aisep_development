@@ -9,6 +9,7 @@ import {
   templateCategoryCode, uiPatternEntries,
 } from './kernel-library.mjs'
 import { findingText, measurementText } from './ProductDesign.jsx'
+import { KernelDeliveryEvidence } from './KernelDeliveryEvidence.jsx'
 import './kernel-library.css'
 
 function useLibraryRead(projectId, parameters, revision) {
@@ -877,8 +878,9 @@ function SkillsManager({ t }) {
     try {
       const res = await api('/api/system-policy', { method: 'PUT', body: nextPolicy })
       setPolicy(res.policy || res)
-      setNotice(t('技能状态已保存并热生效。', 'Skill state saved and hot-reloaded.'))
+      setNotice(t('技能状态已保存；实际调用请查看运行记录。', 'Skill state saved. Check run records for actual calls.'))
     } catch {
+      setPolicy(policy)
       setNotice(t('保存失败，请稍后重试。', 'Failed to save skill state.'))
     } finally {
       setSaving(false)
@@ -1237,7 +1239,7 @@ function SnapshotChecks({ listing, t }) {
   return <section className="kl-block kl-checks">
     <h3>{t('工作版检查', 'Snapshot checks')}</h3>
     <dl className="kl-pairs">
-      <div><dt>{t('独立业务检查', 'Independent business check')}</dt><dd>
+      <div><dt>{t('业务规则检查', 'Business rule check')}</dt><dd>
         {businessCheck ? <><Pill tone={businessCheck.aligned && businessCheck.total > 0 ? 'good' : 'warn'}>
           {t(`${businessCheck.passed}/${businessCheck.total} 场景`, `${businessCheck.passed}/${businessCheck.total} scenarios`)}</Pill>
           {inherited && <span className="kl-muted">{t('沿用业务版记录', 'Reused from this business revision')}</span>}
@@ -1267,7 +1269,7 @@ function SnapshotChecks({ listing, t }) {
 
 function releaseStages(t) {
   return [
-    ['acceptance', t('随包验收', 'Packaged acceptance')],
+    ['acceptance', t('随包自动检查', 'Packaged automated checks')],
     ['startup', t('独立启动', 'Standalone startup')],
     ['migrationPreview', t('升级预演', 'Upgrade rehearsal')],
     ['migrationUpgrade', t('升级切换', 'Upgrade cutover')],
@@ -1300,7 +1302,9 @@ function MigrationFacts({ entry, t }) {
 }
 
 function ReleaseCheck({ kind, title, entry, t }) {
-  const { scenarios, steps, independentScenarios, independentSteps } = entry ?? {}
+  const { scenarios, steps, independentScenarios, independentSteps, expectationScenarios, expectationSteps } = entry ?? {}
+  const extraScenarios = expectationScenarios ?? independentScenarios
+  const extraSteps = expectationSteps ?? independentSteps
   const migrationReason = (kind === 'migrationPreview' || kind === 'migrationUpgrade') && {
     STALE: t('原库在核对期间发生变化。', 'The source database changed during verification.'),
     DESTINATION: t('新版已有数据目录。', 'The new version already has a data directory.'),
@@ -1320,9 +1324,9 @@ function ReleaseCheck({ kind, title, entry, t }) {
         {scenarios !== undefined && steps !== undefined && <span>
           {t(`契约 ${scenarios} 案 · ${steps} 步`, `${scenarios} contract ${scenarios === 1 ? 'scenario' : 'scenarios'} · ${steps} ${steps === 1 ? 'step' : 'steps'}`)}
         </span>}
-        {independentSteps !== undefined && independentScenarios > 0 ? <span>
-          {t(`独立 ${independentScenarios} 案 · ${independentSteps} 步`, `${independentScenarios} independent ${independentScenarios === 1 ? 'scenario' : 'scenarios'} · ${independentSteps} ${independentSteps === 1 ? 'step' : 'steps'}`)}
-        </span> : <span className="kl-muted">{t('独立业务场景无记录', 'No independent business scenarios recorded')}</span>}
+        {extraSteps !== undefined && extraScenarios > 0 ? <span>
+          {t(`附加预期 ${extraScenarios} 案 · ${extraSteps} 步，独立性未知`, `${extraScenarios} additional scenarios · ${extraSteps} steps; independence unknown`)}
+        </span> : <span className="kl-muted">{t('独立性未建立', 'Independence not established')}</span>}
         {entry.strictAligned === false && <span>{t('仍有核对差异', 'Differences remain')}</span>}
       </div>}
       {entry.stats && <MigrationFacts entry={entry} t={t} />}
@@ -1340,19 +1344,20 @@ function ReleaseCheck({ kind, title, entry, t }) {
 const HANDOFF_TABS = ['HANDOFF.md', 'compiled-workflow.json', 'quality-contracts.json', 'ACCEPTANCE.md', 'handoff-manifest.json', 'harness-receipt.json']
 
 function DeliveryOrchestrationCard({ projectId, revisionKey, t }) {
-  const [data, setData] = useState(null)
+  const [record, setRecord] = useState(null)
   useEffect(() => {
     if (!projectId) return
     let cancelled = false
     api(`${base(projectId)}/delivery`).then((res) => {
-      if (!cancelled) setData(res)
+      if (!cancelled) setRecord({ projectId, revisionKey, data: res })
     }).catch(() => {})
     return () => { cancelled = true }
   }, [projectId, revisionKey])
 
+  const data = record?.projectId === projectId && record?.revisionKey === revisionKey ? record.data : null
   const wf = data?.deliveryWorkflow
   const qcs = Array.isArray(data?.qualityContracts) ? data.qualityContracts : []
-  if (!wf) return null
+  if (!wf || !revisionKey || wf.provenance?.contractHash !== revisionKey) return null
 
   const { processPlan, graph, bindings = [], summary } = wf
   const edgeCounts = graph?.edgeFamilyCounts || {}
@@ -1360,17 +1365,18 @@ function DeliveryOrchestrationCard({ projectId, revisionKey, t }) {
 
   return (
     <section className="kl-block" data-testid="module-bc-workflow-card" style={{ marginBottom: 12 }}>
-      <details open>
+      <details>
         <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
-          {t('Module B 过程规划 & Module C 任务契约 DAG（实时编译）', 'Module B Process Plan & Module C Task Contract DAG')}
+          {t('当前已采用版的交付计划预览', 'Delivery plan preview for the current adopted revision')}
         </summary>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+          <p className="kl-muted">{t('按当前已采用规格即时编排，展示计划和候选方法；不能证明任务已执行或验收通过。实际运行请查看执行记录。', 'Compiled from the current adopted specification. This plan and candidate method do not establish task execution or acceptance; see execution records for actual runs.')}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             <Pill tone="accent">{processPlan?.methodology?.labelZh || processPlan?.methodology?.label}</Pill>
             <Pill>{t(`复杂度: ${summary.complexityTier}`, `Tier: ${summary.complexityTier}`)}</Pill>
             <Pill tone={summary.riskLevel === 'high' ? 'warn' : 'good'}>{t(`风险: ${summary.riskLevel}`, `Risk: ${summary.riskLevel}`)}</Pill>
-            <Pill tone="good">{t(`Γ 需求覆盖: ${summary.coveredObjects}/${summary.totalObjects} (${Math.round(summary.requirementCoverageRatio * 100)}%)`, `Γ Coverage: ${summary.coveredObjects}/${summary.totalObjects}`)}</Pill>
-            <Pill>{t(`${summary.taskCount} 任务 · ${summary.edgeCount} 依赖边 · ${summary.waveCount} 并行波次`, `${summary.taskCount} tasks · ${summary.edgeCount} edges · ${summary.waveCount} waves`)}</Pill>
+            <Pill>{t(`Γ 规划对象覆盖: ${summary.coveredObjects}/${summary.totalObjects} (${Math.round(summary.requirementCoverageRatio * 100)}%)`, `Γ Planned object coverage: ${summary.coveredObjects}/${summary.totalObjects}`)}</Pill>
+            <Pill>{t(`${summary.taskCount} 任务 · ${summary.edgeCount} 依赖边 · ${summary.waveCount} 计划波次`, `${summary.taskCount} tasks · ${summary.edgeCount} edges · ${summary.waveCount} planned waves`)}</Pill>
             <Pill tone={wf.dispatchable ? 'good' : 'warn'}>{wf.dispatchable ? t('无环可派发', 'Acyclic & Dispatchable') : t('存在阻断', 'Blocked')}</Pill>
           </div>
 
@@ -1423,7 +1429,7 @@ function DeliveryOrchestrationCard({ projectId, revisionKey, t }) {
 
           {qcs.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <strong>{t('质量契约 (K)：', 'Quality Contracts (K): ')}</strong>
+              <strong>{t('质量目标（含可能的基线建议，未代表实测）：', 'Quality targets (may include suggested baselines; not measurements): ')}</strong>
               {qcs.map((k) => (
                 <span key={k.id} style={{ padding: '2px 8px', borderRadius: 999, background: '#eef2ff', color: '#3730a3', fontSize: 11 }}>
                   {k.label || `${k.metric} ${k.operator} ${k.target}${k.unit}`}
@@ -1447,8 +1453,9 @@ function HarnessStrip({ harnesses = [], t }) {
       <strong style={{ marginRight: 4 }}>{t('编码交付引擎', 'Coding Harness')}</strong>
       <span title={dsh.description} style={{
         display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999,
-        border: '1px solid var(--border, #e2e8f0)',
-        background: dsh.status === 'active' ? '#f0fdf4' : 'var(--surface, #fff)',
+        border: '1px solid var(--kl-line, var(--line))',
+        background: dsh.status === 'active' ? 'var(--kl-good-soft, #f0fdf4)' : 'var(--kl-stage, var(--surface))',
+        color: 'var(--kl-ink, var(--ink))',
       }}>
         <span>DeepSeek Harness</span>
         <Pill tone={tone}>{badge}</Pill>
@@ -1488,17 +1495,17 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
       const res = await api(`${base(projectId)}/delivery`, { method: 'POST', body: { ...body, releaseId: item.id } })
       if (tag === 'start') {
         setLiveRuntime(res)
-        setFeedback({ ok: true, text: t(`独立应用已运行：${res.url}`, `Standalone app running at ${res.url}`) })
+        setFeedback({ ok: true, text: t(`本机应用已运行：${res.url}`, `Local app running at ${res.url}`) })
       } else if (tag === 'stop') {
         setLiveRuntime({ running: false })
-        setFeedback({ ok: true, text: t('已停止独立应用。', 'Standalone app stopped.') })
+        setFeedback({ ok: true, text: t('已停止本机应用。', 'Local app stopped.') })
       } else if (tag === 'verify') {
         setFeedback({
           ok: res.passed,
           text: res.passed
-            ? t(`✓ 黑盒验收全绿（${res.report?.steps ?? 0} 步契约 + ${res.report?.independentSteps ?? 0} 步独立 · ${(res.durationMs / 1000).toFixed(1)}s）`,
-                `✓ Acceptance passed (${res.report?.steps ?? 0} authored + ${res.report?.independentSteps ?? 0} independent in ${(res.durationMs / 1000).toFixed(1)}s)`)
-            : t(`✕ 验收未通过：${res.error || JSON.stringify(res.failure || {})}`, `✕ Failed: ${res.error || JSON.stringify(res.failure || {})}`),
+            ? t(`✓ 自动检查通过（契约 ${res.report?.steps ?? 0} 步 · 独立性未建立）`,
+                `✓ Automated checks passed (${res.report?.steps ?? 0} contract steps; independence not established)`)
+            : t(`✕ 自动检查未通过：${res.error || JSON.stringify(res.failure || {})}`, `✕ Automated check failed: ${res.error || JSON.stringify(res.failure || {})}`),
         })
       } else if (tag === 'account') {
         setPassword('')
@@ -1528,7 +1535,8 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
   const handoff = item.handoff
   const trackLabel = receipt?.track === 'B'
     ? t(`轨道 B · ${receipt.harnessId} (${receipt.strategy || 'kernel-backed'})`, `Track B · ${receipt.harnessId} (${receipt.strategy || 'kernel-backed'})`)
-    : t('轨道 A · 内核同构', 'Track A · Kernel Isomorphic')
+    : receipt?.track === 'A' ? t('本机应用 · 内核打包', 'Local app · Kernel package')
+      : t('生成方式未记录', 'Generation method unrecorded')
 
   return <li data-release-id={item.id}>
     <details open={defaultOpen}>
@@ -1557,20 +1565,22 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
         </span>
       </DisclosureTitle></summary>
 
+      <KernelDeliveryEvidence evidence={receipt?.deliveryEvidence} t={t} />
+
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '10px 0 8px' }}>
         <button type="button" className="btn ghost" disabled={!!busy} onClick={() => runDelivery({ action: 'verify' }, 'verify')}>
-          {busy === 'verify' ? t('验收中…', 'Verifying…') : t('运行黑盒验收', 'Run Acceptance')}
+          {busy === 'verify' ? t('检查中…', 'Checking…') : t('运行自动检查', 'Run automated checks')}
         </button>
         {liveRuntime?.running ? <>
           <a href={liveRuntime.url} target="_blank" rel="noopener noreferrer" className="btn primary" style={{ textDecoration: 'none' }}>
-            {t('打开正式应用', 'Open App')} ↗
+            {t('打开本机应用', 'Open local app')} ↗
           </a>
           <button type="button" className="btn ghost" disabled={!!busy} onClick={() => runDelivery({ action: 'stop' }, 'stop')}>
             {busy === 'stop' ? t('停止中…', 'Stopping…') : t('停止应用', 'Stop App')}
           </button>
         </> : (
           <button type="button" className="btn primary" disabled={!!busy} onClick={() => runDelivery({ action: 'start' }, 'start')}>
-            {busy === 'start' ? t('启动中…', 'Starting…') : t('启动独立应用', 'Start Standalone App')}
+            {busy === 'start' ? t('启动中…', 'Starting…') : t('启动本机应用', 'Start local app')}
           </button>
         )}
         <button type="button" className="btn ghost" onClick={() => setShowAcct((v) => !v)}>
@@ -1622,7 +1632,7 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
 
       <dl className="kl-pairs kl-package-detail">
         {stages.map(([kind, title]) => <ReleaseCheck key={kind} title={title} kind={kind} entry={checks[kind]} t={t} />)}
-        <div><dt>{t('正式运行', 'Local Runtime')}</dt><dd>{liveRuntime?.running ? <a href={liveRuntime.url} target="_blank" rel="noopener noreferrer">{liveRuntime.url}</a> : <span className="kl-muted">{t('未启动', 'Stopped')}</span>}</dd></div>
+        <div><dt>{t('本机运行', 'Local runtime')}</dt><dd>{liveRuntime?.running ? <a href={liveRuntime.url} target="_blank" rel="noopener noreferrer">{liveRuntime.url}</a> : <span className="kl-muted">{t('未启动', 'Stopped')}</span>}</dd></div>
         <div className="kl-inventory-detail"><dt>{t('导出清单', 'Export inventory')}</dt><dd>
           <span>{item.integrity === 'legacy' ? t('旧包，按白名单重新计算', 'Legacy package, recomputed from allowlisted files')
             : item.integrity === 'verified' ? t('文件与清单相符', 'Files match the inventory') : labels[relation]}</span>
@@ -1731,8 +1741,8 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
         </li>)}</ul>
       </div>}
       <HarnessStrip harnesses={listing.harnesses || []} t={t} />
-      <DeliveryOrchestrationCard projectId={projectId} revisionKey={listing.revision.hash} t={t} />
       <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />
+      {listing.revision.state === 'current' && <DeliveryOrchestrationCard projectId={projectId} revisionKey={listing.revision.hash} t={t} />}
       <dl className="kl-hashes">
         <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
         <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><Hash value={listing.revision.pageHash} /></dd></div>

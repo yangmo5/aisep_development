@@ -1,29 +1,30 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { parseUnique } from '../parse-unique.mjs';
 import { verifyExpectations } from './expectation.mjs';
-import { diffRules, needsUi } from './change.mjs';
+import { diffRules } from './change.mjs';
 import { backendActionGuidance } from './action-availability.mjs';
-import { answeredQuestions, checkCard, intakeEvidence, isCard, isIntake, readIntake, reviewIntake, reviewProduct } from './product-intake.mjs';
-import { classifyLane, createCoordLedger } from './coord-ledger.mjs';
+import { answeredQuestions, checkCard, intakeEvidence, isCard, isIntake, readIntake, reviewIntake, reviewProduct, validateOutcomeReview } from './product-intake.mjs';
+import { createCoordLedger } from './coord-ledger.mjs';
 import { buildContractPrompt, changePreservationGuidance, changePrompt, exploreIntakePrompt, intakePrompt, questionRevisionPrompt } from './prompts.mjs';
 import { approvedPlanGuidance, assessTurnStrategy, isProceedConfirmation, normalizeThinkingMode } from './thinking-mode.mjs';
 import { formatContractGuidance } from './guidance-prompt.mjs';
 import { hasStructuralRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
-import { applyScopedStyles, retainScopedStyles, styleContext } from './route-view.mjs';
-import { generationPlan, turnExecution } from './route-plan.mjs';
+import { styleContext } from './route-view.mjs';
+import { generateCoordinated } from './route-coordinated.mjs';
+import { applyTriage, triageTurn } from './route-triage.mjs';
+import { buildChangeContext, changeRequest } from './route-context.mjs';
 import { PLATFORM_INVARIANTS, sharedPlatformGuidance } from './platform-invariants.mjs';
 import { compileLargeColdStart, shouldDecomposeColdStart } from './cold-start-decomposer.mjs';
-import { createSharedWorkspace, EXECUTION_MODES, inheritPreservedArtifacts } from '../orchestration/execution-core.mjs';
+import { createSharedWorkspace, EXECUTION_MODES } from '../orchestration/execution-core.mjs';
 import { MODULAR_DELTA_PROMPT, summarizePreviousContract } from '../dsl/index.mjs';
 import {
-  changedRuleScopes, checked, computeImpactScope, conversationResult, createCandidateChecker,
-  finalizeCandidate, followUp, materialize, mergeAiDefaults, nonempty, problem, receive, routeFacts, save,
+  checked, computeImpactScope, conversationResult, createCandidateChecker,
+  finalizeCandidate, followUp, materialize, mergeAiDefaults, nonempty, problem, receive, save,
 } from './contract-helpers.mjs';
-import { changedPageBasis, generateUi, projectionBasis, publishView, recoverableView, reviewLine } from './ui-pipeline.mjs';
+import { changedPageBasis, generateUi, projectionBasis, publishView, recoverableView, useNativePage } from './ui-pipeline.mjs';
 import {
-  escalateLocalPatchDraft, generatePlanProposal, healPreservationRegression,
+  escalateLocalPatchDraft, generatePlanProposal,
   reviseContractForAlignment, runGrillMeGate,
 } from './plan-and-revise.mjs';
 
@@ -33,27 +34,65 @@ export { generateUi, parseHtml } from './ui-pipeline.mjs';
 export { materialize, missingCreationPaths, missingTargetProjections } from './contract-helpers.mjs';
 export { generatePlanProposal } from './plan-and-revise.mjs';
 
-export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2, maxSelfHealRounds = 2, guidancePack = null }) {
+export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, referenceContext, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, pendingPlanGate = false, enablePreTriage = false, triageEffort = 'off', teamworkMinModules = 2, maxSelfHealRounds = 2, guidancePack = null }) {
   const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
   const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl', 'thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const text = nonempty(rawText) ? rawText
     : revokeDefault?.id ? `停用 AI 默认项：${revokeDefault.label || revokeDefault.id}，保留全部用户已确认规则。` : rawText;
-  const strategyDecision = assessTurnStrategy({
+  let strategyDecision = assessTurnStrategy({
     text, previous, selection, selectedTarget, reviewContext, answers, resume, confirmProceed, approvedPlan, historyScope, priorFailure, enablePlanGate, teamworkMinModules,
     revokeDefault: Boolean(revokeDefault?.id),
   });
+  strategyDecision.source = 'heuristic';
+  if (pendingPlanGate && !approvedPlan) {
+    strategyDecision.triggerPlanGate = true;
+    if (!strategyDecision.activeStrategies.includes('plan')) strategyDecision.activeStrategies.push('plan');
+    if (!strategyDecision.triggerGrillMe) strategyDecision.shape = 'plan-gate';
+    strategyDecision.reasons.push('此前澄清所关联的方案仍需用户审阅');
+  }
+  const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
+  const planAnswers = resume ? (() => {
+    const decisions = checkCard(resume.decisions, text, true);
+    if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
+    return { answer: resume.answer, decisions: answeredQuestions(decisions, resume.answer, resume.replies, !orchestration && !resume.brief),
+      ...(resume.priorReplies?.length && { priorAnswers: resume.priorReplies.map(text => ({ text })) }),
+      ...(resume.brief && { brief: resume.brief }) };
+  })() : {};
+  if (enablePreTriage && explicitThinkingMode === 'standard' && !approvedPlan && !revokeDefault?.id &&
+      !strategyDecision.signals.isQuestionLike && !strategyDecision.signals.isStyleLike &&
+      (strategyDecision.triggerGrillMe || strategyDecision.triggerPlanGate || strategyDecision.signals.hasStructural)) {
+    const triage = await triageTurn({ ask, text, previous, selection, selectedTarget, answers: planAnswers,
+      historyScope, attachmentsContext, priorFailure, effort: triageEffort, ledger });
+    if (triage) strategyDecision = applyTriage(strategyDecision, triage, { enablePlanGate, approvedPlan, pendingPlanGate });
+  }
   const effectiveGrillMe = explicitThinkingMode === 'grill-me' || (explicitThinkingMode === 'standard' && strategyDecision.triggerGrillMe);
   const effectivePlanGate = explicitThinkingMode === 'plan' || (explicitThinkingMode === 'standard' && strategyDecision.triggerPlanGate);
   const boost = explicitThinkingMode === 'boost' || (explicitThinkingMode === 'standard' && strategyDecision.triggerBoost);
-  // Keep initial drafting lean so thinking tokens never starve complex multi-entity JSON output;
-  // reserve extra self-heal retries via checked(maxRetries) instead of burning 25k reasoning tokens blind.
-  const boostEffort = boost ? 'low' : undefined;
-  const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
+  // Route effort only for the analysis/contract work that needs it. The meter
+  // can trade this automatic preference against the remaining output budget.
+  const ordinaryReadOrStyle = strategyDecision.signals.isQuestionLike || strategyDecision.signals.isStyleLike;
+  const effortReason = explicitThinkingMode === 'boost' ? 'explicit-boost'
+    : ordinaryReadOrStyle ? undefined : resume ? 'clarified'
+    : strategyDecision.semanticRoute === 'structure' || strategyDecision.signals.hasStructural ? 'structural'
+    : boost && priorFailure ? 'prior-failure' : boost ? 'risk' : undefined;
+  const boostEffort = effortReason ? 'high' : undefined;
+  const withRouteEffort = send => (stage, prompt, input, retry, options) => {
+    const explicitRetry = effortReason === 'explicit-boost' && retry && input?.failure?.code === 'OUTPUT_TRUNCATED' &&
+      ['contract', 'productReview'].includes(stage) && options?.effort === 'low' && options?.lockEffort !== true;
+    const chosen = explicitRetry ? { ...options, effort:boostEffort } : options;
+    return send(stage, prompt, input, retry, chosen?.effort === boostEffort && boostEffort
+      ? { ...chosen, effortDecision:{ source:'strategy', reason:effortReason,
+          strategySource:strategyDecision.source, strategyReasons:strategyDecision.reasons } } : chosen);
+  };
+  const effortAsk = withRouteEffort(ask);
   const workspace = createSharedWorkspace({ mode: EXECUTION_MODES.DYNAMIC, previous, platformInvariants: PLATFORM_INVARIANTS, ledger });
   const strategyMeta = {
     shape: strategyDecision.shape,
     topology: strategyDecision.topology,
+    source: strategyDecision.source,
+    ...(strategyDecision.semanticRoute && { semanticRoute: strategyDecision.semanticRoute }),
+    ...(strategyDecision.previousShape && { previousShape: strategyDecision.previousShape }),
     activeStrategies: strategyDecision.activeStrategies,
     reasons: strategyDecision.reasons,
   };
@@ -83,7 +122,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const thin = authoring === 'thin';
   const trackCall = Boolean(orchestration?.acceptContract);
   const interactive = conversation && !!previous;
-  const compact = orchestration && previous && !resume && !boost;
+  const compact = orchestration && previous && !resume && !boost && strategyDecision.semanticRoute !== 'structure';
   const compiler = thin ? await import('./thin.mjs') : null;
   const skipClarification = Boolean(resume || approvedPlan);
   const baseContractPrompt = buildContractPrompt({ includeClarification: !skipClarification });
@@ -95,6 +134,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const revokeGuidance = revokeDefault?.id
     ? `\n本轮是停用单个 AI 默认项（id=${revokeDefault.id}${revokeDefault.label ? `，名称=${revokeDefault.label}` : ''}${revokeDefault.ruleRefs?.length ? `，关联规则=${revokeDefault.ruleRefs.join(', ')}` : ''}）。只移除或停用该默认项引入的约束，严格保留全部用户原话和回答已确认的业务规则与数据兼容。`
     : '';
+  const uiChoice = !previous ? '若用户原话或实际回答明确要求的交互或布局需要自由编写页面，可在业务稿顶层附 uiIntent:{"mode":"html","quote":"原话或实际回答中的完整相关短句"}；这是制页方式，不改变契约或授权。普通表单、列表和一般外观要求省略该字段。不得引用建议、问题或未选项。' : '';
   const buildFullPrompt = ({ includeClarification = true } = {}) => {
     const chosenContractPrompt = thin
       ? standardPrompt
@@ -105,9 +145,9 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       includeClarification
         ? '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。'
         : '方案或澄清已确认，请直接交可运行的完整业务稿（含 contract、labels、design），严禁再返回 decisions 问题卡。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
-      planGuidance, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
+      planGuidance, uiChoice, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
       previous && !thin && changePreservationGuidance, revokeGuidance, chosenContractPrompt].filter(Boolean).join('\n')
-      : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance;
+      : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance + uiChoice;
   };
   const fullPrompt = buildFullPrompt({ includeClarification: !skipClarification });
   const tpContractGuidance = formatContractGuidance(guidancePack);
@@ -136,27 +176,47 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   } else if (previous && historyScope && typeof historyScope === 'object') {
     context.historyScope = { workingVersion: 'available', existingRecords: 'unknown', ...historyScope };
   }
-  const data = { text, ...(Array.isArray(attachmentsContext) && attachmentsContext.length && { attachments: attachmentsContext }), ...context, ...(selection && { selection }), ...(revokeDefault?.id && { revokeDefault }) };
-  const impactScope = computeImpactScope({ text, previous, selection, strategyDecision, strategyMeta, ledger });
+  const data = { text, ...(Array.isArray(attachmentsContext) && attachmentsContext.length && { attachments: attachmentsContext }), ...context,
+    ...(planAnswers.priorAnswers && { priorAnswers: planAnswers.priorAnswers }),
+    ...(selection && { selection }), ...(selectedTarget && { selectedTarget }), ...(revokeDefault?.id && { revokeDefault }) };
+  if (compact && selectedTarget?.target && previous?.presentation) data.nativeStyleTarget = {
+    target: selectedTarget.target, styleFields: ['color', 'bg', 'fontSize', 'fontWeight', 'fontFamily', 'align', 'italic', 'underline', 'borderColor', 'accentEdge', 'radius', 'width'],
+    color: ['accent', 'ink', 'muted', 'indigo', 'blue', 'emerald', 'amber', 'rose', 'purple', 'slate', 'white', '#RRGGBB'],
+    bg: ['transparent', 'surface', 'subtle', 'dark', 'accent-soft', 'info-soft', 'success-soft', 'warning-soft', 'danger-soft', '#RRGGBB'],
+    fontSize: ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'], fontWeight: ['normal', 'medium', 'semibold', 'bold'],
+  };
+  const changeContext = buildChangeContext({ text, resume, answers, selection, selectedTarget, referenceContext });
+  let impactScope = computeImpactScope({ ...changeContext, previous, strategyDecision, strategyMeta, ledger });
   if (impactScope) data.impactScope = impactScope;
 
   const cold = (intake || designReview) && !previous && !selection && !resume;
   const deferAutoGrillToProductReview = cold && designReview && explicitThinkingMode === 'standard';
   const proceedConfirmed = isProceedConfirmation(text, { resume, answers, confirmProceed });
+  const proposePlan = async () => {
+    const proposed = await generatePlanProposal({
+    ask: (stage, prompt, input, retry, options) => ask(stage, prompt, {
+      ...input, ...planAnswers, ...(selectedTarget && { selectedTarget }), ...(context.historyScope && { historyScope: context.historyScope }),
+    }, retry, options),
+      text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
+    });
+    if (!proposed.decisions?.length) return proposed;
+    const { planProposal: _unreviewedPlan, ...card } = proposed;
+    return { ...card, ...(ledger && { ledger }) };
+  };
 
   // Clarification (grill-me) ALWAYS runs before Plan gate so ambiguous requirements
   // are resolved before proposing a plan or drafting rules.
-  if (effectiveGrillMe && !deferAutoGrillToProductReview && !proceedConfirmed) {
+  if (effectiveGrillMe && !deferAutoGrillToProductReview && (!proceedConfirmed || strategyDecision.source === 'model')) {
     const grillResult = await runGrillMeGate({
-      ask, dir, text, previous, selection, explicitThinkingMode, strategyDecision, strategyMeta, ledger,
+      ask: (stage, prompt, input, retry, options) => ask(stage, prompt, { ...input, ...planAnswers,
+        ...(selectedTarget && { selectedTarget }), ...(context.historyScope && { historyScope: context.historyScope }) }, retry, options),
+      dir, text, previous, selection, explicitThinkingMode, strategyDecision, strategyMeta, ledger,
     });
     if (grillResult) return grillResult;
   }
   // Autonomous plan gate (or explicit legacy plan mode): runs AFTER clarification is settled.
-  if (effectivePlanGate && !deferAutoGrillToProductReview && !approvedPlan && !proceedConfirmed) {
-    const proposed = await generatePlanProposal({
-      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
-    });
+  if (effectivePlanGate && !deferAutoGrillToProductReview && !approvedPlan) {
+    const proposed = await proposePlan();
     return { ...proposed, strategyDecision };
   }
   // The host may persist a validated question card across separate HTTP requests.
@@ -169,7 +229,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     summary: designReview ? 'Analyzing initial request and reference practices.' : 'Analyzing initial user request.',
   }) : undefined;
   const reviewed = cold && designReview && !approvedPlan
-    ? await reviewProduct({ ask, dir, text, reviewContext, coordination: Boolean(orchestration), trackCall, analysisHandle, effort: boostEffort, receive, checked })
+    ? await reviewProduct({ ask: effortAsk, dir, text, reviewContext, coordination: Boolean(orchestration), trackCall, analysisHandle, effort: boostEffort, receive, checked })
     : undefined;
   const product = reviewed?.first ? undefined : reviewed;
   analysisHandle?.finish({
@@ -178,10 +238,8 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     edgeType: product?.decisions?.length ? 'ambiguity' : 'artifact',
     summary: product?.decisions?.length ? `Prepared ${product.decisions.length} clarification question(s).` : 'Completed initial product analysis.',
   });
-  if (deferAutoGrillToProductReview && effectivePlanGate && !approvedPlan && !proceedConfirmed && product && !product.decisions.length) {
-    const proposed = await generatePlanProposal({
-      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision, ...(guidancePack && { guidancePack }),
-    });
+  if (deferAutoGrillToProductReview && effectivePlanGate && !approvedPlan && product && !product.decisions.length) {
+    const proposed = await proposePlan();
     return { ...proposed, strategyDecision };
   }
   const firstExtraOpts = boostEffort ? { effort: boostEffort } : undefined;
@@ -192,6 +250,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     && !revokeDefault?.id
     && !strategyDecision.signals.isQuestionLike
     && !strategyDecision.signals.isStyleLike
+    && strategyDecision.semanticRoute !== 'structure'
     && (previous.contract.entities?.length ?? 0) >= 2,
   );
   const proactiveLargeColdStart = Boolean(
@@ -201,8 +260,8 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     && shouldDecomposeColdStart({ text, previous, thin }),
   );
   let first = reviewed?.first ?? (resume || product || directModularDelta || proactiveLargeColdStart ? undefined : cold
-    ? await receive(ask, 'intake', orchestration ? firstPrompt : intakePrompt, orchestration ? data : { text }, undefined, trackCall, firstExtraOpts)
-    : await receive(ask, 'contract', firstPrompt, data, undefined, trackCall, firstExtraOpts));
+    ? await receive(effortAsk, 'intake', orchestration ? firstPrompt : intakePrompt, orchestration ? data : { text }, undefined, trackCall, firstExtraOpts)
+    : await receive(effortAsk, 'contract', firstPrompt, data, undefined, trackCall, firstExtraOpts));
   let route, patchCandidate, structuralRevision, expanded;
   if (orchestration && first && !first.truncation) {
     let value, turn;
@@ -211,15 +270,16 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       turn = splitTurn(value);
     } catch { /* Keep the raw attempt for checked correction. */ }
     route = turn?.route;
-    patchCandidate = Boolean(value && Object.hasOwn(value, 'ruleEdits'));
-    structuralRevision = compact && patchCandidate && hasStructuralRuleEdits(value.ruleEdits, previous.contract);
+    patchCandidate = Boolean(turn?.output && Object.hasOwn(turn.output, 'ruleEdits'));
+    structuralRevision = compact && patchCandidate && hasStructuralRuleEdits(turn.output.ruleEdits, previous.contract);
     if (route && !Object.keys(turn.output).length) {
       const needsRules = route.plan?.tasks?.some(({ use }) => use === 'verify' || use === 'preserve');
       const independentView = isIndependentViewPlan(route);
       if ((route.view || independentView) && !needsRules) {
         if (!previous?.html) throw problem('UI_EDIT_BASE_REQUIRED');
+        if (route.view?.nativePatch && (!selectedTarget || !previous.presentation)) throw problem('UI_EDIT_SCOPE');
         save(dir, 'request.json', { text, selection });
-        return { presentationOnly: true, route, strategyDecision, ...(route.reply && { note: route.reply }), ...(ledger && { ledger }) };
+        return { presentationOnly: true, ...(route.view?.nativePatch && { cosmetic: true }), route, strategyDecision, ...(impactScope && { impactScope }), ...(route.reply && { note: route.reply }), ...(ledger && { ledger }) };
       }
       if (route.reply && !route.plan) {
         save(dir, 'request.json', { text, selection });
@@ -243,6 +303,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   if (product) {
     data.brief = product.brief;
     if (product.evidence.length) data.evidence = product.evidence;
+    if (product.understanding?.outcomes?.length) data.outcomes = product.understanding.outcomes;
     decisions = product.decisions;
     ready = !decisions.length;
   } else if (cold && first && isIntake(first.raw)) {
@@ -293,6 +354,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
     data.answer = resume.answer;
     if (!previous && !selection && nonempty(resume.brief)) data.brief = resume.brief;
+    if (resume.outcomes?.length) data.outcomes = validateOutcomeReview(text, resume.outcomes);
   } else if (first && !approvedPlan && (isCard(first.raw) || reviewing)) {
     const card = await checked({
       ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first, parse: parseUnique,
@@ -322,18 +384,21 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     const legacyOptions = !data.brief && !(orchestration && resume?.replies);
     data.decisions = answeredQuestions(decisions, data.answer, resume?.replies, legacyOptions);
   }
-  save(dir, 'request.json', { text, decisions, answer: data.answer, selection, ...guidance, ...(resume?.replies && { replies: resume.replies }) });
+  save(dir, 'request.json', { text, decisions, answer: data.answer, selection, ...guidance,
+    ...(resume?.priorReplies?.length && { priorReplies: resume.priorReplies }), ...(resume?.replies && { replies: resume.replies }) });
 
   const state = { route, submitted: undefined, refreshUi: false, authoredAiDefaults: [] };
   const check = createCandidateChecker({
     orchestration, interactive, thin, compiler, previous, structuralRevision,
-    resume, text, data, conversation, dir, now, ledger, projectionBasis, state,
+    resume: resume?.priorReplies?.length ? { ...resume, replies: [...resume.priorReplies, ...(resume.replies ?? [])] } : resume,
+    text, data, conversation, dir, now, ledger, projectionBasis, state,
   });
-  const answered = decisions.length ? '\ndecisions 按原顺序给出问题和实际回答。问题只帮助理解回答，options 只解读明确的选项引用。问题中预设的动作、状态和权限，原话或实际回答未确认就不落实。自由回答只确认其实际表达的内容。保留所有回答原文及既有约束，纠偏同样遵守。' : '';
-  const citation = !thin && resume?.replies?.length > 1
+  const answered = decisions.length ? '\ndecisions 按原顺序给出问题和实际回答，priorAnswers 是同一请求此前提交的真实回答，后续改口仅替代其适用范围。问题只帮助理解回答，options 只解读明确的选项引用。问题中预设的动作、状态和权限，原话或实际回答未确认就不落实。自由回答只确认其实际表达的内容。保留所有回答原文及既有约束，纠偏同样遵守。' : '';
+  const citation = !thin && (resume?.replies?.length ?? 0) + (resume?.priorReplies?.length ?? 0) > 1
     ? '\n多题回答须逐题保留原文。每一题的 answer 分别作为 contract.sources 中独立的一条 text，不拼接，不改写。每个命令、查询、整体约束通过 sources 只引用实际决定其行为的回答和原始需求，不能无差别引用全部回答。'
     : '';
   const guidanceRules = data.brief ? '\nbrief 仅为模型提出的产品建议，结合它设计可操作的流程、可观察的结果和界面。原话及实际回答优先，最新改口覆盖冲突的建议。不能据此新增业务条件或写入来源，不得把建议、问题、未选项当成已确认需求。已结束澄清，直接输出契约。' : '';
+  const outcomeGuidance = data.outcomes?.length ? '\noutcomes 是本轮原话的模型解释，仅供工程检查。对照其 quote 和本轮实答，后续明确改口优先；不能将解释当成原话或实答，不作为独立验收预期，也不能据此补造业务决定。' : '';
   let escalatedFrom;
   if (structuralRevision) {
     escalatedFrom = 'lane-3-local-rule';
@@ -367,6 +432,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     && (!compact || directModularDelta)
     && !first
     && !revokeDefault?.id
+    && strategyDecision.semanticRoute !== 'structure'
     && (previous.contract.entities?.length ?? 0) >= 2,
   );
   const draftData = useModularDeltaPrompt
@@ -375,16 +441,19 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
         ...(data.attachments && { attachments: data.attachments }),
         ...(data.decisions && { decisions: data.decisions }),
         ...(data.answer && { answer: data.answer }),
+        ...(data.priorAnswers && { priorAnswers: data.priorAnswers }),
+        ...(data.outcomes && { outcomes: data.outcomes }),
         ...(data.selection && { selection: data.selection }),
+        ...(data.selectedTarget && { selectedTarget: data.selectedTarget }),
         ...(data.impactScope && { impactScope: data.impactScope }),
         previousSummary: summarizePreviousContract(previous),
       }
     : data;
   const draftTpNote = (!compact || useModularDeltaPrompt) && !revisePatch && tpContractGuidance ? `\n${tpContractGuidance}` : '';
   const drafting = useModularDeltaPrompt
-    ? [MODULAR_DELTA_PROMPT, sharedPlatformGuidance('contract'), tpContractGuidance, answered, planNote].filter(Boolean).join('\n')
+    ? [MODULAR_DELTA_PROMPT, sharedPlatformGuidance('contract'), tpContractGuidance, answered, outcomeGuidance, planNote].filter(Boolean).join('\n')
     : (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
-      (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered + citation) + guidanceRules + draftTpNote + planNote + continuation;
+      (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered + citation) + guidanceRules + outcomeGuidance + draftTpNote + planNote + continuation;
   const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
   const draftHandle = ledger?.begin({
     lane: draftLane,
@@ -403,14 +472,17 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       ? Math.max(1, Math.min(3, Number.isFinite(Number(maxSelfHealRounds)) ? Number(maxSelfHealRounds) : 2))
       : 1;
   let checkedResult;
+  const waveAsk = data.outcomes?.length
+    ? (stage, prompt, input, ...rest) => effortAsk(stage, prompt + outcomeGuidance, { ...input, outcomes: data.outcomes }, ...rest)
+    : effortAsk;
   if (proactiveLargeColdStart) {
     checkedResult = await compileLargeColdStart({
-      ask, dir, text, data, now, workspace, ledger, materialize,
+      ask: waveAsk, dir, text, data, now, workspace, ledger, materialize,
       answered, citation, planNote, receive, checked, trackCall, guidancePack,
     });
   } else try {
     checkedResult = await checked({
-      ask, stage: 'contract', prompt: drafting, data: draftData, dir, first, parse: parseUnique, check, trackCall,
+      ask: effortAsk, stage: 'contract', prompt: drafting, data: draftData, dir, first, parse: parseUnique, check, trackCall,
       maxRetries: contractMaxRetries, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined,
     });
   } catch (error) {
@@ -427,13 +499,13 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
         summary: 'Single-shot contract truncated at 32K ceiling; auto-decomposing into subsystem waves.',
       });
       checkedResult = await compileLargeColdStart({
-        ask, dir, text, data, now, workspace, ledger, materialize,
+        ask: waveAsk, dir, text, data, now, workspace, ledger, materialize,
         answered, citation, planNote, receive, checked, trackCall, guidancePack,
       });
     } else if (orchestration && revisePatch && error.code === 'CONTRACT_INVALID' && error.failure?.code === 'RULE_EDIT_INVALID') {
       draftHandle?.finish({ status: 'failed', summary: `Local patch failed: ${error.failure.code}` });
       const escalated = await escalateLocalPatchDraft({
-        ask, dir, text, data, fullContext, route: state.route, previous, error,
+        ask: effortAsk, dir, text, data, fullContext, route: state.route, previous, error,
         effectiveFullPrompt, ready, answered, citation, guidanceRules, planNote,
         boostEffort, trackCall, check, guidance, designRecord, strategyDecision, strategyMeta, ledger,
       });
@@ -447,8 +519,25 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   }
   const { callId, ...result } = checkedResult;
   draftHandle?.finish({ status: 'completed', summary: 'Contract passed validation and self-test replay.' });
+  // The first semantic response can reveal business work in wording that looked
+  // like a display request. Scope is derived only from the original context and
+  // base, never from the candidate differences that triggered this replan.
+  if (!impactScope && previous?.contract && result.contract && diffRules(previous, result).length) {
+    const previousShape = strategyDecision.shape;
+    strategyDecision = { ...strategyDecision, source: 'kernel', previousShape, shape: 'single-hop', topology: 'focused',
+      reasons: ['已校验的候选包含业务变更，需要按原始输入重新分析范围。'],
+      signals: { ...strategyDecision.signals, isStyleLike: false, isQuestionLike: false } };
+    Object.assign(strategyMeta, { source: strategyDecision.source, previousShape, shape: strategyDecision.shape,
+      topology: strategyDecision.topology, reasons: strategyDecision.reasons });
+    impactScope = computeImpactScope({ ...changeContext, previous, strategyDecision, strategyMeta, ledger });
+    if (impactScope) data.impactScope = impactScope;
+    ledger?.record({ lane: 'lane-3-local-rule', agent: 'coordinator', kind: 'route', edgeType: 'replan',
+      replanInserted: true, strategyDecision: strategyMeta, reusedArtifacts: ['contract', 'data'],
+      summary: 'Validated business changes required a scope assessment from the original request.' });
+  }
   const mergedDefaults = mergeAiDefaults(previous?.aiDefaults, [...(product?.aiDefaults ?? []), ...state.authoredAiDefaults], revokeDefault);
   const history = [...sources, { text }];
+  if (resume?.priorReplies?.length) history.push(...resume.priorReplies.map(text => ({ text })));
   if (decisions.length) {
     for (const { text, options, answer } of data.decisions) {
       history.push({ text, kind: 'question', ...(options && { options }) });
@@ -458,7 +547,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     if (!data.decisions[0].answer) history.push({ text: data.answer });
   }
   const revise = (failure, send = ask, current) => reviseContractForAlignment({
-    failure, send, current, result, state, orchestration, compact, thin, data, fullContext,
+    failure, send: withRouteEffort(send), current, result, state, orchestration, compact, thin, data, fullContext,
     effectiveFullPrompt, ready, answered, citation, guidanceRules, planNote, drafting, boostEffort, dir, check,
   });
   save(dir, 'contract.json', result.contract);
@@ -467,6 +556,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const reportedThinkingMode = explicitThinkingMode !== 'standard' ? explicitThinkingMode : (boost ? 'boost' : 'standard');
   return {
     ...result, decisions, ...guidance, ...designRecord, sources: history, revise,
+    ...(impactScope && { impactScope }),
     ...(state.refreshUi && { refreshUi: true }),
     ...(orchestration && Object.hasOwn(state.submitted ?? {}, 'ruleEdits') && !escalatedFrom && { localRuleEdit: true }),
     ...(escalatedFrom && { escalatedFrom }),
@@ -477,7 +567,6 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     ...(state.route && { route: state.route }), ...(state.route?.reply && { note: state.route.reply }),
   };
 }
-
 // Studio and the interactive ladder start from a user turn. Direct compilation,
 // archived contract diagnostics and upgrades keep their existing entry point.
 export function generateTurn(options) {
@@ -500,8 +589,10 @@ export async function generateContract(options) {
   const render = ({ contract, labels, design, externDir }, target, send) =>
     generateUi({
       contract, labels, design, externDir, brief, dir: target, ask: send, inspect: parallelUi.inspect,
-      previous: options.previous, uiRequested: options.uiRequested, request: options.request, approvedPlan: options.approvedPlan,
-      native: Boolean(options.native), selectedTarget: options.selectedTarget || null, guidancePack: options.guidancePack,
+      previous: options.previous, uiRequested: options.uiRequested,
+      request: options.request ?? (options.previous ? changeRequest(buildChangeContext(options)) : undefined), approvedPlan: options.approvedPlan,
+      native: useNativePage({ previous: options.previous, native: options.native, uiIntent: initial.uiIntent }), guidancePack: options.guidancePack, impactScope: initial.impactScope,
+      changeContext: buildChangeContext(options),
     });
 
   let result, provisional;
@@ -540,311 +631,4 @@ export async function generateContract(options) {
     if (!recoverableView(error)) throw error;
     return { ...ready, pageError: error };
   }
-}
-
-async function generateCoordinated(candidate, options) {
-  const { orchestration, previous, dir, checkCurrent } = options;
-  const { route, revise, sources, localRuleEdit, escalatedFrom, ledger: existingLedger, strategyDecision, ...initial } = candidate;
-  const strategyMeta = strategyDecision ? {
-    shape: strategyDecision.shape,
-    activeStrategies: strategyDecision.activeStrategies,
-    reasons: strategyDecision.reasons,
-  } : null;
-  const ledger = existingLedger ?? createCoordLedger({ onEvent: options.onLedgerEvent ?? orchestration?.onLedgerEvent });
-  const workspace = createSharedWorkspace({ mode: EXECUTION_MODES.DYNAMIC, previous, platformInvariants: PLATFORM_INVARIANTS, ledger });
-  if (initial.contract) workspace.setArtifact('contract', initial.contract);
-  if (initial.design) workspace.setArtifact('design', initial.design);
-  if (initial.labels) workspace.setArtifact('labels', initial.labels);
-  const lane = initial.planProposal ? (initial.lane ?? 'lane-4-structural') : classifyLane({ initial, localRuleEdit, escalated: Boolean(escalatedFrom) });
-  const execution = turnExecution({ ...options, ledger, lane, workspace });
-  const withTelemetry = payload => ({
-    ...payload,
-    lane,
-    ...(strategyDecision && { strategyDecision }),
-    ledger: Array.isArray(ledger) ? ledger : ledger.snapshot(),
-  });
-  checkCurrent?.();
-  if (initial.planProposal) return withTelemetry(initial);
-  if (initial.reply) {
-    execution.decide({ route: 'direct', source: 'model', reason: 'DIRECT_RESULT', targets: ['answer'], preserve: ['rules', 'view', 'data'] });
-    ledger.record({
-      lane, agent: 'coordinator', kind: 'answer', status: 'completed',
-      strategyDecision: strategyMeta, edgeType: 'artifact',
-      reusedArtifacts: previous ? ['contract', 'view', 'data'] : [],
-      summary: 'Answered read-only question directly without mutating rules.',
-    });
-    return withTelemetry(initial);
-  }
-  if (!initial.contract && !initial.presentationOnly) {
-    execution.decide({ route: 'clarify', source: 'model', reason: 'OPEN_DECISION', preserve: ['rules', 'view', 'data'] });
-    if (!ledger.snapshot().some(entry => entry.agent === 'product-analyst' && (entry.kind === 'analysis' || entry.kind === 'clarify'))) {
-      ledger.record({
-        lane, agent: 'product-analyst', kind: 'clarify', status: 'clarifying',
-        strategyDecision: strategyMeta, edgeType: 'ambiguity',
-        reusedArtifacts: previous ? ['contract', 'data'] : [],
-        summary: `Prepared ${initial.decisions?.length ?? 0} clarification question(s).`,
-      });
-    }
-    ledger.record({
-      lane, agent: 'coordinator', kind: 'clarify', status: 'clarifying',
-      strategyDecision: strategyMeta, edgeType: 'ambiguity',
-      reusedArtifacts: previous ? ['contract', 'data'] : [],
-      summary: `Requested user clarification (${initial.decisions?.length ?? 0} question(s)).`,
-    });
-    return withTelemetry(initial);
-  }
-  if (initial.contract?.gaps.length) {
-    execution.decide({ route: 'direct', source: 'kernel', reason: 'CONTRACT_GAPS', targets: ['contract'] });
-    ledger.record({
-      lane, agent: 'coordinator', kind: 'route', status: 'completed',
-      strategyDecision: strategyMeta, edgeType: 'gate',
-      summary: `Stopped on ${initial.contract.gaps.length} unimplemented gap(s).`,
-    });
-    return withTelemetry(initial);
-  }
-
-  const explicitThinkingMode = normalizeThinkingMode(options.thinkingMode);
-  const boost = explicitThinkingMode === 'boost' || (explicitThinkingMode === 'standard' && Boolean(strategyDecision?.triggerBoost));
-  const inspect = orchestration.inspect ?? options.parallelUi?.inspect;
-  const request = options.request ?? (previous && [options.text, options.resume?.answer].filter(Boolean).join('\n'));
-  const { view } = route ?? {};
-  const nativeMode = Boolean(options.native);
-  let styledHtml, styleFailure;
-  if (!nativeMode && view?.edits) {
-    try { styledHtml = applyScopedStyles(previous?.html, view.edits); }
-    catch (error) { styleFailure = error; }
-  }
-  const retainedStyles = styledHtml && (html => retainScopedStyles(previous.html, html, view.edits));
-  const render = (spec, target, send, { base = previous, authoredHtml, refresh, scoped, cosmetic, keepStyles, viewFailure } = {}) =>
-    generateUi({
-      contract: spec.contract, labels: spec.labels, design: spec.design, externDir: spec.externDir, brief: initial.brief,
-      dir: target, ask: send, inspect, previous: base, uiRequested: refresh, request, authoredHtml, scoped, cosmetic, viewFailure,
-      approvedPlan: options.approvedPlan, native: nativeMode, selectedTarget: options.selectedTarget || null,
-      inspectionParent: execution.id('render'), retainStyle: keepStyles ? retainedStyles : undefined, guidancePack: options.guidancePack,
-    });
-
-  if (initial.presentationOnly) {
-    const preserve = ['rules', 'data'];
-    const pageSpec = { ...previous, externDir: materialize(dir, previous.contract, previous.extern ?? {}) };
-    const direct = !!styledHtml;
-    ledger.record({
-      lane, agent: 'coordinator', kind: 'route', status: 'completed',
-      strategyDecision: strategyMeta, edgeType: 'dependency',
-      reusedArtifacts: ['contract', 'verification', 'data'],
-      summary: direct ? 'Routed to scoped style edit.' : 'Routed to presentation-only view revision.',
-    });
-    if (direct) {
-      execution.decide({ route: 'direct', source: 'model', reason: 'LOCAL_CHANGE', targets: ['style'], preserve });
-      const { render: result } = await execution.run([{
-        id: 'render', stage: 'inspectView', executor: 'tool', artifact: 'ui/index.html',
-        writes: ['view'], run: () => render(pageSpec, dir, undefined, { authoredHtml: styledHtml, scoped: true }),
-      }]);
-      checkCurrent?.();
-      if (result.status === 'fulfilled') return withTelemetry({ ...initial, page: result.value, runNodes: execution.nodeIds(['render']) });
-      if (!recoverableView(result.reason)) throw result.reason;
-      styleFailure = result.reason;
-    }
-    const source = styleFailure || view?.html ? 'kernel' : 'model';
-    const planEffort = route?.plan?.tasks?.find(task => task.use === 'inspectView' || task.use === 'render')?.effort;
-    const renderEffort = planEffort ?? (previous?.html ? 'low' : 'medium');
-    const keepScoped = Boolean(view?.edits) && styleFailure?.code !== 'UI_EDIT_SCOPE';
-    const viewFailure = styleFailure ? (styleFailure.diagnostic ?? { code: styleFailure.code ?? 'UI_INVALID', reason: reviewLine(String(styleFailure)) }) : undefined;
-    execution.decide({ route: 'delegate', source, reason: styleFailure ? 'STYLE_REPLAN' : 'VIEW_DELEGATED', targets: ['view'], preserve });
-    const { render: result } = await execution.run([{
-      id: 'render', stage: 'render', artifact: 'ui/index.html', writes: ['view'],
-      run: () => render(pageSpec, dir, execution.ask('render', { effort: renderEffort }),
-        { refresh: true, scoped: keepScoped, cosmetic: keepScoped || initial.cosmetic, viewFailure }),
-    }]);
-    checkCurrent?.();
-    if (result.status === 'fulfilled') return withTelemetry({ ...initial, page: result.value, runNodes: execution.nodeIds(['render']) });
-    if (!recoverableView(result.reason)) throw result.reason;
-    return withTelemetry({ ...initial, pageError: result.reason });
-  }
-
-  const ruleScopes = changedRuleScopes(previous, initial);
-  const facts = routeFacts(previous, ruleScopes, route);
-  const reusedArtifacts = previous
-    ? [
-      ...(localRuleEdit ? ['schema'] : []),
-      ...(previous.html && !needsUi(previous, initial) ? ['view'] : []),
-      'data',
-    ]
-    : [];
-  ledger.record({
-    lane, agent: 'coordinator', kind: 'route', status: 'completed',
-    refs: ruleScopes, ...(escalatedFrom && { escalatedFrom }),
-    strategyDecision: strategyMeta, edgeType: escalatedFrom ? 'replan' : 'dependency',
-    replanInserted: Boolean(escalatedFrom), reusedArtifacts,
-    summary: `Routed to ${lane} (${ruleScopes.length ? ruleScopes.join(', ') : 'full contract'}).`,
-  });
-  if (localRuleEdit && ruleScopes.length) {
-    execution.decide({ route: 'direct', source: 'model', reason: 'LOCAL_CHANGE', targets: ['rules', ...ruleScopes], preserve: facts.preserve });
-  }
-  const earlyDir = join(dir, 'ui-before-alignment');
-  const uiTask = (stage, dependsOn, target, run) => ({
-    id: 'render', stage, dependsOn, artifact: target === dir ? 'ui/index.html' : 'ui-before-alignment/ui/index.html',
-    writes: ['view'], run,
-  });
-  const needsPage = (base, spec) => !base?.html || needsUi(base, spec) || !isDeepStrictEqual(base.labels, spec.labels) ||
-    !!spec.design && !isDeepStrictEqual(base.design, spec.design);
-  const viewInput = (spec, { redraw = false, base = previous } = {}) => {
-    const changed = needsPage(base, spec);
-    if (!redraw) {
-      if (base !== previous && !changed) return { authoredHtml: base.html, scoped: true, base };
-      if (base === previous && view?.html && !previous) return { authoredHtml: view.html };
-      if (base === previous && styledHtml && !changed) return { authoredHtml: styledHtml, scoped: true };
-      if (!changed && !view && !initial.refreshUi && !options.uiRequested) return { authoredHtml: base.html, scoped: true };
-    }
-    return { base: styledHtml && base === previous ? { ...previous, html: styledHtml } : base, refresh: true, keepStyles: !!styledHtml };
-  };
-  const viewStage = viewInput(initial).authoredHtml ? 'inspectView' : 'render';
-  const plan = generationPlan(route?.plan, { canParallel: !!inspect || !!options.parallelUi, viewStage });
-  const parallel = plan.parallel;
-  const method = boost ? 'contract' : plan.method;
-  const source = boost ? 'kernel' : plan.source;
-  const verifyEffort = boost ? 'high' : plan.verifyEffort;
-  const renderEffort = boost ? 'low' : plan.renderEffort;
-  const maxFixRounds = boost ? 2 : Math.min(2, Math.max(1, Number.isSafeInteger(options.maxFixRounds) ? options.maxFixRounds : 2));
-  let totalPeerFixes = 0;
-  const verification = {
-    id: 'verify', stage: 'verify', artifact: 'comparison.json', writes: ['verification'],
-    async run() {
-      const send = execution.ask('verify', { parallel, effort: verifyEffort });
-      const result = await verifyExpectations({
-        ask: send, dir, candidate: initial, sources, previous, orchestration,
-        ledger, lane, maxFixRounds, guidancePack: options.guidancePack, revise: (failure, current) => revise(failure, send, current),
-      });
-      totalPeerFixes += result.peerFixes ?? 0;
-      checkCurrent?.();
-      const { verification: proof } = result;
-      if (!proof.aligned || proof.revisionError || proof.strictAligned === false || proof.denialDifferences?.length) {
-        throw problem('UNVERIFIED_CHANGE', { candidate: result });
-      }
-      return result;
-    },
-  };
-  const pageTask = (spec, target, { base, redraw, afterVerify, parallelCall = false, viewFailure } = {}) => {
-    const input = viewInput(spec, { base, redraw });
-    const stage = input.authoredHtml ? 'inspectView' : 'render';
-    const dynamicUiEffort = stage === viewStage && renderEffort ? renderEffort : (stage === 'render' ? 'low' : undefined);
-    return uiTask(stage, afterVerify ? ['verify'] : [], target, ({ verify }) => {
-      checkCurrent?.();
-      const checked = verify ? { ...verify.value, externDir: spec.externDir } : spec;
-      return render(checked, target, execution.ask('render', { parallel: parallelCall, effort: dynamicUiEffort }),
-        { ...input, viewFailure });
-    });
-  };
-  const preserve = {
-    id: 'preserve', stage: 'preserve', dependsOn: ['verify'], artifact: 'preservation.json', writes: ['preservation'],
-    run: ({ verify }) => { checkCurrent?.(); return orchestration.preserve(verify.value); },
-  };
-  const preserveRequired = spec => previous && orchestration.preserve && diffRules(previous, spec).length;
-  function assertCurrent(page) {
-    try { checkCurrent?.(); }
-    catch (error) {
-      if (page?.status === 'fulfilled') execution.supersede('render', error.code);
-      throw error;
-    }
-  }
-  const graph = { route: 'graph', method, source, ...facts, reason: parallel ? 'VERIFY_AND_VIEW' : 'VERIFY_THEN_VIEW' };
-  const currentDecision = styleFailure ? { ...graph, source: 'kernel', reason: 'STYLE_REPLAN' } : graph;
-  execution.decide(graph);
-  if (styleFailure) execution.decide(currentDecision);
-  const tasks = [verification];
-  if (parallel) {
-    mkdirSync(earlyDir);
-    tasks.push(pageTask(initial, earlyDir, { parallelCall: true }));
-    if (preserveRequired(initial)) tasks.push(preserve);
-  }
-  const settled = await execution.run(tasks);
-  assertCurrent(settled.render);
-  let checkedCandidate = settled.verify.value ?? settled.verify.reason?.candidate;
-  if (settled.verify.status === 'rejected') {
-    if (settled.render?.status === 'fulfilled') execution.supersede('render', 'VERIFY_FAILED');
-    if (!parallel) await execution.run([pageTask(initial, dir, { afterVerify: true })]);
-    if (!checkedCandidate) throw settled.verify.reason;
-    return withTelemetry({ ...checkedCandidate, externDir: finalizeCandidate(dir, initial, checkedCandidate), pageError: settled.verify.reason });
-  }
-  let final = { ...checkedCandidate, externDir: finalizeCandidate(dir, initial, checkedCandidate) };
-  if (final.contract.gaps.length) {
-    if (settled.render?.status === 'fulfilled') execution.supersede('render', 'CONTRACT_GAPS');
-    return withTelemetry({ ...final, pageError: problem('CONTRACT_GAPS') });
-  }
-  let page = settled.render;
-  let preservation = settled.preserve;
-  if (!parallel || preserveRequired(checkedCandidate) && !preservation) {
-    const following = [];
-    if (!parallel) following.push(pageTask(final, dir, { afterVerify: true }));
-    if (!preservation && preserveRequired(checkedCandidate)) following.push(preserve);
-    const results = await execution.run(following);
-    page ??= results.render;
-    preservation ??= results.preserve;
-    assertCurrent(page);
-  }
-  if (preservation?.status === 'rejected') {
-    const healed = await healPreservationRegression({
-      preservation, ledger, lane, revise, totalPeerFixes, maxFixRounds,
-      execution, checked: checkedCandidate, dir, initial, sources, previous, orchestration,
-    });
-    totalPeerFixes = healed.totalPeerFixes;
-    if (healed.healed) {
-      checkedCandidate = healed.checked;
-      final = healed.final;
-      preservation = healed.preservation;
-    } else {
-      if (page?.status === 'fulfilled') execution.supersede('render', 'BUSINESS_REGRESSION');
-      throw preservation.reason;
-    }
-  }
-  if (preservation?.value) final.preservation = preservation.value;
-
-  const checkedScopes = changedRuleScopes(previous, checkedCandidate);
-  const checkedFacts = routeFacts(previous, checkedScopes, route);
-  const verifiedRuleRefs = ['entities', 'commands', 'queries', 'invariants'].flatMap(group =>
-    checkedCandidate.contract[group].map(({ id }) => `${group}.${id}`)).filter(ref => checkedScopes.includes(ref));
-  const provenFacts = { ...checkedFacts, ...(verifiedRuleRefs.length && { verifiedRuleRefs }) };
-  let replanned = false;
-  function replan(reason) {
-    execution.decide({ ...graph, ...provenFacts, source: 'kernel', reason });
-    replanned = true;
-  }
-  let provisional = parallel;
-  if (parallel && changedPageBasis(initial, checkedCandidate)) {
-    replan('CONTRACT_REALIGNED');
-    checkCurrent?.();
-    const base = page.status === 'fulfilled'
-      ? { ...initial, html: page.value.html, ...(page.value.presentation && { presentation: page.value.presentation }), ...(page.value.title && { title: page.value.title }) }
-      : previous;
-    ({ render: page } = await execution.run([pageTask(final, dir, { afterVerify: true, base, redraw: base === previous && page.reason?.attempts === 0 })]));
-    provisional = false;
-    assertCurrent(page);
-  }
-  if (recoverableView(page.reason) && page.reason.attempts === 0 && page.reason.code === 'UI_INVALID') {
-    replan('VIEW_REPLAN');
-    ({ render: page } = await execution.run([pageTask(final, dir, { afterVerify: true, redraw: true, viewFailure: page.reason.failure })]));
-    provisional = false;
-    assertCurrent(page);
-  }
-  if (page.status === 'fulfilled') {
-    const publishedPage = provisional ? publishView(dir, earlyDir, page.value) : page.value;
-    const inherited = inheritPreservedArtifacts({
-      previous,
-      page: publishedPage,
-      design: final.design,
-      reusedView: Boolean(viewInput(final).authoredHtml),
-      suppressSubsystems: options.guidancePack?.slices?.uiHints?.subsystemPolicy === 'flat',
-    });
-    const readyPage = inherited.page;
-    if (inherited.design) final = { ...final, design: inherited.design };
-    if (readyPage?.presentation && !existsSync(join(dir, 'presentation.json'))) {
-      save(dir, 'presentation.json', readyPage.presentation);
-    }
-    if (!replanned && (verifiedRuleRefs.length || !isDeepStrictEqual(checkedFacts.targets, facts.targets))) {
-      execution.decide({ ...currentDecision, ...provenFacts });
-    }
-    const nodes = ['verify', ...(preservation?.value ? ['preserve'] : []), 'render'];
-    return withTelemetry({ ...final, page: readyPage, runNodes: execution.nodeIds(nodes) });
-  }
-  if (!recoverableView(page.reason)) throw page.reason;
-  return withTelemetry({ ...final, pageError: page.reason });
 }

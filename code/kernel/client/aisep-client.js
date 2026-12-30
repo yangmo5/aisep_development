@@ -128,6 +128,20 @@
   let pickObserver;
   let highlightedRow;
   let highlightedTarget;
+  let pickedNode, pickedToken;
+
+  function newPickToken() {
+    const source = globalThis.crypto;
+    try {
+      if (typeof source?.randomUUID === 'function') return source.randomUUID();
+    } catch { /* Try the standard random-byte source below. */ }
+    try {
+      if (typeof source?.getRandomValues === 'function') {
+        return Array.from(source.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      }
+    } catch { /* No safe token can be issued. */ }
+    return undefined;
+  }
 
   function rowFor(target) {
     return target?.closest?.(selector) ?? target?.parentElement?.closest?.(selector);
@@ -480,6 +494,14 @@
   window.addEventListener('message', event => {
     if (event.source !== window.parent) return;
     if (event.data?.type === 'aisep:pick') pickMode(event.data.active === true);
+    if (event.data?.type === 'aisep:pick-check' && Number.isSafeInteger(event.data.seq)) {
+      const id = pickedNode?.id;
+      const matches = id && document.querySelectorAll(`#${CSS.escape(id)}`);
+      const valid = event.data.token === pickedToken && pickedNode?.isConnected &&
+        /^[A-Za-z_][\w-]*$/.test(id || '') && matches?.length === 1 && matches[0] === pickedNode &&
+        isVisibleElement(pickedNode);
+      window.parent.postMessage({ type:'aisep:pick-check-result', seq:event.data.seq, valid:!!valid }, '*');
+    }
     if (event.data?.type === 'aisep:capture' && Number.isSafeInteger(event.data.seq)) {
       snapshotDocument(event.data.seq, event.data.rect);
     }
@@ -533,6 +555,17 @@
     const target = pickTargetFor(event.target) || row;
     if (!target) return;
     const uiElement = describeElement(target);
+    const token = newPickToken();
+    if (!token) {
+      pickedNode = undefined;
+      pickedToken = undefined;
+      pickMode(false);
+      window.parent.postMessage({ type: 'aisep:picked', error: 'RANDOM_UNAVAILABLE' }, '*');
+      return;
+    }
+    pickedNode = target;
+    pickedToken = token;
+    uiElement.pickToken = pickedToken;
     pickMode(false);
     const data = row
       ? { entity: row.dataset.aisepEntity, id: Number(row.dataset.aisepId), uiElement }

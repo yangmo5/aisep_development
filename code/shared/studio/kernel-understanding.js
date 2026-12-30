@@ -195,6 +195,10 @@ function expression(ast, ctx, ref) {
       const text=show(x);
       return word(`${text}的长度`,`length of ${text}`);
     }
+    case 'trim': {
+      const text=show(x);
+      return word(`${text}去除首尾空白后`,`trimmed ${text}`);
+    }
     case 'in': {
       const value=show(x), options=ast.slice(2).map(v=>show(v,column(x)));
       if (typeof value==='boolean' && options.every(o=>typeof o==='boolean')) return options.includes(value);
@@ -664,7 +668,7 @@ function disagreementPanel(check, view, count) {
   const {word:tr,name}=view;
   const warning = node('section', null, 'kernel-changes');
   warning.dataset.kernelDisagreements = '';
-  const detail=count ? tr(` · 独立验收 ${count} 项符合预期`, ` · ${count} independent cases matched`) : '';
+  const detail=count ? tr(` · 规则检查 ${count} 项符合预期`, ` · ${count} rule checks matched`) : '';
   warning.append(node('strong',tr('规则未对齐','Unresolved rules') + detail));
   const issues=check.disagreements ?? [];
   if (check.revisionError==='REQUIRED_TEXT_RELAXED') warning.append(node('p',tr(
@@ -714,7 +718,7 @@ function disagreementPanel(check, view, count) {
 function actionEvidence(row,actions,word) {
   if (!Array.isArray(actions) || !['queries','commands'].includes(row.group)) return;
   const match=actions.find(a=>a.group===row.group && a.id===row.id && a.role===row.role);
-  if (!match) return word('通过的独立用例中没有对应检查。','No matching independent check in the passing cases.');
+  if (!match) return word('已通过的用例中没有对应检查。','No matching check in the passing cases.');
   const parts=[];
   const {success,visible,empty,denied,unchanged,separateReaders,transition,control}=match;
   if (success) parts.push(word(`成功 ${success} 次`,`${success} successful`));
@@ -725,7 +729,7 @@ function actionEvidence(row,actions,word) {
   if (separateReaders) parts.push(word('不同身份查看同一条记录，结果有别','Different readers saw different results for one record'));
   if (transition) parts.push(word('操作前后，同一人对同一条记录的可见性有变化','Visibility changed for the same reader across a write'));
   if (control) parts.push(word('另有可见对照，前后内容一致','A second visible record stayed the same'));
-  return parts.length ? [word('独立检查','Independent checks'),...parts].join(' · ') : undefined;
+  return parts.length ? [word('规则检查','Rule checks'),...parts].join(' · ') : undefined;
 }
 
 function ruleItem(row, before, contract, view, chat, actions, legacy) {
@@ -955,7 +959,7 @@ function buildCard(spec,tr,old,preview,expandRoles,chat,originalDesign) {
   header.append(node('h3',heading));
   const {count,unresolved,reasonsDiffer,passed,differences}=independentStatus(check);
   const noStart = !!spec.startEvidence?.unreachable?.length;
-  if (passed && !noStart) header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
+  if (passed && !noStart) header.append(node('span',tr(`规则检查 ${count}`,`Rule checks ${count}`)));
   panel.append(header);
   if (noStart) panel.append(node('p',tr('首次使用时，部分操作缺少创建首条记录的入口。','Some actions have no way to create the first record in a new project.'),'kernel-changes'));
   if (unresolved) panel.append(disagreementPanel(check,view,count));

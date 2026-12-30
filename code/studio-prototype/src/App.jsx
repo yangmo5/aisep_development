@@ -36,13 +36,17 @@ import {
 } from './kernel-client.mjs'
 import { isQaSearch, readProjectLink, readViewLink, withoutProjectParam } from './project-link.mjs'
 
-const storageKey = 'aisep.studio.design.4' + (isQaSearch(location.search) ? '.qa' : '')
 const requestedProjectLink = readProjectLink(location.search)
+// A trial window has its own Studio shell state; it still reads the same project
+// and uses the same server-side Kernel trial data as the originating tab.
+const trialWindow = new URLSearchParams(location.search).get('trialWindow') === '1' && !!requestedProjectLink.id
+const storageKey = 'aisep.studio.design.4' + (isQaSearch(location.search) ? '.qa' : '')
+const stateStorage = trialWindow ? sessionStorage : localStorage
 const requestedView = readViewLink(location.search)
 
 const load = () => {
   try {
-    const raw = localStorage.getItem(storageKey)
+    const raw = stateStorage.getItem(storageKey)
     const parsed = raw ? JSON.parse(raw) : null
     if (!parsed || !Array.isArray(parsed.projects)) return initialWorkspace()
     // Prune any legacy static-demo entries from old browser storage.
@@ -78,7 +82,7 @@ export function App() {
     [menu, menuSet] = useState(''),
     [modal, setModal] = useState(''),
     [query, setQuery] = useState(''),
-    [expanded, expand] = useState(false),
+    [expanded, expand] = useState(trialWindow),
     [toast, setToast] = useState(''),
     [renamed, setRenamed] = useState(''),
     [openingView, setOpeningView] = useState(!!requestedView),
@@ -391,7 +395,7 @@ export function App() {
       pendingPersistRef.current = false
       lastSavedRef.current = serialized
       try {
-        localStorage.setItem(storageKey, serialized)
+        stateStorage.setItem(storageKey, serialized)
       } catch {
         notify(t('存储空间不足，当前更改只保留到关闭页面。', 'Storage full. Changes are temporary.'))
       }
@@ -412,7 +416,7 @@ export function App() {
       if (!pendingPersistRef.current) return
       pendingPersistRef.current = false
       try {
-        localStorage.setItem(storageKey, JSON.stringify(latestState.current))
+        stateStorage.setItem(storageKey, JSON.stringify(latestState.current))
       } catch {
         // Ignore storage quota errors during page teardown.
       }
@@ -557,7 +561,9 @@ export function App() {
             className="side-profile-pill"
             data-testid="open-profile-settings"
             data-role={developer ? 'developer' : 'user'}
-            title={t('角色与工作模式设置', 'Role & work mode settings')}
+            title={developer
+              ? t('当前为开发者版 · 点击切换用户版或调整工作模式', 'Developer mode · Click to switch to User mode or adjust settings')
+              : t('当前为用户版 · 点击切换开发者版或调整工作模式', 'User mode · Click to switch to Developer mode or adjust work style')}
             onClick={() => openSettings('profile')}
           >
             <span className="side-profile-avatar" aria-hidden="true">
@@ -570,6 +576,7 @@ export function App() {
                   ? t('用户 · 透明', 'User · Transparent')
                   : t('用户 · 简洁', 'User · Concise')}
             </span>
+            <CaretUpDown size={12} className="side-profile-caret" aria-hidden="true" />
           </button>
           <button
             type="button"

@@ -21,15 +21,21 @@ export function libraryState(directory) {
   if (file) {
     using db = new DatabaseSync(file, { readOnly: true, timeout: 1000 });
     db.exec('BEGIN');
-    const views = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_appearances'").get()
-      ? db.prepare('SELECT request, html FROM _appearances WHERE version=? ORDER BY seq') : null;
+    const hasViews = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_appearances'").get();
+    const hasPresentation = hasViews && db.prepare("PRAGMA table_info('_appearances')").all().some(column => column.name === 'presentation');
+    const views = hasViews ? db.prepare(`SELECT request, html${hasPresentation ? ', presentation' : ''} FROM _appearances WHERE version=? ORDER BY seq`) : null;
     for (const { number, request, spec } of db.prepare('SELECT number, request, spec FROM _versions ORDER BY number').iterate()) {
-      const { contract, html, extern, verification } = JSON.parse(spec);
+      const { contract, html, extern, verification, presentation, labels } = JSON.parse(spec);
       const businessRequestId = request ?? (number === 1 ? turns.find(t => t.initial)?.requestId : undefined);
-      const original = { number, request, requestId: businessRequestId, businessRequestId, contract, html, extern, verification };
+      const original = { number, request, requestId: businessRequestId, businessRequestId, contract, html, extern, verification, presentation, labels };
       snapshots.push(original);
       for (const appearance of views?.all(number) ?? []) {
+        let rendered = presentation;
+        if (appearance.presentation) {
+          try { rendered = JSON.parse(appearance.presentation); } catch { /* Same fallback as the trial version reader. */ }
+        }
         snapshots.push({ ...original, requestId: appearance.request, html: appearance.html,
+          presentation: rendered,
           appearances: [appearance.request], presentationOnly: true });
       }
     }
@@ -42,12 +48,12 @@ export function libraryState(directory) {
   const previews = current ? items(recipes).flatMap(candidate => {
     if (candidate.base !== current.number || (candidate.baseKey && candidate.baseKey !== base) ||
       !candidate.spec || !candidate.requestId || snapshots.some(s => s.requestId === candidate.requestId)) return [];
-    const { contract, html, extern, verification } = candidate.spec;
+    const { contract, html, extern, verification, presentation, labels } = candidate.spec;
     const presentationOnly = candidate.presentationOnly === true;
     const requestId = candidate.requestId;
     return [{ number: current.number + Number(!presentationOnly), requestId,
       businessRequestId: presentationOnly ? current.businessRequestId : requestId,
-      parentRequestId: candidate.parentRequestId, contract, html, extern, verification, presentationOnly }];
+      parentRequestId: candidate.parentRequestId, contract, html, extern, verification, presentation, labels, presentationOnly }];
   }) : [];
   let interrupted;
   if (interruptedView) {

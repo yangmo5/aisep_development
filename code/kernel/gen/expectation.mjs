@@ -12,6 +12,7 @@ import { correctSamples, inputProblems } from './expectation-samples.mjs';
 import { diffRules } from './change.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
 import { formatVerificationGuidance } from './guidance-prompt.mjs';
+import { findOutcomeAnchor, makeOutcomeAnchor } from './expectation-outcome-anchor.mjs';
 
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
 const now = '2026-01-01T00:00:00.000Z';
@@ -33,17 +34,17 @@ ${sharedPlatformGuidance('expectation')}
 actors 以人员编号为键，每人只定义一次，roles 是输入 roles 中的非空角色数组，可另有 attrs。不同人即使同角色也用不同编号。涉及多人时，在每个命令、列表、详情、拒绝和拒绝后读回步骤上显式填写 actor，不依赖前一步或场景默认人。只有全部步骤由同一人执行的场景才能在场景上写一次 actor。类型为 actor 的业务字段和 _createdBy 只存人员编号字符串。_createdBy 永远是最初创建该记录的人员编号，不会因为其他人读取、审核或修改而改变。ref(...) 是正整数编号。所有数值必须是安全整数，反例也严禁小数。
 每个场景从独立空库开始，包含非空 sources 原话编号数组和非空 steps。省略场景 id 由系统编号，显式 id 必须唯一，以 ASCII 字母开头，后接字母、数字或下划线。必要时在场景上与 steps 同级加 initial，按实体 id 给初始行数组，不可把 initial 当作一步。给全所有业务字段、_id 和 _createdBy。当前时间固定为 ${now}，不能假设时间推进。initial 行省略 _createdAt 时填这个时间，省略 _rev 时填 1。其他初始时间（ISO UTC）和版本（正整数）需显式写出。优先用命令建立状态，每实体从 1 自增，更新保留编号。若使用 initial 预置跨实体数据，所有初始行必须满足原话要求的跨实体联动终态与数值一致性（例如已存在下游生效单据时，对应上游单据状态和关联数值必须已处于联动后的合法状态），切勿构造相互矛盾的初始夹具。
 每步恰选 command 或 query，使用接口 id，参数放 input，无需传参数时省略 input。命令目标放 input 的 target.by 对应键。带目标的命令成功时返回这个目标编号，即使另一实体同时新增了记录。新增记录有独立编号，通过查询核对。按编号查询才在步骤顶层写 id；若某查询公开声明了必填 input（如 input.id），必须按声明放在 step.input 中传参，不可只写顶层 id 而省略必填 input（优先用无需入参的列表查询配合顶层 id 按编号核对）。expect 只写一种：成功命令 {"id":1}，成功查询用 rows 数组（每行全且仅含 fields，值和顺序精确），拒绝 {"reject":"ROLE"}（填写具体原因）。系统填写 status 和 ruleId，不要混写。查询获准但看不到该行用空 rows，完全无权调用该接口才用 ROLE。按原话核对排序：原话未明确指定排序字段时，严禁按编码或名称等业务字段脑补排序，新列表的 expect.rows 必须严格按 _id 升序排列。另用按编号读取核对具体记录，不能因顺序难以确定而跳过列表检查。
-命令和查询各按自己的公开 input 声明传参。省略字段时使用公开 default，无默认值则按 null 校验。显式 null 不启用默认值。成功查询的 rows 按 entities 中对应字段的类型和取值约束填写，_id 和 _rev 是正整数，_createdBy 是非空人员编号，_createdAt 是时间戳。入参、初始行和期望返回值里的 time 都使用有效的 UTC 时间戳 ${timestampFormats}，不能只写时分、缺少秒或用时区偏移代替 Z。比较返回值时日期、时间和原始拼写都要精确。
+命令和查询各按自己的公开 input 声明传参。省略输入字段时使用公开 default，无默认值则按 null 校验。显式 null 不启用默认值。输入可空不等于执行后查询值必为 null：读回值须结合全部适用的原话、实际回答、初始状态和此前操作独立推导。新记录的累计结果与旧记录未记载的历史事实分别判断；不能只因字段可空就把未知历史量断言为零或 null，也不能从候选实现推测。成功查询的 rows 按 entities 中对应字段的类型和取值约束填写，_id 和 _rev 是正整数，_createdBy 是非空人员编号，_createdAt 是时间戳。入参、初始行和期望返回值里的 time 都使用有效的 UTC 时间戳 ${timestampFormats}，不能只写时分、缺少秒或用时区偏移代替 Z。比较返回值时日期、时间和原始拼写都要精确。
 测公开 text 的 maxLength 时用精确长度样例。例：上限 500 时在 input 的该字段值写 {"$textLength":500} 测接受，写 {"$textLength":501} 测 TYPE。它们分别展开为 500 和 501 个 x。精确读回同一模拟文本可在 expect.rows 对应 text 字段使用同样的写法。只用于不关心内容的合成文本，长度填 0 到 ${maxSampleTextLength} 的整数，无需手写长串。
 可空字段收到 null 时通过入参类型校验。要测 TYPE，用不符合公开声明的值，或明确会违反写入字段或引用约束的样本。拒绝后，用在同一对象上已证明有权的身份读回，保留原身份的越权断言。
 同一人同一查询按编号读仍受相同可见性限制，不会因为知道编号就能看见隐藏记录。验证可见性时优先在列表的 expect 中同时声明 rows 和 hiddenIds。例如 {"rows":[{"_id":2,"qty":3}],"hiddenIds":[1]} 表示列表只返回第 2 条，并按同一查询和条件逐一验证第 2 条的值及第 1 条不可见。hiddenIds 只写原话能确定不可见的编号，可以为空。分页、截断和换查询不等于无权查看。未返回 _id 的查询或另有条件的详情仍分步写。
 同一实体有多个查询时，先按承诺、操作者和状态确定每个查询的职责（如公开列表、本人记录或办理队列，必要时参考查询的 label）。用各自入口检查可见与不可见，让同一编号跨身份、状态和职责形成对照。查询名称、label 和角色只用来定位调用，权限预期仍取自原话和实答。若预期只要求本人或办理者有入口，核对相应入口即可。
 当记录存在待确认的修改或待审核版本时，分别核对：1）提交者本人在确认前能通过获准入口按编号读回自己的待确认新值（除非原话禁止）；2）同角色其他人确认前只读到公开原值、且无权通过任何查询读到待确认字段；3）确认者能读到待确认内容，确认后其他人按同一编号读到替换后的新值。不要仅凭某个接口的 roles 缺少提交者就断言提交者无权查看自己提交的待确认修改。
-每个反例只改变一个条件。越权用无权身份、完整合法输入、存在且状态可操作的目标。测输入和业务边界用有权身份，其余条件均有效。禁止同时越界又越权，不测试错误优先级。公开 input 的类型、必填、min、max、maxLength、values 等校验先于权限、目标查找和业务规则，违反时先返回 TYPE。要验证成功或业务拒绝，先让入参符合公开声明。实体字段的上下限不是 input 的上下限。必填 text 在类型层可接受空串，不代表业务允许留空。正常流程使用有实际内容的值。只有原话明确允许时才断言留空成功。原话要求非空或其他业务边界通常用 GUARD；注意 rdl-k/1 不含 trim 运算，测试空文本拒绝只使用空串 ""，严禁构造纯空格串（如 "   "）断言 GUARD 拒绝。ROLE 表示接口角色无权。
+每个反例只改变一个条件。越权用无权身份、完整合法输入、存在且状态可操作的目标。测输入和业务边界用有权身份，其余条件均有效。禁止同时越界又越权，不测试错误优先级。公开 input 的类型、必填、min、max、maxLength、values 等校验先于权限、目标查找和业务规则，违反时先返回 TYPE。要验证成功或业务拒绝，先让入参符合公开声明。实体字段的上下限不是 input 的上下限。必填 text 在类型层可接受空串，不代表业务允许留空。正常流程使用有实际内容的值。只有原话明确允许时才断言留空成功。原话要求非空或其他业务边界通常用 GUARD；是否拒绝纯空白依原话、实答及明确暂定条件判断，并在拒绝后核对无写入。ROLE 表示接口角色无权。
 只有命令显式声明 target，且按 target.by 进行目标查找时记录不存在或对当前操作者不可见，才用 TARGET。普通 ref(...) 是关联编号。编号格式错误或写入违反引用完整性属于 TYPE；若入参本身是普通 integer 编号且为合法正整数、仅因关联记录不存在而拒绝，通常由业务守卫拦截（GUARD）而非 TYPE。通过输入和权限检查后，明确的业务条件不满足才用 GUARD。普通关联的拒绝原因应结合原话和调用的公开约定来判断，不能仅凭 ref 类型或关联记录缺失推断拒绝码。带目标的重复操作先核对同一人对同一记录的可见性。目标查找失败用 TARGET，查找成功后业务状态不符用 GUARD。拒绝后立即由有读取权限者复查同一记录没有变化。
 只验证原话与实际回答支持的范围。多个起始操作可能是同一个当前对象的不同起点，用不同场景分别从空库测试每种首个动作。仅凭多个创建接口、列表返回数组或按编号操作，不能要求一个人同时创建多个对象。仅当业务本身要求多条记录时才验证并存。单个当前对象的重开应核对原位复位和可再次操作，不额外要求保留历史或创建第二个。
 优先验证决定结果的业务条件。涉及阈值、差值或例外时，分别设置仅差一步、刚好触发、达到阈值却仍可继续、例外解除的状态。用 initial 靠近边界以减少重复步骤。终态后再次尝试各方向的写入并读回未变值，按约定重开并读回。另保留一次从空库开始的真实流程。场景保持精炼聚焦（3 至 5 个高价值场景、每场景不超过 12 步即可，覆盖主流程、状态边界、权限隔离与拒绝后读回不变），避免重复堆砌雷同步骤导致输出过长。
-逐条覆盖仍有效的承诺，分开验证边界内与刚越界、授权与越权、例外、计算和状态变化前后、原有记录保留。若原话限定仅特定群体、组织或内部成员可访问，且公开接口声明了非成员角色或使用了成员属性，须用已认证的非成员核对列表、按编号读取和写入均被拒绝且无写入。涉及可见性时，以同一编号对照本人、同角色另一人及有权处理者，核对列表与按编号读取，同一场景中用同一查询按编号读取目标，并在状态改变前后由同一人按编号读取另一条始终可见、值不变的正对照。至少包含成功查询、正例（成功写入或读到记录）和反例（明确拒绝或应读不到）。访问范围只按每个命令或查询实际引用且在当前场景有效的来源中的原话和实际回答确定，另一个对象或无关来源不能替它背书。单独出现“共享”或“共用”以及题目 options、未选项、接口签名、候选过滤和 actors 都不能单独授予或收回权限。没有明确共享或本人边界时，把访问范围保留为未确定，不要改过滤条件来配平结果，也不要追问纯个人工具历史。不要为省篇幅合并不同失败条件或省略断言。`;
+逐条覆盖仍有效的承诺，分开验证边界内与刚越界、授权与越权、例外、计算和状态变化前后、原有记录保留。若原话明确区分改口后新记录和改口前已产生后果的旧记录，分别验证新记录的过程和旧记录后续办理。旧记录的 initial 必须包含符合旧规则的已有状态和累计结果，办理前后读回同一对象及无关对象，检查既有后果没有重复；不能把改口后通过新接口创建的记录当成旧记录，也不能仅凭新字段默认值断言历史事实。若旧记录是否完成、如何区分或后续办理方式缺乏依据，保留缺口，不猜测。若原话限定仅特定群体、组织或内部成员可访问，且公开接口声明了非成员角色或使用了成员属性，须用已认证的非成员核对列表、按编号读取和写入均被拒绝且无写入。涉及可见性时，以同一编号对照本人、同角色另一人及有权处理者，核对列表与按编号读取，同一场景中用同一查询按编号读取目标，并在状态改变前后由同一人按编号读取另一条始终可见、值不变的正对照。至少包含成功查询、正例（成功写入或读到记录）和反例（明确拒绝或应读不到）。访问范围只按每个命令或查询实际引用且在当前场景有效的来源中的原话和实际回答确定，另一个对象或无关来源不能替它背书。单独出现“共享”或“共用”以及题目 options、未选项、接口签名、候选过滤和 actors 都不能单独授予或收回权限。没有明确共享或本人边界时，把访问范围保留为未确定，不要改过滤条件来配平结果，也不要追问纯个人工具历史。不要为省篇幅合并不同失败条件或省略断言。`;
 
 // Only closed, schema-checked field and target definitions cross this boundary. No candidate prose.
 export function publicInput({ roles, entities, commands, queries }, sources, labels, aiDefaults) {
@@ -577,7 +578,7 @@ function timeCorrectionIssues(first, second, fields, input) {
   return diagnostics;
 }
 
-async function generate({ ask, dir, contract, input, archivedScenarioActorInstruction, incrementalGuidance = '' }) {
+async function generate({ ask, dir, contract, input, requestInput = input, archivedScenarioActorInstruction, incrementalGuidance = '' }) {
   const base = (archivedScenarioActorInstruction ?? instruction) + (incrementalGuidance ? `\n${incrementalGuidance}` : '');
   let failure, diagnostics, required, original, correction, actorGaps, fromCompact=false;
   for (let retry = 0; retry < 2; retry++) {
@@ -589,7 +590,7 @@ async function generate({ ask, dir, contract, input, archivedScenarioActorInstru
     const actorIssues=[];
     let raw, value, assignments, times;
     try {
-      const data = correction ? {...input,correction} : input;
+      const data = correction ? {...requestInput,correction} : requestInput;
       const callOpts = (retry === 0 && (contract?.entities?.length ?? 0) >= 2) ? { effort: 'low' } : undefined;
       raw = callOpts
         ? await ask('expectation', prompt, structuredClone(data), retry, callOpts)
@@ -655,6 +656,7 @@ async function generate({ ask, dir, contract, input, archivedScenarioActorInstru
       }
       failure=e.code==='OUTPUT_TRUNCATED' ? diagnostics[0].reason : String(e);
       save(dir, `expectation-failure-${retry+1}.json`, { failure, diagnostics, previousOutput: raw ?? e.previousOutput });
+
     }
   }
   throw Object.assign(new Error('EXPECTATION_INVALID'), { code:'EXPECTATION_INVALID', attempts:2, failure, diagnostics });
@@ -1027,26 +1029,61 @@ export function findSelfContradictoryCreatorDisagreements(contract, plan, disagr
   return found;
 }
 
-const selfAuditPrompt = `你是独立的黑盒业务验收复核员。你看不到系统实现代码，只能依据用户原话 sources、公开接口和当前测试场景的初始数据与前置步骤做独立核算。
-系统作者认为自己在下列分歧步骤上严格遵守了用户原话，怀疑验收场景的预期或初始夹具（step=0 对应 initial）存在算术、额度累计、前置状态推演或跨实体初始状态不一致笔误。
-请逐行重新核算初始数据（initial）及该场景前面每一步对状态与数值的累计影响：
+// A blind audit may correct a value, but it cannot decide that a previously
+// asserted denial or another person's row was authorized. Nor can it silently
+// discard a concrete value that the scenario just submitted or later preserved.
+function safeAuditStepPatch(scenario, index, replacement, disagreement) {
+  const step=scenario.steps[index], original=step?.expect;
+  if (!step?.query || original?.status!=='ok' || replacement?.status!=='ok' ||
+      !Array.isArray(original.rows) || !Array.isArray(replacement.rows) ||
+      original.rows.length!==replacement.rows.length) return false;
+  const actual=disagreement?.actual;
+  if (actual?.status!=='ok' || !Array.isArray(actual.rows) || actual.rows.length!==original.rows.length) return false;
+  for (const [i, row] of original.rows.entries()) {
+    const next=replacement.rows[i], observed=actual.rows[i];
+    if (!record(row) || !record(next) || !record(observed) ||
+        !isDeepStrictEqual(Object.keys(row).sort(),Object.keys(next).sort()) ||
+        !isDeepStrictEqual(Object.keys(row).sort(),Object.keys(observed).sort())) return false;
+    // Without a row id or a targeted read there is no proof that the same
+    // records remain visible, even if the number of rows happens to match.
+    if (Object.hasOwn(row,'_id')) {
+      if (!isDeepStrictEqual(row._id,next._id) || !isDeepStrictEqual(row._id,observed._id)) return false;
+    } else if (!Number.isSafeInteger(step.id)) return false;
+    const changed=Object.keys(row).filter(key=>!isDeepStrictEqual(row[key],next[key]));
+    if (changed.length>1) return false;
+    for (const key of Object.keys(row)) {
+      if (isDeepStrictEqual(row[key],next[key])) continue;
+      if (key.startsWith('_') || isDeepStrictEqual(row[key],observed[key])) return false;
+      const prior=scenario.steps.slice(0,index).filter(item=>item.command);
+      if (prior.some(item=>item.expect?.status==='ok' && Object.hasOwn(item.input ?? {},key) &&
+          isDeepStrictEqual(item.input[key],row[key]))) return false;
+      if (next[key]===null && row[key]!==null) {
+        const entered=prior.findLast(item=>Object.hasOwn(item.input ?? {},key));
+        if (entered && isDeepStrictEqual(entered.input[key],row[key])) return false;
+      }
+    }
+  }
+  return true;
+}
+
+const selfAuditPrompt = `你是独立的黑盒业务验收复核员。你看不到系统实现代码和候选实测结果，只能依据用户原话 sources、公开接口和当前测试场景的初始数据与前置步骤做独立核算。
+disagreements 只定位需要复核的场景和步骤（step=0 对应 initial），不说明实测值或错误方向。不能根据发生分歧这一事实反推预期；依据不足时返回 {"verdict":"unresolved"}。只检查验收场景的预期或初始夹具是否有算术、额度累计、前置状态推演或跨实体初始状态不一致笔误。
+请按完整时间线重新核对仍适用于该场景的原话与实答，再逐行核算初始数据（initial）及该场景前面每一步对状态与数值的累计影响。某场景只引用旧来源，不代表随后明确生效的新规则可以忽略；旧已办记录须按其适用范围判断。字段可空或省略输入无默认值只说明类型或入参，不能证明执行写入后查询值为 null。新记录尚未发生的累计与旧记录没有记载的历史值分别判断，确实无法确定时保留 unresolved。不得改写拒绝、可见记录范围或用户实际输入，也不得把没有实答的建议当作授权：
 1. 若系统实测结果确实违背用户原话，必须坚持拒绝，返回：{"verdict":"contract_wrong","reason":"<一句话指出违背了哪条原话>"}
 2. 仅当你独立核算后确证是验收场景自己的预期或 initial 夹具写错（例如额度算术相加有误、忽略了前面某步已占用或已修改的状态，或 step=0 的 initial 中上游/下游记录状态自相矛盾），返回：
 {"verdict":"expectation_bug","reason":"<写出精确算术或状态推演>","patchedSteps":[{"scenario":"<scenarioId>","step":<1-based步骤号>,"expect":<修正后的精确expect对象>}],"patchedInitials":[{"scenario":"<scenarioId>","initial":<修正后的完整initial对象>}]}
 （patchedSteps 与 patchedInitials 按需填写至少一项，未修改的一项可省略或为空数组。）只返回严格 JSON。`;
 
-async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
+async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements,
+  allowInitial = true, artifactName = 'verifier-self-audit.json' }) {
   const affectedIds = [...new Set(disagreements.map(d => d.scenario).filter(Boolean))];
   const affectedScenarios = plan.scenarios.filter(s => affectedIds.includes(s.id));
   if (!affectedScenarios.length) return null;
   const stepZeroScenarios = new Set(disagreements.filter(d => d.step === 0).map(d => d.scenario));
   const auditPayload = {
-    sources: input.sources,
-    ...(stepZeroScenarios.size && { entities: input.entities }),
+    sources: input.sources, entities: input.entities, commands: input.commands, queries: input.queries,
     scenarios: affectedScenarios,
-    disagreements: disagreements.map(({ scenario, step, command, query, input: stepInput, expected, actual }) => ({
-      scenario, step, ...(command && { command }), ...(query && { query }), ...(stepInput && { input: stepInput }), expected, actual,
-    })),
+    disagreements: disagreements.map(({ scenario, step }) => ({ scenario, step })),
   };
   let raw;
   try {
@@ -1054,7 +1091,7 @@ async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
   } catch { return null; }
   let parsed;
   try { parsed = parseUnique(raw); } catch { return null; }
-  save(dir, 'verifier-self-audit.json', parsed);
+  save(dir, artifactName, parsed);
   const patchedSteps = Array.isArray(parsed?.patchedSteps) ? parsed.patchedSteps : [];
   const patchedInitials = Array.isArray(parsed?.patchedInitials) ? parsed.patchedInitials : [];
   if (parsed?.verdict !== 'expectation_bug' || (!patchedSteps.length && !patchedInitials.length)) {
@@ -1063,6 +1100,7 @@ async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
   const nextPlan = structuredClone(plan);
   let applied = 0;
   for (const patch of patchedInitials) {
+    if (!allowInitial) continue;
     if (!patch || typeof patch.scenario !== 'string' || !stepZeroScenarios.has(patch.scenario) || !record(patch.initial)) continue;
     const sc = nextPlan.scenarios.find(s => s.id === patch.scenario);
     if (!sc) continue;
@@ -1080,6 +1118,8 @@ async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
     const sc = nextPlan.scenarios.find(s => s.id === patch.scenario);
     const st = sc?.steps?.[patch.step - 1];
     if (!st) continue;
+    const disagreement = disagreements.find(item=>item.scenario===patch.scenario && item.step===patch.step);
+    if (!disagreement || !safeAuditStepPatch(sc,patch.step - 1,patch.expect,disagreement)) continue;
     const op = st.command ? input.commands.find(c => c.id === st.command) : input.queries.find(q => q.id === st.query);
     if (!op) continue;
     const errs = [];
@@ -1093,8 +1133,223 @@ async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
   return { plan: nextPlan, reason: typeof parsed.reason === 'string' ? parsed.reason : '', applied };
 }
 
+// A missing role probe is not an instruction to change a contract. Ask a
+// separate verifier for additional cases, keeping the prior plan unchanged.
+// Operation roles are intentionally withheld: they are candidate claims, not
+// evidence that the user authorized a role or every projected field.
+export async function supplementPreservationExpectations({ ask, dir, candidate, sources, gap }) {
+  const existing = candidate.verification;
+  const gaps = Array.isArray(gap.batch) && gap.batch.length ? gap.batch : [gap];
+  const batched = gaps.length > 1;
+  const input = publicInput(candidate.contract, sources);
+  if (!existing?.now || !Array.isArray(existing.scenarios) || !existing.scenarios.length ||
+      !isDeepStrictEqual(existing.sources, input.sources) ||
+      Date.parse(existing.now) !== Date.parse(now) || !existing.aligned ||
+      existing.strictAligned === false || existing.denialDifferences?.length) {
+    throw Object.assign(new Error('PRESERVATION_PLAN_UNAVAILABLE'), { code:'PRESERVATION_PLAN_UNAVAILABLE' });
+  }
+  const prior = observe(candidate, existing, dir, 'preservation-prior');
+  if (!prior.comparison.aligned || prior.comparison.strictAligned === false || prior.comparison.denialDifferences?.length ||
+      prior.comparison.passedIds.length !== existing.scenarios.length) {
+    throw Object.assign(new Error('PRESERVATION_PLAN_CHANGED'), { code:'PRESERVATION_PLAN_CHANGED' });
+  }
+  const blind = {
+    ...input,
+    commands:input.commands.map(({ roles: _roles, ...op }) => op),
+    queries:input.queries.map(({ roles: _roles, ...op }) => op),
+  };
+  const singleFocus = item => ({ rule:item.rule, roles:item.roles,
+    sourceIds:[...new Set([...item.sourceIds, ...Object.values(item.reusedSourceIds ?? {}).flat()])],
+    currentSourceIds:item.sourceIds, ...(item.fields && { fields:item.fields }) });
+  const focus = batched ? { operations:gaps.map(singleFocus) } : { rule:gap.rule, roles:gap.roles,
+    sourceIds:[...new Set([...gap.sourceIds, ...Object.values(gap.reusedSourceIds ?? {}).flat()])],
+    currentSourceIds:gap.sourceIds, ...(gap.fields && { fields:gap.fields }) };
+  save(dir, 'preservation-expectation-input.json', { input:blind, focus });
+  const guidance = `【保持检查的证据缺口】${JSON.stringify(focus)} 只是待核对的操作、身份和完整字段范围，不是授权或拒绝的依据。接口的操作角色表已隐藏。仅依据 sources 中的原话与实际回答独立决定预期，问题、候选接口和身份名称均不能授予权限。查询成功的断言必须有依据支持该角色读取返回的全部字段；只支持某一用途或字段不等于支持其他用途或字段。历史依据不能覆盖本轮明确改口；相关场景引用适用的历史依据及有关的本轮原话或实答，不能假定所有回答都涉及所有字段。命令成功不能只看返回状态：对有目标的删除，在同一个观察者、同一个查询中连续展示操作前目标存在、操作成功、操作后目标不存在；另按原话设计他人记录拒绝及拒绝后读回。读取权限不等于执行权限，新角色是否属于旧规则的主体必须有本轮原话或实答依据。依据不足时不要构造该角色的成功或拒绝断言，保留缺口。保留可确定的正例、反例和拒绝后读回。对该缺口操作中每一角色的成功或 ROLE 拒绝，在顶层另给 roleEvidence 数组，每项形如 {${batched ? '"rule":"缺口中的完整操作编号",' : ''}"role":"角色编号","effect":"allow或deny","source":"场景引用的原话或实答编号","quote":"该原话或实答中能支持这一范围的逐字片段"}。没有依据时省略对应断言及证据；不得引用问题或编造原句。除此之外仍按原格式输出 actors 和 scenarios。`;
+  let roleEvidence = [];
+  const askWithEvidence = async (...args) => {
+    const raw = await ask(...args);
+    try {
+      const value = parseUnique(raw);
+      if (record(value) && Array.isArray(value.scenarios)) {
+        roleEvidence = value.roleEvidence ?? [];
+        delete value.roleEvidence;
+        return JSON.stringify(value);
+      }
+    } catch { /* The normal format retry handles invalid JSON. */ }
+    return raw;
+  };
+  const authored = await generate({ ask:askWithEvidence, dir, contract:candidate.contract, input, requestInput:blind, incrementalGuidance:guidance });
+  if (!isDeepStrictEqual(authored.plan.sources, existing.sources)) {
+    throw Object.assign(new Error('PRESERVATION_SOURCES_CHANGED'), { code:'PRESERVATION_SOURCES_CHANGED' });
+  }
+  const badEvidence = () => Object.assign(new Error('ROLE_EVIDENCE_UNGROUNDED'), { code:'ROLE_EVIDENCE_UNGROUNDED' });
+  if (!Array.isArray(roleEvidence) || roleEvidence.some(item => !record(item) ||
+      Object.keys(item).some(key => !['rule','role','effect','source','quote'].includes(key)) ||
+      !gaps.some(target => (!batched || item.rule === target.rule) && target.roles.includes(item.role) &&
+        (target.sourceIds.includes(item.source) || (target.reusedSourceIds?.[item.role] ?? []).includes(item.source))) ||
+      !['allow','deny'].includes(item.effect) ||
+      typeof item.quote !== 'string' || !item.quote.trim() ||
+      !input.sources.some(source => source.id === item.source && source.kind !== 'question' && source.text.includes(item.quote)))) {
+    throw badEvidence();
+  }
+  for (const scenario of authored.plan.scenarios) for (const step of scenario.steps) {
+    const operation = step.command ? `commands.${step.command}` : `queries.${step.query}`;
+    const target = gaps.find(item => item.rule === operation);
+    if (!target) continue;
+    const effect = step.expect?.status === 'ok' && (step.command || step.expect.rows?.length) ? 'allow'
+      : step.expect?.code === 'ROLE' ? 'deny' : undefined;
+    if (!effect) continue;
+    for (const role of step.actor.roles.filter(item => target.roles.includes(item))) {
+      if (!roleEvidence.some(item => (!batched || item.rule === operation) && item.role === role && item.effect === effect && scenario.sources.includes(item.source))) {
+        throw badEvidence();
+      }
+    }
+  }
+  save(dir, 'preservation-role-evidence.json', roleEvidence);
+  const ids = new Set(existing.scenarios.map(s => s.id.toLowerCase()));
+  const additions = [];
+  for (const scene of authored.plan.scenarios) {
+    const targets = batched ? gaps.filter(target => scene.steps.some(step =>
+      (step.command ? `commands.${step.command}` : `queries.${step.query}`) === target.rule &&
+      step.actor.roles.some(role => target.roles.includes(role)))) : [gap];
+    // Unrelated controls still execute, but cannot provide authority to any rule.
+    let id = scene.id;
+    while (ids.has(id.toLowerCase())) id = `additional_${id}`;
+    ids.add(id.toLowerCase());
+    additions.push({scene:{...scene,id},targets});
+  }
+  const added = additions.map(item=>item.scene);
+  const plan = { sources:existing.sources, now:existing.now, scenarios:[...existing.scenarios, ...added] };
+  save(dir, 'preservation-expectations-addition.json', { sources:authored.plan.sources, now:authored.plan.now, scenarios:added });
+  const observed = observe(candidate, plan, dir, 'preservation-added');
+  save(dir, 'preservation-comparison.json', observed.comparison);
+  return { ...candidate, verification:{ ...plan, scenarios:observed.scenarios, ...observed.comparison,
+    ...(existing.preservationRoleReview && {preservationRoleReview:existing.preservationRoleReview}),
+    ...(existing.preservationRoleReviews && {preservationRoleReviews:existing.preservationRoleReviews}),
+    ...(existing.preservationOutcomeAnchors && {preservationOutcomeAnchors:existing.preservationOutcomeAnchors}),
+    preservationSupplements:[...(existing.preservationSupplements ?? []),
+      ...gaps.map(target=>({rule:target.rule,roles:[...target.roles],
+        scenarios:additions.filter(item=>item.targets.includes(target)).map(item=>item.scene.id)})),
+      ...additions.filter(item=>!item.targets.length).map(item=>({rule:gap.rule,roles:[],scenarios:[item.scene.id]}))] } };
+}
+
 // Archive callers may supply the frozen instruction that explicitly applied the
 // scene-level actor to every omitted step. Production uses the current protocol.
+// Share only prior synthetic setup and calls, never their expected or observed
+// results. This lets an independent verifier use comparable examples while
+// deriving the outcome anew from the user's sources.
+export function priorScenarioControls(contract, { maxCases = 3, maxChars = 12000 } = {}) {
+  const controls = [];
+  for (const scenario of contract?.scenarios ?? []) {
+    if (!scenario?.id || !Array.isArray(scenario.steps)) continue;
+    const item = { id:scenario.id, ...(scenario.initial && { initial:structuredClone(scenario.initial) }),
+      steps:scenario.steps.map(({ actor, command, query, input, id }) => ({ actor,
+        ...(command && { command }), ...(query && { query }), ...(input && { input }), ...(id !== undefined && { id }) })) };
+    if (JSON.stringify([...controls, item]).length > maxChars) continue;
+    controls.push(item);
+    if (controls.length >= maxCases) break;
+  }
+  return controls;
+}
+
+// Keep the fixed historical calls and ask only for source-supported changes
+// to the focal query. No candidate result or old expected value is disclosed.
+export async function supplementPreservationOutcomes({ ask, dir, candidate, previous, sources, gap }) {
+  const existing=candidate?.verification;
+  const input=publicInput(candidate.contract,sources);
+  if (!existing?.now || !Array.isArray(existing.scenarios) || !existing.scenarios.length ||
+      !isDeepStrictEqual(existing.sources,input.sources) || Date.parse(existing.now)!==Date.parse(now) ||
+      !existing.aligned || existing.strictAligned===false || existing.denialDifferences?.length) {
+    throw Object.assign(new Error('PRESERVATION_PLAN_UNAVAILABLE'),{code:'PRESERVATION_PLAN_UNAVAILABLE'});
+  }
+  const prior=observe(candidate,existing,dir,'preservation-outcome-prior');
+  if (!prior.comparison.aligned || prior.comparison.strictAligned===false || prior.comparison.denialDifferences?.length ||
+      prior.comparison.passedIds.length!==existing.scenarios.length) {
+    throw Object.assign(new Error('PRESERVATION_PLAN_CHANGED'),{code:'PRESERVATION_PLAN_CHANGED'});
+  }
+  const found=findOutcomeAnchor(previous,gap);
+  const control=priorScenarioControls({scenarios:[{...found.scenario,steps:found.scenario.steps.slice(0,gap.step)}]},
+    {maxCases:1});
+  if (!control.length) throw Object.assign(new Error('COMPARABLE_CONTROL_UNAVAILABLE'),{code:'COMPARABLE_CONTROL_UNAVAILABLE'});
+  const old=publicInput(previous.contract,sources);
+  const withoutDefaults=fields=>fields.map(({default:_default,...field})=>field);
+  const blind={sources:input.sources,
+    entities:old.entities.map(entity=>({...entity,fields:withoutDefaults(entity.fields)})),
+    commands:old.commands.map(({roles:_roles,input:fields,...command})=>({...command,input:withoutDefaults(fields)})),
+    queries:old.queries.map(({roles:_roles,...query})=>query),
+    previousControls:control,
+    focus:{scenario:gap.rule,step:gap.step,operation:gap.operation,roles:gap.roles,
+      rows:found.step.expect.rows.map((row,index)=>({rowId:found.ids[index],fields:Object.keys(row).filter(key=>!key.startsWith('_'))}))}};
+  save(dir,'preservation-outcome-input.json',blind);
+  const prompt=`你是独立业务核验者。previousControls 是旧版合成初态和固定调用，系统会重放旧版和新版并严格检查其中的身份、输入、拒绝及未改变的前缀；你不需要也不能重写这些步骤。focus 只标明一条旧版成功查询、旧断言所覆盖的行编号及字段名；它不揭示候选结果或哪些值产生分歧。接口仅解释旧调用，不授予权限。只依据按时间排列的 sources 原话和实际回答以及给定合成输入，判断该查询中哪些既有业务字段必须因新规则改变及其精确新值；旧单适用范围、不可见行、拒绝、其他字段和已输入值均不因改口自动改变。不能猜新增内部字段或把 null 与 0 等同。每个变更需引用非 question 的原话或实答编号和其中支持该结果的逐字片段；推荐及模型建议不等于实答。不确定行、字段、范围或具体值时输出 {"unresolved":"原因"}。只输出严格 JSON：{"changes":[{"rowId":1,"field":"旧字段编号","value":0,"source":"s1","quote":"支持该值的原话片段"}]}。不得输出场景、调用、拒绝或附加字段。`;
+  const raw=await ask('expectation',prompt,structuredClone(blind),0,{effort:'low',lockEffort:true,responseFormat:'json_object'});
+  let answer;
+  try { answer=parseUnique(raw); } catch { throw Object.assign(new Error('EXPECTATION_INVALID'),{code:'EXPECTATION_INVALID'}); }
+  save(dir,'preservation-outcome-response.json',answer);
+  if (record(answer) && Object.keys(answer).length===1 && typeof answer.unresolved==='string' && answer.unresolved.trim()) {
+    throw Object.assign(new Error('PRESERVATION_OUTCOME_UNRESOLVED'),{code:'PRESERVATION_OUTCOME_UNRESOLVED'});
+  }
+  if (!record(answer) || Object.keys(answer).length!==1 || !Array.isArray(answer.changes)) {
+    throw Object.assign(new Error('EXPECTATION_INVALID'),{code:'EXPECTATION_INVALID'});
+  }
+  const anchor=makeOutcomeAnchor(previous,gap,answer.changes,existing.sources);
+  save(dir,'preservation-outcome-anchor.json',anchor);
+  return {...candidate,verification:{...existing,
+    preservationOutcomeAnchors:[...(existing.preservationOutcomeAnchors ?? []),anchor]}};
+}
+
+// Signature changes are navigation hints, not evidence about policy, permissions,
+// implementations or the continued meaning of an unchanged identifier.
+function publicInterfaceEvolution(previous, current, { maxChars = 12000 } = {}) {
+  const result = { commands:[], queries:[] };
+  for (const group of ['commands','queries']) {
+    const old = new Map(previous[group].map(item => [item.id,item]));
+    const next = new Map(current[group].map(item => [item.id,item]));
+    for (const id of new Set([...old.keys(),...next.keys()])) {
+      const before=old.get(id), after=next.get(id);
+      const signature = ({label: _label,...rest}) => rest;
+      const change=!before ? 'added' : !after ? 'removed' : isDeepStrictEqual(signature(before),signature(after)) ? 'unchanged' : 'changed';
+      const entry={id,change,...(before && {previous:before}),...(after && {current:after})};
+      result[group].push(entry);
+      if (JSON.stringify(result).length > maxChars) { result[group].pop(); result.truncated=true; }
+    }
+  }
+  return result;
+}
+
+// Only an added command competing with a retained command on the same target
+// and role needs a separate source-only outcome pass. Do not infer semantics
+// from the overlap; it only identifies a case where call mapping can be unclear.
+function needsOutcomeFirst(previous, current) {
+  const oldIds = new Set(previous.commands.map(item => item.id));
+  const retained = new Set(current.commands.map(item => item.id));
+  return current.commands.some(added => !oldIds.has(added.id) && added.target?.entity &&
+    previous.commands.some(old => retained.has(old.id) && old.target?.entity === added.target.entity &&
+      old.roles.some(role => added.roles.includes(role))));
+}
+
+const outcomeFirstPrompt = `你是独立验收者，当前只看到按时间排列的用户原话和实际回答，看不到接口、实现或实测。先整理仍有效的可见业务结果、拒绝、角色、生效范围以及明确要求的先后或分工。较新的明确改口只替换对应范围；不要补造接口步骤、授权、历史事实或用户没有规定的顺序。kind=question 不是用户回答，options 只能解释回答中明确引用的选项。
+只输出 JSON：{"obligations":[{"sources":[{"id":"s1","quote":"原文连续短句"}],"outcome":"简短可观察的业务结果或拒绝及适用条件"}],"unresolved":["确实无法从原话和实答确定的业务分歧"]}。每条必须引用非 question 的原文连续短句，可引用多个来源；义务不得超过 16 条，未决不得超过 8 条。不得把推测或常识当成用户决定；没有明确顺序时不要强制拆分。`;
+
+async function sourceOutcomes({ ask, dir, sources }) {
+  const raw = await ask('expectation',outcomeFirstPrompt,{sources},0,{effort:'low',lockEffort:true,responseFormat:'json_object'});
+  let value;
+  try { value=parseUnique(raw); } catch { throw Object.assign(new Error('EXPECTATION_OUTCOMES_INVALID'),{code:'EXPECTATION_OUTCOMES_INVALID'}); }
+  const origins=new Map(sources.filter(source=>source.kind!=='question').map(source=>[source.id,source.text]));
+  const short = text => typeof text==='string' && text.trim().length>0 && text.length<=500;
+  const valid = record(value) && Object.keys(value).every(key=>['obligations','unresolved'].includes(key)) &&
+    Array.isArray(value.obligations) && value.obligations.length>0 && value.obligations.length<=16 &&
+    Array.isArray(value.unresolved) && value.unresolved.length<=8 && value.unresolved.every(short) &&
+    value.obligations.every(item=>record(item) && Object.keys(item).every(key=>['sources','outcome'].includes(key)) &&
+      short(item.outcome) && Array.isArray(item.sources) && item.sources.length>0 && item.sources.length<=4 &&
+      item.sources.every(ref=>record(ref) && Object.keys(ref).every(key=>['id','quote'].includes(key)) &&
+        short(ref.quote) && origins.has(ref.id) && origins.get(ref.id).includes(ref.quote)));
+  if (!valid) throw Object.assign(new Error('EXPECTATION_OUTCOMES_INVALID'),{code:'EXPECTATION_OUTCOMES_INVALID'});
+  save(dir,'expectation-source-outcomes.json',value);
+  return value;
+}
+
 export async function verifyExpectations({ ask, dir, candidate, sources, previous, revise, archivedScenarioActorInstruction, orchestration, ledger, lane, maxFixRounds, existingPlan, guidancePack = null }) {
   const interfaceSignature = publicInput(candidate.contract, sources);
   const input = publicInput(candidate.contract, sources, candidate.labels, candidate.aiDefaults);
@@ -1112,8 +1367,16 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
     } catch { /* non-blocking incremental hint */ }
   }
   const tpVerificationGuidance = formatVerificationGuidance(guidancePack);
-  const combinedGuidance = [incrementalGuidance, tpVerificationGuidance].filter(Boolean).join('\n');
-  save(dir, 'expectation-input.json', input);
+  // Coordinated Studio changes use the comparison evidence; batch/archive
+  // callers keep their original verifier payload and protocol.
+  const hasHistory = Boolean(orchestration && previous?.contract && !archivedScenarioActorInstruction);
+  const controls = hasHistory ? priorScenarioControls(previous.contract) : [];
+  const evolution = hasHistory ? publicInterfaceEvolution(publicInput(previous.contract, sources, previous.labels), input) : null;
+  const controlGuidance = hasHistory ? `先仅按时间排列的原话和实答确定明确的业务结果、拒绝、角色和生效范围，再将这些义务映射到当前公开接口的可行调用；不要凭候选实现、旧自测或实测结果决定预期。多个接口组合可能达到同一结果，原话没有要求拆分或排序时允许一次调用合并业务动作，不强制继承旧调用作为新流程前置步骤；原话明确要求分步、先后或不同人员时必须逐项核验，并验证缺少必要步骤仍被拒绝。保留用户要求的每个中间结果、拒绝和受影响历史记录，不能为了可调用而删除义务。
+interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目标和查询字段，unchanged 只表示公开签名未变，不证明业务用途或授权未变；结合原话、实答和稳定用途定位调用。previousControls 是旧版合成初态和调用，不含旧预期或候选结果，只作可比身份、输入和历史办理的线索；旧调用存在不等于它是新规则的必经步骤。新旧接口不兼容时只填有依据的合成输入，无法确定则保留缺口，不能冒充真实记录或用户授权。另独立核验历史已办记录后续办理及无重复后果。` : '';
+  let combinedGuidance = [incrementalGuidance, controlGuidance, tpVerificationGuidance].filter(Boolean).join('\n');
+  let requestInput = hasHistory ? { ...input, interfaceEvolution:evolution, ...(controls.length && {previousControls:controls}) } : input;
+  save(dir, 'expectation-input.json', requestInput);
   let authored;
   let actors;
   let plan;
@@ -1125,7 +1388,13 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
       return { ...candidate, verification: { ...existingPlan, scenarios: replayed.scenarios, ...replayed.comparison } };
     }
   }
-  authored = await generate({ ask, dir, contract:candidate.contract, input, archivedScenarioActorInstruction, incrementalGuidance: combinedGuidance });
+  if (hasHistory && needsOutcomeFirst(publicInput(previous.contract, sources), input)) {
+    const businessObligations = await sourceOutcomes({ask,dir,sources:input.sources});
+    requestInput = { ...requestInput, businessObligations };
+    save(dir, 'expectation-input.json', requestInput);
+    combinedGuidance += '\n先核对 businessObligations 每项与其引用的原话、实答是否一致；它只是独立整理，不是用户批准，也不能补充来源没有的内容。映射操作时保留全部有依据的结果、拒绝、明确先后和未决，先后未指定时不要自行增加操作前置条件。';
+  }
+  authored = await generate({ ask, dir, contract:candidate.contract, input, requestInput, archivedScenarioActorInstruction, incrementalGuidance: combinedGuidance });
   ({ actors } = authored);
   ({ plan } = authored);
   save(dir, 'expectations.json', plan);

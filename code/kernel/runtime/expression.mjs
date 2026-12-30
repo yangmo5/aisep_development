@@ -148,6 +148,13 @@ function bind(expr, scope, path) {
       const value = child(0, 'string');
       return node('number', ctx => [...value.read(ctx)].length);
     }
+    case 'trim': {
+      arity(1);
+      const value = child(0, 'string');
+      // Unicode White_Space plus the BOM accepted by ECMAScript trim. The
+      // result is an expression value; it does not mutate the stored input.
+      return node('string', ctx => value.read(ctx).replace(/^[\p{White_Space}\uFEFF]+|[\p{White_Space}\uFEFF]+$/gu, ''));
+    }
     case 'in': {
       arity(2, true);
       const terms = args.map((_, i) => child(i));

@@ -8,6 +8,7 @@ import { exportApplication, HANDOFF_FORMAT, HANDOFF_STRATEGIES, readHandoffManif
 import { inspectRelease } from '../export/release-record.mjs';
 import { deriveFallbackPresentation } from '../dsl/index.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
+import { simulatedEvidence } from './harness-evidence-fixture.mjs';
 
 const sampleContract = {
   version: 'rdl-k/1',
@@ -123,6 +124,7 @@ test('Stage 4: exportApplication emits aisep-handoff/1 + keeps release integrity
 
     // Track B workflow-dag wave execution mode dispatches tasks strictly per Eq. (24) with injected skills
     const dispatched = [];
+    const simulation = simulatedEvidence(dest);
     const dagRun = await registry.execute('deepseek-harness', {
       releaseDir: dest,
       executionMode: 'workflow-dag',
@@ -131,8 +133,10 @@ test('Stage 4: exportApplication emits aisep-handoff/1 + keeps release integrity
       taskRunner: async (req) => {
         dispatched.push(req);
         assert.ok(req.skillPath && existsSync(join(dest, req.skillPath)), `Skill missing for ${req.taskId}`);
-        return { status: 'completed', summary: `Executed ${req.taskId} via ${req.owner}` };
+        return { status: 'completed', summary: `Simulated ${req.taskId} via ${req.owner}`,
+          artifacts: simulation.produce(req) };
       },
+      taskVerifier: simulation.verify,
     });
     assert.equal(dagRun.ok, true);
     assert.equal(dagRun.executionMode, 'workflow-dag');

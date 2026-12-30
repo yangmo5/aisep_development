@@ -13,7 +13,7 @@ import { studioKernel } from '../local/kernel-service.mjs'
 import { trialPeople } from '../src/trial-people.mjs'
 
 const studio = resolve(import.meta.dirname, '..')
-const board = new URL('../../kernel/test/fixtures/board', import.meta.url)
+const board = new URL('../../kernel/test/fixtures/board/', import.meta.url)
 const author = 'student-1', peer = 'student-2', reviewer = 'teacher-1', outside = 'outside-1'
 const message = '合成核对 · 待审正文'
 let browser, fixture
@@ -137,6 +137,18 @@ async function disclose(page) {
   if (!await el.evaluate(node => node.open)) await el.locator('summary').press('Enter')
 }
 
+async function switchDeveloper(page) {
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator('[data-role-choice="developer"]').click()
+  await settings.locator('.sm-close').click()
+}
+
+async function openInspector(page) {
+  await tab(page, '规格').click()
+  await button(page, '查看本轮理解 ↗').click()
+}
+
 async function expectRecordNumber(page, id, description) {
   await recordNumber(page).waitFor()
   assert.equal((await recordNumber(page).innerText()).trim(), `· #${id}`)
@@ -212,7 +224,7 @@ test('Chrome compares one real approval across trial identities without replacin
     await page.goto(p.url)
     await textarea(page).waitFor()
     assert.equal(await panel(page).isVisible(), false)
-    await button(page, '开发者版').click()
+    await switchDeveloper(page)
     await asIdentity(page, current, reviewer)
     await card(page, p.target).getByText(message, { exact: true }).waitFor()
     await disclose(page)
@@ -264,7 +276,7 @@ test('Chrome compares one real approval across trial identities without replacin
     assert.equal(await textarea(page).inputValue(), '未提交的试用输入')
     assert.equal(await draft(page).inputValue(), '未提交的对话输入')
 
-    await tab(page, '理解与规则').click()
+    await openInspector(page)
     await page.getByRole('combobox', { name: '查看需求轮次' }).waitFor()
     assert.equal(await panel(page).isVisible(), false)
     await tab(page, '原型').click()
@@ -282,8 +294,11 @@ test('Chrome compares one real approval across trial identities without replacin
     await forValue(textarea(page), '未提交的试用输入')
     assert.equal(await cell(page, current, peer, 1).innerText(), '已读回')
 
-    await page.locator('.sidebar .language').click()
-    await button(page, 'English').click()
+    await page.getByTestId('open-profile-settings').click()
+    const settings = page.getByRole('dialog')
+    await settings.locator('[data-section="appearance"]').click()
+    await button(settings, 'English').click()
+    await settings.locator('.sm-close').click()
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.emulateMedia({ colorScheme: 'dark' })
     await panel(page).getByText('Same-record check', { exact: true }).waitFor()
@@ -318,7 +333,7 @@ test('Chrome keeps pending and completed evidence scoped to the live project, pr
     const working = await p.state()
     await page.goto(p.url)
     await textarea(page).waitFor()
-    await button(page, '开发者版').click()
+    await switchDeveloper(page)
     await asIdentity(page, working, reviewer)
     await disclose(page)
     await select(page, p.target)
@@ -335,7 +350,7 @@ test('Chrome keeps pending and completed evidence scoped to the live project, pr
     try {
       await button(panel(page), '记录对照起点').click()
       await intercepted.promise
-      await tab(page, '理解与规则').click()
+      await openInspector(page)
       assert.equal(await panel(page).isVisible(), false)
     } finally {
       finish.resolve()
@@ -396,7 +411,7 @@ test('Chrome keeps pending and completed evidence scoped to the live project, pr
     await checked(page, '记录对照起点')
     await expectResult(page, adopted, peer, 0, 'not-returned')
     const observed = reads(posts).length
-    await tab(page, '理解与规则').click()
+    await openInspector(page)
     await page.getByRole('combobox', { name: '查看需求轮次' }).selectOption('0')
     await page.getByText('历史只读 · V1', { exact: true }).waitFor()
     assert.equal(await panel(page).isVisible(), false)
@@ -427,7 +442,7 @@ test('Chrome shows the same-record trial readback only on the matching understan
     const receipt = inspector.locator('.ko-readback')
     const summary = receipt.locator('summary')
     const openUnderstanding = async (round) => {
-      await tab(page, '理解与规则').click()
+      await openInspector(page)
       await inspector.waitFor()
       if (round !== undefined) await inspector.getByRole('combobox', { name: '查看需求轮次' }).selectOption(round)
     }
@@ -437,7 +452,7 @@ test('Chrome shows the same-record trial readback only on the matching understan
 
     await page.goto(p.url)
     await textarea(page).waitFor()
-    await button(page, '开发者版').click()
+    await switchDeveloper(page)
     await asIdentity(page, working, reviewer)
     await disclose(page)
     await select(page, p.target)

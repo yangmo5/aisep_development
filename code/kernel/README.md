@@ -2,15 +2,24 @@
 
 [runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。[React Studio](../README.md) 全部项目默认使用内核；架构路由与阶梯验收见[架构与自主路由规范](../../proposal/docs/02-architecture-and-routing.md)和[递进案例与验收](../../proposal/docs/03-cases-and-acceptance.md)。
 
+## 论文定义与工程入口
+
+以[论文](../../paper/AISEP.pdf)图 2、§3 和[现行架构映射](../../proposal/docs/02-architecture-and-routing.md)为准。`rdl-k/1` 表达可执行业务契约。AISEP-RDL 的完整研究模型为 `M = ⟨R, S, C, Q, I, K, A, P⟩`。下列代码体现了不同职责，实际运行范围取决于选用的路径。
+
+- **A 需求编译。** `contract` 中的 `roles`、`entities`、`commands`、`queries`、`invariants`、`qualityContracts`、`scenarios` 对应 R、S、C、Q、I、K、A。[原生 P](dsl/presentation.mjs)描述输入、动作和视图的绑定。来源、未落实项和适配材料单列。场景的执行结果与预期分存，[质量契约](runtime/quality.mjs)须在目标实现及声明条件下测量。
+- **B 过程规划。** [过程规划器](orchestration/process-planner.mjs)结合项目特征、方法目录与适用实践，形成过程计划。对话里的 `plan` 只处理本轮修改审阅。
+- **C 任务编排。** [任务拆解](orchestration/task-decomposer.mjs)、[依赖解析](orchestration/dependency-resolver.mjs)、[能力路由](orchestration/capability-router.mjs)和[工作流编译](orchestration/workflow-compiler.mjs)将规格与过程计划映射到可调度的交付任务。计划中的引用范围和实际完成情况分别核对。
+- **执行与证据。** [内核导出](export/index.mjs)、[交接包](export/handoff.mjs)与[外部执行](adapters/harness-adapter.mjs)各有适用范围。记录采用的规格与计划版本、交付物、独立行为、质量测量和批准来源。
+
 ## Studio 首轮理解
 
-新版 Studio 通过 [Kernel 试用服务](../server/core/kernel-trial.mjs)进入[生成管线](gen/pipeline.mjs)。真实空项目默认开启 `designReview`。第一步 `productDraft` 只读 `text`，用原话的语言自由描述从空白到第一次得到结果的体验。随后 `productReview` 结合原话、草案和[适用的实践与业务检查](../server/knowledge/decision-guidance.mjs)生成 `brief`、零至四个 `decisions` 和可选的 `removed`。两个步骤均用高推理。可展开的草案与复核结果只在开发者版出现。普通用户有问题时一次提交，零题直接进入生成。旧 `intake`、已有问题卡和归档继续可用。注入测试客户端或调用独立运行器时，须显式选择实验路径。
+[试用服务](../server/core/kernel-trial.mjs)进入[生成管线](gen/pipeline.mjs)。常规首轮用 [productDraft 与 productReview](gen/product-review.mjs)从原话构想第一笔操作，再结合适用实践复核分歧。问题卡每轮零至四题。已有回答按原请求与卡片恢复。用户原话和澄清回答决定业务政策，建议、默认和诊断保持可区分。具体推理档位与请求内容按当次记录核对。
 
-提交回答按原请求与卡片恢复。`brief` 只提供设计建议。规则来源限用户原话与实际回答，独立预期可以看必要的题干和公开接口，不读取产品草案、复核建议或契约实现。首次页面和独立检查按同一版契约并行。若复核改动契约、显示标签、设计或扩展，丢弃预生成页面并重绘。改口和局部调整沿用当前工作版。
+[项目指导包](../server/knowledge/guidance-pack.mjs)可以同时影响契约、预期、界面和工程规划。排查时对照原话、实际模型输入、[指导片段](gen/guidance-prompt.mjs)、解析后的契约及界面读回。只看到相同的提示不能推断模型采纳了它。参见[提示对照与工作区核对](../../proposal/evidence/2026-12-29-workspace-review/receipt.md)。
 
-[用量记录](gen/usage.mjs)对每个计量实例统一控制 20 次调用及 400,000 token 的上限。并行调用预留额度并分别落账，进程重启后另起计量。只有结构足够简单的页面与独立预期才自动用低推理。单表、无关联、共用无参数查询且控件较少的双角色列表可用低推理绘制。首轮契约编写保持高推理。独立预期可省略场景编号和部分固定系统值，单实体在紧凑格式下可直接提供初始行数组。业务字段、来源和检查结果仍须逐个校验。
+[用量记录](gen/usage.mjs)对每个计量实例统一控制 20 次调用及 400,000 token 的上限。并行调用预留额度并分别落账，进程重启后另起计量。不同阶段、页面复杂度和重试条件会影响推理档位。报告实际用量时区分计量上限、请求配置和模型返回的统计值。独立预期可省略场景编号和部分固定系统值，单实体在紧凑格式下可直接提供初始行数组。业务字段、来源和检查结果仍须逐个校验。
 
-[本轮实测与局限](../../proposal/evidence/2026-12-22-design-review/receipt.md)包括分阶段用量、双人领取、两种终局和失败记录。[上轮首轮对照](../../proposal/evidence/2026-12-22-understanding-first/receipt.md)保留旧路径结果。下文的阶梯运行器单独衡量契约生成、绑定和交付。
+[2026 年 12 月 22 日实测与局限](../../proposal/evidence/2026-12-22-design-review/receipt.md)包括分阶段用量、双人领取、两种终局和失败记录。[同期首轮对照](../../proposal/evidence/2026-12-22-understanding-first/receipt.md)保留旧路径结果。下文的 K 系列说明保留各阶段的命令和实现背景，阶梯运行器单独衡量契约生成、绑定和交付。K 后跟数字表示工程任务卡，质量契约单独记作 K。
 
 ## 跑一份契约
 
@@ -73,6 +82,8 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 从原话运行 L0–L3
 
+下列界面格式说明适用于阶梯运行器的 HTML 路径。Studio 原生 P 另由[表现层生成](gen/presentation-gen.mjs)和[渲染器](render/)处理。
+
 在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收，第三条单轮运行至 K5 的 L3。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
 
 ```powershell
@@ -83,8 +94,8 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 
 - 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。L0–L2 各级检查和桌面操作隔离，L0 刷新在原库重开。[L3](ladder/board/L3.json) 从 L2 的真实检查库和记录编号继续，桌面操作使用采用后的工作库副本。
 - [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，每题提供 `text`、`options` 和 `reason`。第一项为建议，可自由填写。系统将每题的 `source` 设为本轮完整原话。模型可省略来源。若给出 `source` 或 `quote`，仅将与本轮原话连续匹配的非空片段另存为 `quote`，其余忽略。`questions.json`、答题、契约生成与评测绑定共用这份问题卡。
-- [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。用户首句只有宽泛软件类别且未说明参与主体时，问题卡先分别确认核心写入资格和写入后的条件可见性，不先追问未提及的衍生功能。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。宿主负责认证、会话切换与角色指派。`gaps` 只记录用户明确要求且 `rdl-k/1` 与 `extern` 都无法本地实现的承诺，非空时停止。
-- [界面提示](gen/prompts.mjs)用图书借阅页面示范语义 HTML、基础类和 `type="button"` 的点击事件。沙箱不允许原生表单提交。页面特定 CSS 只补布局，合计不超过 40 行，不重复全局重置或配色。此限制写在提示中，保留原运行校验与修复次数。[领域守卫](test/domain-guard.test.mjs)覆盖 `runtime/`、`gen/`、`client/` 与 `export/`，只对两端的浏览器通信及 Worker 通信放行必要的事件与 API 名，仍检查载荷和回调。
+- [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。在冻结的留言板首句案例中，写入资格和发布后可见性是待澄清的业务选择。其他场景根据原话与实际后果判断。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。宿主负责认证、会话切换与角色指派。`gaps` 只记录用户明确要求且 `rdl-k/1` 与 `extern` 都无法本地实现的承诺，非空时停止。
+- [界面提示](gen/prompts.mjs)用图书借阅页面示范语义 HTML、基础类和 `type="button"` 的点击事件。沙箱不允许原生表单提交。页面特定 CSS 只补布局，合计不超过 40 行，不重复全局重置或配色。此限制写在提示中，保留原运行校验与修复次数。[领域守卫](test/domain-guard.test.mjs)检查指定目录的词汇、夹具引用与依赖。它覆盖 `runtime/`、`gen/`、`client/`、`export/`、`dsl/`、`render/` 与 `orchestration/` 中的规定范围。指导包还需另查业务假设。
 - 界面直接返回以 `<!doctype html` 或 `<html` 开头的纯 HTML 文档，样式与脚本保持紧凑精简，不使用 JSON 字符串包装。系统直接提取回复中唯一的 `html` 代码块，即使围栏外有文字也不占修复次数。仍接受只包一层无标签围栏的整页。多个 HTML 块不猜选。问题卡、契约和界面各最多修正一次。`finishReason=length` 时保留正文前缀，记录 `OUTPUT_TRUNCATED` 并提示大幅精简，消耗该阶段已有的修正机会。评测绑定仍只调用一次。失败输出和诊断留在该级目录。
 - [界面校验](ui-check.mjs)只用正则预检外部资源。无头 Chrome 在无会话的新页面中拦截外部请求，先注入 `aisep` 替身再初始化。`caps` 使用空内存库和契约全部角色的能力，查询只返回按投影合成的一行数据，命令只记录调用，不写业务库。加载后等待查询、记录元素和 150 毫秒的稳定期，最多观察 3 秒。实际调用的查询与命令编号必须分别属于契约，至少查询一次，并出现同时有 `data-aisep-entity`、`data-aisep-id` 的元素。通过后，`ui-check.json` 保存调用编号、记录元素数量和渲染后可见按钮的无障碍名称。初始化未触发的操作仍由后续检查验证。
 - [评测绑定](ladder/bind.mjs)每级独立调用一次，读取分角色 `caps`、查询投影、命令目标和上述按钮名称。列表和按编号详情按 `queries: [{id, fields}]` 执行同一实体的所有绑定查询。`fields` 从业务名映射到投影字段，历史单字段题兼容 `query` 和 `queries: [{id, field}]`。按 `_id` 合并读取结果，桌面操作后的详情复核也使用这一规则。仅跳过 `ROLE` 拒绝，执行读取检查的普通身份至少有一条对应查询可用。标为 `outside` 的身份可对应无查询权限的角色或 `null`，每条查询都须返回空结果或 `ROLE`。其他绑定缺失或歧义均失败。`bindings.json` 保存处理后的绑定，模型原文另存。`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际。
@@ -111,7 +122,7 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 
 ### K7 导出独立应用
 
-`kernel` 项目有已采用版本、无待决预览且生成结束时，可点右上角「生成应用」。在[审阅窗口](../shared/studio/kernel-export.js)核对版本、契约哈希、规则摘要和交付内容。返回或按 Esc 直接回到试用。点「确认导出」后，[服务](../server/core/kernel-trial.mjs)复核会话、版本与哈希，调用[导出器](export/index.mjs)生成项目目录下的 `exports/V<版本号>-<UUID>/`。审阅、返回、确认和导出不请求模型。导出不会启动服务。
+`kernel` 项目有已采用版本、无待决预览且生成结束时，可点右上角「生成应用」。在[审阅窗口](../shared/studio/kernel-export.js)核对版本、契约哈希、规则摘要和交付内容。返回或按 Esc 直接回到试用。点「确认导出」后，[服务](../server/core/kernel-trial.mjs)复核会话、版本与哈希，调用[导出器](export/index.mjs)生成项目目录下的 `exports/V<版本号>-<UUID>/`。审阅与返回不请求模型。此处的 `kernel-native` 本地打包可复用现有产物，外部 Harness 执行另计用量。导出与启动分别记录。
 
 **使用独立目录。** 复制整个新目录后可关闭 Studio。按随包 [README](export/README.md) 里的角色列表建号，运行 `node app/cli.mjs add <账号> <角色>` 后在终端输入不回显的密码。用 `node app/server.mjs` 启动本机服务。首次使用时新建 `data/app.sqlite`，无试用记录和默认账号。只需 Node.js 24.15 或兼容版本，无需安装 npm 包。契约含原话和验收样例，备份含账号与业务数据，均应妥善保管。备份或恢复前停服并停止建号，恢复只适用于同一契约，会整库替换。
 
@@ -142,7 +153,7 @@ node code/kernel/ladder/run.mjs --suite board --to L5 --out tmp/l5-live
 
 ### K9 独立预期与三方对照
 
-每份无缺口、已通过自测的候选契约都会触发[独立预期](gen/expectation.mjs)。系统从已采用版本与本轮收集原话、已确认的问题和答案，重新编号为 `sources`。`expectation-input.json` 只附角色、实体字段、命令的 `id/roles/input/target` 和查询的 `id/roles/entity/input/fields`。不传契约自述、规则实现、自测、试用记录或建议选项。`stage=expectation` 计入 `product`，与其余调用共用预算。
+K9 的[独立预期](gen/expectation.mjs)用于核对已通过自测且无缺口的候选。系统从已采用版本与本轮收集原话、已确认的问题和答案，重新编号为 `sources`。`expectation-input.json` 只附角色、实体字段、命令的 `id/roles/input/target` 和查询的 `id/roles/entity/input/fields`。该接口投影省略规则实现与自测结果。当前生成路径还可能拼入增量说明和 `formatVerificationGuidance`，不能仅凭 `expectation-input.json` 判断预期与生成提示完全独立。`stage=expectation` 计入 `product`，与其余调用共用预算。
 
 1. 模型写带依据的正反例。结构、角色或拒绝格式有误时，只给公开格式诊断，用相同输入重试一次。仍无效就报 `EXPECTATION_INVALID`。`expectations.json` 固定独立预期和时钟。每个场景在隔离内存库中运行，实测单存 `observations-1.json`。
 2. 系统对照原话、契约自测和独立回放。若实测不符，保存 `comparison-1.json`，把具体步骤、原话依据和场景交给契约生成器修正一次。修订仍须通过自测并保持公开签名，随后原样重放独立场景并保存 `observations-2.json`。无效修订保留原候选。最终结果在 `comparison.json` 和业务版本的 `verification` 中，独立于契约摘要和冻结阶梯得分。
@@ -175,7 +186,7 @@ node code/kernel/ladder/replay-outputs.mjs --evidence proposal/evidence/2026-12-
 
 ## 对照入口
 
-[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 只保存冻结话术、答题意图和抽象检查。[ladder/l4/](ladder/l4/) 保存 K7 的导出验收运行脚本。
+[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 保存冻结话术、答题意图、抽象检查与六幕演示。[ladder/l4/](ladder/l4/) 保存 K7 的导出验收运行脚本。
 
 | 夹具 | 重点 |
 | --- | --- |

@@ -15,7 +15,8 @@ function setup(t, outputs, expectations = []) {
   const modelClient = { async chat(turns) {
     calls.push(JSON.parse(turns.at(-1).content));
     const data = calls.at(-1);
-    const next = data.sources ? expectations.shift() ?? exampleExpectations(data) : outputs.shift();
+    const expected = data.sources ? expectations.shift() : undefined;
+    const next = data.sources ? (typeof expected === 'function' ? expected(data) : expected ?? exampleExpectations(data)) : outputs.shift();
     if (next instanceof Error) throw next;
     return { content: typeof next === 'string' ? next : JSON.stringify(next), usage: { total_tokens: 12 } };
   } };
@@ -217,7 +218,10 @@ test('only explicit confirmation for the current adopted version exports and tri
   assert.equal(result.hash,review().hash);
   assert.equal(result.number,2);
   assert.equal(result.start,'node app/server.mjs');
-  assert.equal(result.acceptance,'node tests/acceptance.mjs');
+  assert.equal(result.acceptanceCommand,'node tests/acceptance.mjs');
+  assert.equal(result.acceptance.status,'passed');
+  assert.equal(result.acceptance.passed,true);
+  assert.equal(result.deliveryEvidence.acceptance.executions,1);
   assert.deepEqual(JSON.parse(readFileSync(join(result.directory,'contract.json'))), spec(1));
   assert.equal(existsSync(join(result.directory,'data')),false);
   assert.equal(calls.length,6);
@@ -486,7 +490,28 @@ test('changing an answer after interrupted UI creation invalidates the checked d
 test('a resumed feedback answer rechecks its scoped selection and opens only an unadopted preview',async t=>{
   const base=spec(0), next='<html><body>New drawing</body></html>';
   base.queries[0].input=[{id:'term',type:'text'}];
-  const {open,calls,usage,root}=setup(t,[base,html,questions,{contract:spec(1),refreshUi:true},'invalid','invalid',next]);
+  const text='在这个留言中新增删除功能。', answer='作者可以删除自己的留言，不能删除别人的。';
+  const candidate=structuredClone(base);
+  candidate.sources.push({id:'owner',text:text+answer});
+  candidate.commands.push({...structuredClone(spec(1).commands.find(command=>command.id==='remove')),
+    roles:['guest'],sources:['owner']});
+  const ownScenario=structuredClone(spec(1).scenarios.find(scenario=>scenario.id==='ownership'));
+  ownScenario.sources=['owner'];
+  ownScenario.steps=ownScenario.steps.filter(step=>!step.actor.roles.includes('outside'))
+    .map(step=>({...step,actor:{...step.actor,roles:['guest']}}));
+  candidate.scenarios.push(ownScenario);
+  let independentCalls=0;
+  const independent=({sources})=>{ independentCalls++; return {scenarios:[{id:'independentOwner',sources:[sources.at(-1).id],steps:[
+    {actor:{id:'a',roles:['guest']},command:'post',input:{body:'one'},expect:{status:'ok',id:1}},
+    {actor:{id:'b',roles:['guest']},query:'feed',expect:{status:'ok',rows:[{_id:1,body:'one'}]}},
+    {actor:{id:'b',roles:['guest']},command:'post',input:{body:''},expect:{status:'denied',code:'GUARD',ruleId:'post'}},
+    {actor:{id:'b',roles:['guest']},command:'remove',input:{id:1},expect:{status:'denied',code:'GUARD',ruleId:'remove'}},
+    {actor:{id:'b',roles:['guest']},query:'feed',id:1,expect:{status:'ok',rows:[{_id:1,body:'one'}]}},
+    {actor:{id:'a',roles:['guest']},command:'remove',input:{id:1},expect:{status:'ok',id:1}},
+    {actor:{id:'b',roles:['guest']},query:'feed',id:1,expect:{status:'ok',rows:[]}},
+  ]}]}; };
+  const {open,calls,usage,root}=setup(t,[base,html,questions,{contract:candidate,refreshUi:true},'invalid','invalid',next],
+    [undefined,independent]);
   let app=open();
   const view=()=>app.view().kernel;
   const act=(method,fields={})=>app.action({method,actor:'guest-1',session:view().session,...fields});
@@ -496,8 +521,6 @@ test('a resumed feedback answer rechecks its scoped selection and opens only an 
   const reference=act('select',{entity:'message',id:1,read:{query:'feed',input:{term:'private filter'}}});
   const database=()=>readFileSync(join(root,'kernel','working.sqlite'));
   const untouched=database();
-  const cut=source(1).indexOf('。')+1;
-  const text=source(1).slice(0,cut), answer=source(1).slice(cut);
   const {result:{clarification}}=await app.submit({requestId:'card',text,reference});
   const reply={intent:'confirm-feedback',feedbackRequestId:'card',questionnaireHash:clarification.questionnaireHash,
     answers:[{questionId:'q0',text:answer}]};
@@ -529,15 +552,82 @@ test('a resumed feedback answer rechecks its scoped selection and opens only an 
   assert.equal(usage().filter(c=>c.event==='call').length,calls.length);
   assert.deepEqual(view().current,original);
   assert.equal(view().preview.request,'retry');
-  assert.deepEqual(view().preview.contract,spec(1));
+  assert.deepEqual(view().preview.contract,candidate);
+  assert.deepEqual(candidate.queries[0],base.queries[0]);
+  assert.deepEqual(candidate.commands.find(command=>command.id==='post'),base.commands.find(command=>command.id==='post'));
+  assert.deepEqual(candidate.roles,base.roles);
+  assert.deepEqual(candidate.scenarios.find(scenario=>scenario.id==='immediate'),base.scenarios[0]);
+  assert.equal(turn.result.stabilityReceipt.verdict,'UNKNOWN_SCOPE');
+  assert.ok(turn.result.stabilityReceipt.scenarioReplays.some(item=>item.scenarioId==='immediate' && item.baselinePass && item.candidatePass));
+  assert.equal(turn.result.verification.aligned,true);
+  assert.equal(turn.result.verification.passed,1);
+  assert.equal(turn.result.verification.total,1);
+  assert.equal(independentCalls,1);
+  assert.deepEqual(await app.submit(retry),turn);
+  assert.equal(calls.length,before+1);
+  await assert.rejects(app.submit({...retry,requestId:'retry-again'}),{code:'STALE_VIEW'});
+  assert.equal(calls.length,before+1);
   assert.deepEqual(database(),untouched);
   assert.match(app.frame(view().session)[0],/New drawing/);
+  app.close();app=open();
+  assert.equal(view().preview.request,'retry');
+  assert.equal(view().preview.stabilityReceipt.verdict,'UNKNOWN_SCOPE');
+  assert.deepEqual(view().preview.contract,candidate);
+  assert.match(app.frame(view().session)[0],/New drawing/);
+  assert.deepEqual(database(),untouched);
   act('discard');
   assert.equal(view().canResumeView,undefined);
   assert.deepEqual(view().current,original);
   assert.doesNotMatch(app.frame(view().session)[0],/New drawing/);
   assert.deepEqual(act('query',{id:'feed'}).rows,[{_id:1,body:'original'}]);
+  assert.deepEqual(act('query',{id:'feed',actor:'guest-2'}).rows,[{_id:1,body:'original'}]);
   assert.deepEqual(database(),untouched);
+});
+
+for (const interrupted of [false,true]) test(`a ${interrupted?'resumed':'direct'} feedback preview blocks the same unverified role and scenario removal`,async t=>{
+  const base=spec(0), candidate=spec(1), revised='<html><body>New drawing</body></html>';
+  base.queries[0].input=[{id:'term',type:'text'}];
+  const pages=interrupted ? ['invalid','invalid',revised] : [revised];
+  const {open,calls,root}=setup(t,[base,html,questions,{contract:candidate,refreshUi:true},...pages]);
+  let app=open();
+  const view=()=>app.view().kernel;
+  const act=(method,fields={})=>app.action({method,actor:'guest-1',session:view().session,...fields});
+  await app.submit({requestId:'base',text:source(0)});
+  const original=view().current;
+  assert.equal(act('command',{id:'post',input:{body:'original'}}).status,'ok');
+  const reference=act('select',{entity:'message',id:1,read:{query:'feed',input:{term:'private filter'}}});
+  const database=()=>readFileSync(join(root,'kernel','working.sqlite'));
+  const untouched=database();
+  const cut=source(1).indexOf('。')+1;
+  const text=source(1).slice(0,cut), answer=source(1).slice(cut);
+  const {result:{clarification}}=await app.submit({requestId:'card',text,reference});
+  const reply={intent:'confirm-feedback',feedbackRequestId:'card',questionnaireHash:clarification.questionnaireHash,
+    answers:[{questionId:'q0',text:answer}]};
+  let submission={...reply,requestId:'answer'};
+  if (interrupted) {
+    await assert.rejects(app.submit(submission),{code:'UI_INVALID',attempts:2});
+    app.close(); app=open();
+    submission={...view().resumeInput,resumeView:true,requestId:'retry'};
+  }
+  let failure;
+  await assert.rejects(app.submit(submission),error=>{
+    failure=error.failure;
+    return error.code==='UI_INVALID' && failure?.code==='UI_CHANGE_SCOPE';
+  });
+  const receipt=failure.receipt;
+  assert.equal(receipt.verdict,'BLOCKED_SCOPE_VIOLATION');
+  assert.ok(receipt.violations.some(item=>item.key==='role:guest'));
+  assert.ok(receipt.violations.some(item=>item.key==='scenario:immediate'));
+  assert.ok(receipt.violations.some(item=>item.code==='CONTROL_REGRESSION' && item.key==='scenario:immediate'));
+  assert.ok(receipt.actualChanges.some(item=>item.key==='query:feed' && item.change==='modified'));
+  assert.deepEqual(base.queries[0].input,[{id:'term',type:'text'}]);
+  assert.equal(candidate.queries[0].input,undefined);
+  assert.ok(base.queries[0].roles.includes('guest'));
+  assert.ok(!candidate.queries[0].roles.includes('guest'));
+  assert.deepEqual(view().current,original);
+  assert.equal(view().preview,undefined);
+  assert.deepEqual(database(),untouched);
+  assert.doesNotMatch(JSON.stringify([app.turns(),calls]),/private filter/);
 });
 
 for(const appearance of [true,false]) test('adopting an earlier '+(appearance?'appearance':'version')+' invalidates a later redraw',async t=>{

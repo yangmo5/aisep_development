@@ -251,15 +251,17 @@ test('verifyChangeStability PASSES scoped evolution with 100% Frozen hash locks 
     afterContract,
     beforePresentation: beforeP,
     afterPresentation: afterP,
-    scopeConfig: { views: ['view_orderReq'] },
+    scopeConfig: { views: ['view_orderReq'], entities: ['orderReq'], commands: ['rejectOrder'] },
     replayControls: true,
   });
 
   assert.equal(receipt.passed, true, JSON.stringify(receipt.violations));
   assert.equal(receipt.verdict, 'PASS');
-  assert.equal(receipt.scenarioReplays.length, 1);
+  assert.equal(receipt.scenarioReplays.length, 2);
   assert.equal(receipt.scenarioReplays[0].scenarioId, 'stockControl');
   assert.equal(receipt.scenarioReplays[0].pass, true);
+  assert.equal(receipt.scenarioReplays[1].scenarioId, 'orderFlow');
+  assert.equal(receipt.scenarioReplays[1].pass, true);
   assert.ok(receipt.frozenReport.every((f) => f.intact));
   assert.ok(receipt.overrideAudit.every((o) => o.status === 'SURVIVED_EXACT'));
 });

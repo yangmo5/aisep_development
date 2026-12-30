@@ -1,11 +1,13 @@
 import { kernelTerms, localizedKernelLabels } from './kernel-language.mjs';
 import { buildVisualModel } from './kernel-visual-model.mjs';
+import { projectAiDefaults } from './kernel-defaults.mjs';
 import { label as fallbackLabel, term } from '../../shared/kernel-vocabulary.js';
 import { readDraftTranslations } from './dsl-translations.mjs';
 import { createTranslator } from '../../shared/i18n.js';
 import { adviseQuestions, productReviewContext, reviewReady } from '../knowledge/decision-guidance.mjs';
 import { adaptProjectPractices, readCuratedLibraryState, readProjectAdaptations } from '../knowledge/practice-adaptation.mjs';
 import { assembleGuidancePack, persistGuidancePack, summarizeGuidancePack } from '../knowledge/guidance-pack.mjs';
+import { buildChangeContext, changeRequest } from '../../kernel/gen/route-context.mjs';
 import { locateTrialAgent } from '../../shared/studio/kernel-locate.js';
 import { trialFormAgent, trialRecordInputs } from '../../shared/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
@@ -14,28 +16,108 @@ import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateTurn, generateUi, intakeEvidence, materialize, missingCreationPaths, missingTargetProjections } from '../../kernel/gen/pipeline.mjs';
+import { mergeAiDefaults } from '../../kernel/gen/contract-helpers.mjs';
+import { combinePreviewStability, useNativePage } from '../../kernel/gen/ui-pipeline.mjs';
 import { renderPresentationHtml } from '../../kernel/render/index.mjs';
+import { walkPresentationNode } from '../../kernel/dsl/presentation.mjs';
 import { runDelivery } from '../../kernel/gen/coordinator.mjs';
 import { exportApplication, writeHandoffBundle } from '../../kernel/export/index.mjs';
 import { verificationSummary } from '../../kernel/gen/expectation.mjs';
+import { createCoordLedger } from '../../kernel/gen/coord-ledger.mjs';
+import { turnExecution } from '../../kernel/gen/route-plan.mjs';
+import { healPreservationRegression } from '../../kernel/gen/plan-and-revise.mjs';
 import { createMeter } from '../../kernel/gen/usage.mjs';
+import { inspectPageReference } from './page-reference.mjs';
 import { diffRules, rollbackToVersion, startTrial, version } from '../../kernel/gen/change.mjs';
 import { canPreserveLayout } from '../../kernel/runtime/layout.mjs';
 import { openKernel } from '../../kernel/runtime/runtime.mjs';
 import { digest, rebuildTrialTables } from '../../kernel/runtime/storage.mjs';
 import { prototypePage, queryArgs, validateUi } from '../../kernel/http.mjs';
 import { createPreviewFiles, netPreview, previewBasis } from './kernel-preview.mjs';
+import { probeRoleMigration } from './kernel-role-migration.mjs';
+import { createConversationRequests, untilStopped } from './kernel-requests.mjs';
+import { REFERENCE_CONTEXT_INSTRUCTION, resolveConversationReference } from './conversation-reference.mjs';
 import { preserveBusiness } from './kernel-preservation.mjs';
 import { beginKernelRun, readKernelRuns } from './kernel-orchestration.mjs';
+import { prepareStudioDelivery, defaultsReviewAccepted, publicAcceptance, publicExecutionEvidence, observedAcceptanceStatus, recordStudioAcceptance, writeStudioHarnessReceipt, clarifyNativeHandoff, createStudioStaging,
+  sanitizeDeliveryEvidence, createDeliveryEventSink } from './kernel-delivery-evidence.mjs';
 import { compactConversationHistory, inspectProjectContext } from '../../kernel/context/context-engine.mjs';
 import { applyNativeUpgrade, applyStyleOverrideRemoval, computeHistoryScope } from './kernel-native-view.mjs';
-import { loadRuntimePolicy } from '../policy.mjs';
+import { loadRuntimePolicy, normalizeRuntimePolicy } from '../policy.mjs';
 import { loadTurnAttachments } from '../skills/document-skill.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const UNVERIFIED_CHANGE = 'UNVERIFIED_CHANGE';
 function previewRecipe({ token, baseStamp, now, trialConflict, parentRequestId, ...recipe }, steps) {
   return { ...recipe, resolution:steps.flatMap(step=>step.resolution ?? []) };
+}
+function scopeReviewNotice(before, after, receipt) {
+  if (receipt?.verdict !== 'UNKNOWN_SCOPE') return undefined;
+  const groups = { entity:'entities', command:'commands', query:'queries', invariant:'invariants', quality:'qualityContracts', scenario:'scenarios' };
+  const names = { role:'角色', entity:'对象', command:'动作', query:'查询', invariant:'约束', quality:'质量要求', scenario:'场景',
+    view:'页面', 'view-meta':'页面属性', node:'控件', shell:'页面外壳', override:'样式', html:'' };
+  const read = (spec, item) => {
+    if (item.kind === 'role') return spec?.contract?.roles?.includes(item.id) || undefined;
+    if (groups[item.kind]) return spec?.contract?.[groups[item.kind]]?.find(value => value.id === item.id);
+    if (item.kind === 'override') {
+      const value = spec?.presentation?.overrides?.find(entry => entry.target === item.id);
+      return value && { style:value.style, ...(value.semanticAnchor && { semanticAnchor:value.semanticAnchor }) };
+    }
+    if (item.kind === 'shell') {
+      const { navigation, brandTitle, theme, homeByRole, subsystems } = spec?.presentation || {};
+      return { navigation, brandTitle, theme, homeByRole, subsystems };
+    }
+    const view = spec?.presentation?.views?.find(value => value.id === item.id);
+    if (item.kind === 'view' || item.kind === 'view-meta') {
+      if (!view) return undefined;
+      const { root, ...metadata } = view;
+      return metadata;
+    }
+    if (item.kind === 'node') {
+      let found;
+      for (const candidate of spec?.presentation?.views || []) walkPresentationNode(candidate.root, (node, parent, slot) => {
+        if (node.id === item.id) {
+          const { children, headerActions, rowActions, content, item: repeated, items, steps, ...properties } = node;
+          const index = Array.isArray(parent?.[slot]) ? parent[slot].indexOf(node) : -1;
+          found = { ...properties, parent:parent?.id || null, slot:slot || null,
+            ...(index >= 0 && { index }),
+            ...(Array.isArray(items) && { items:items.map(({ content: _content, ...rest }) => rest) }),
+            ...(Array.isArray(steps) && { steps:steps.map(({ content: _content, ...rest }) => rest) }) };
+        }
+      });
+      return found;
+    }
+  };
+  const changes = receipt.actualChanges || [];
+  const details = changes.map(item => ({ ...item,
+    before:item.kind === 'html' ? (item.beforeText === undefined ? undefined : { 文字:item.beforeText }) : read(before, item),
+    after:item.kind === 'html' ? (item.afterText === undefined ? undefined : { 文字:item.afterText }) : read(after, item) }));
+  const scalar = value => value == null ? '无' : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value).slice(0, 40) : Array.isArray(value) ? `${value.length} 项` : '具体内容';
+  const describe = ({ before: old, after: next, detail }) => {
+    if (detail === 'order' && Number.isInteger(old?.index) && Number.isInteger(next?.index)) {
+      return `位置 ${old.index + 1} → ${next.index + 1}`;
+    }
+    if (old === undefined && next?.style) return Object.entries(next.style).slice(0, 2).map(([key, value]) => `${key} ${scalar(value)}`).join('，');
+    const a = old?.style ?? old, b = next?.style ?? next;
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+        .filter(key => JSON.stringify(a[key]) !== JSON.stringify(b[key])).slice(0, 2);
+      return keys.map(key => `${key} ${scalar(a[key])} → ${scalar(b[key])}`).join('，');
+    }
+    return '';
+  };
+  const lines = details.map(item => {
+    const action = { added:'新增', modified:'调整', removed:'移除' }[item.change] || '变化';
+    const summary = describe(item);
+    return `- ${action}${names[item.kind] ?? '内容'} ${item.id}${summary ? `：${summary}` : ''}`;
+  });
+  const changedKeys = new Set(changes.map(item => item.key));
+  for (const key of receipt.unresolvedChanges || []) if (!changedKeys.has(key)) lines.push(`- ${key} 仍需复查`);
+  const message = ['以下候选变化的范围尚未核实，请在右侧查看后决定是否采用：', ...lines.slice(0, 6),
+    ...(lines.length > 6 ? [`- 另有 ${lines.length - 6} 项变化，请继续查看预览。`] : []),
+    ...(!lines.length ? ['- 当前证据不足以确认修改范围。'] : [])].join('\n');
+  return { message, details };
 }
 function cleanParams(raw) {
   if (typeof raw === 'string') return new URLSearchParams(raw);
@@ -270,7 +352,9 @@ function syncGuidancePackInPlace(target, next) {
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
   designReview = modelClient === undefined, orchestration = modelClient === undefined,
   nativePresentation = modelClient === undefined,
-  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000, dataRoot = null } = {}) {
+  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000, dataRoot = null,
+  runtimePolicy = undefined } = {}) {
+  const currentPolicy = () => runtimePolicy === undefined ? loadRuntimePolicy() : normalizeRuntimePolicy(runtimePolicy);
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
   const scopedReviewContext = (text, notes = {}, guidanceState = null) => {
     const promotedPractices = dataRoot ? (readCuratedLibraryState(dataRoot)?.promoted || []) : [];
@@ -279,7 +363,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (guidanceState?.pack) {
       const concepts = Array.isArray(notes?.concepts) ? notes.concepts : [];
       const refreshed = assembleGuidancePack({
-        text,
+        text: guidanceState.text,
+        turns: guidanceState.turns,
         concepts,
         previous: guidanceState.previous ?? null,
         spec: guidanceState.spec ?? guidanceState.previous ?? null,
@@ -300,16 +385,45 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   // Persist the chosen front end on the first turn. Earlier projects keep their original protocol.
   const mode = state.authoring ?? 'rdl';
   const persist = () => writeJsonAtomic(journal, state);
-  let meter, draft, active, activeRun, previewError, translating=false, closed=false, session = randomUUID();
+  let meter, draft, active, activeRun, activeControl, previewError, translating=false, closed=false, session = randomUUID();
+  const requests = createConversationRequests(root);
   function progress(requestId) {
     return active && active.requestId===requestId
       ? {running:true,steps:structuredClone(active.workSteps)} : {running:false};
   }
   const working = () => existsSync(file) ? version(file) : null;
+  const defaultVersions = current => current
+    ? Array.from({ length: current.number }, (_, index) => index + 1 === current.number ? current : version(file, index + 1))
+    : [];
+  const defaultsFor = (spec, current, steps = []) => projectAiDefaults({
+    spec, versions: defaultVersions(current), turns: state.turns, previewSteps: steps,
+  });
   const externDir = spec => materialize(join(root, 'sources', digest({contract:spec.contract, extern:spec.extern})), spec.contract, spec.extern);
   const previewFiles = createPreviewFiles(root, file, actors, externDir);
   const previewSteps = () => state.preview ?? [];
   const head = () => draft?.entry.requestId;
+  function requestStatus(requestId, scope) {
+    if (typeof requestId !== 'string' || !requestId || !scope || typeof scope !== 'object') fail('REQUEST_SCOPE');
+    if (!active && !closed) syncJournal();
+    return requests.status(requestId, scope, active, state.turns);
+  }
+  function stopRequest(requestId, scope) {
+    const status = requestStatus(requestId, scope);
+    if (!requests.matching(requestId, scope)) fail('REQUEST_NOT_FOUND');
+    if (status.status === 'running' && activeControl?.requestId === requestId) {
+      requests.update(requestId, 'stop_requested', { stopRequestedAt:new Date().toISOString() });
+      activeControl.controller.abort();
+      return requests.status(requestId, scope, active, state.turns);
+    }
+    // An orderly shutdown invalidated this exact local turn before recording
+    // localClosed. A crash or an unseen process has no such proof and remains unknown.
+    if (status.status === 'unknown' && status.localClosed === true) {
+      const at = new Date().toISOString();
+      requests.update(requestId, 'stopped', { stopRequestedAt:status.stopRequestedAt ?? at, stoppedAt:at });
+      return requests.status(requestId, scope, active, state.turns);
+    }
+    return status;
+  }
   function workFormBase(current) {
     const { number, request, contract, extern } = current;
     const business = digest({ number, request, contract, extern });
@@ -318,6 +432,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   const formScope = current => draft ? digest({ copy:draft.entry.token })
     : digest({ version:workFormBase(current).version, reset:state.resetId });
   const cardBasis = current => ({base:previewBasis(current), preview:head()});
+  const planBasis = current => ({
+    version: 1,
+    working: previewBasis(current) ?? null,
+    preview: draft ? { requestId: draft.entry.requestId, token: draft.entry.token } : null,
+    reset: state.resetId ?? null,
+  });
   function clearCard() {
     delete state.decisions;
     delete state.pendingRead;
@@ -483,6 +603,21 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         input.reference = selected;
       } catch { return; }
     }
+    if (input.contextReference) {
+      // A checkpoint is server-held, but its page session may have rotated.
+      // Re-resolve the same version and target before exposing a retry.
+      try {
+        const owner = input.contextReference.scope?.actor, active = draft?.spec ?? current;
+        if (!active || !actors(active)[owner]) return;
+        const requestOf = spec => spec.request ?? state.turns.find(item => item.initial)?.requestId ?? null;
+        const rebound = { ...input.contextReference, scope:{ ...input.contextReference.scope, session } };
+        input.contextReference = resolveConversationReference(rebound, {
+          projectId:basename(projectDir), session, actor:owner, working:basis(current),
+          active:{ ...active, request:head() ?? requestOf(active) }, previewRequestId:head(),
+          version:number => { const spec = version(file, number); return { ...spec, request:requestOf(spec) }; },
+        }).reference;
+      } catch { return; }
+    }
     return { ...point, input };
   }
   function safeReadRuns() {
@@ -556,7 +691,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       contextUsage: computeContextUsage(current),
     };
     if (state.pendingPlan) {
-      const { read: _privateRead, ...publicPlan } = state.pendingPlan;
+      const { read: _privateRead, planBasis: _privatePlanBasis, ...publicPlan } = state.pendingPlan;
       kernel.pendingPlan = publicPlan;
     }
     if (previewError) kernel.previewError=previewError;
@@ -569,17 +704,29 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (current) {
       kernel.formDraftScope = formScope(current);
       const translator=createTranslator(readDraftTranslations(projectDir),'zh-CN');
+      const versions = defaultVersions(current);
       let last;
       function present(spec, request) {
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
+        const appearance = spec.appearances?.at(-1);
+        // Appearance overlays do not replace the immutable business snapshot.
+        // Show the receipt archived for the visible overlay, never a stale
+        // passing receipt inherited from the earlier business version.
+        const receipt = spec === draft?.spec ? spec.stabilityReceipt : appearance
+          ? state.turns.findLast(turn => turn.requestId === appearance)?.result?.stabilityReceipt
+          : spec.stabilityReceipt;
+        const aiDefaults = projectAiDefaults({ spec, versions, turns: state.turns,
+          previewSteps: spec === draft?.spec ? previewSteps() : [] });
         last = spec;
         return {
           number, request, contract, changes, startEvidence:startEvidence(spec),
+          aiDefaults,
           ...(spec.design && {design:spec.design}),
           ...(spec.appearances && {appearances:spec.appearances}),
           ...(spec.presentation && {presentation:spec.presentation}),
-          ...(spec.stabilityReceipt && {stabilityReceipt:spec.stabilityReceipt}),
+          ...(!spec.presentation && typeof spec.html === 'string' && {pageHash:digest(spec.html)}),
+          ...(receipt && {stabilityReceipt:receipt}),
           labels:localizedKernelLabels(spec,translator),
           verification:presentVerification(spec.verification),
         };
@@ -602,7 +749,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           changed: ruleDiffs.filter(d => d.kind === 'changed').length,
           removed: ruleDiffs.filter(d => d.kind === 'removed').length,
           items: ruleDiffs.slice(0, 12).map(({ group, id, kind }) => ({ group, id, kind })),
-          frozenCount: draft.spec.stabilityReceipt?.frozenScope?.count ?? 0,
+          frozenCount: draft.spec.stabilityReceipt?.passed === true
+            ? (draft.spec.stabilityReceipt.frozenReport || []).filter(item => item.intact).length : 0,
         };
         kernel.preview = { ...present(draft.spec, head()), layoutChanged, clearedRows, preservedRows, visibility, actionImpact, diffSummary,
           base: basis(current), parentRequestId, stepCount:previewSteps().length, canUndo:true,
@@ -614,6 +762,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         spec: activeSpec,
         previous: priorSpec,
         turns: state.turns,
+        aiDefaults: projectAiDefaults({ spec: activeSpec, versions, turns: state.turns,
+          previewSteps: draft ? previewSteps() : [] }),
         labels: localizedKernelLabels(activeSpec, translator),
       });
       kernel.visualModel = visualModel;
@@ -774,9 +924,28 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (method === 'export') {
       if (active || translating) fail('BUSY');
       if (draft) fail('PREVIEW_ACTIVE');
-      if (confirmed !== true) fail('EXPORT_CONFIRMATION');
       if (current.number !== number || digest(current.contract) !== hash) fail('STALE_BASE');
-      if (unimplemented().length) fail('UNIMPLEMENTED_CHANGE');
+      const exportOptions = arguments[0];
+      const deliveryJournal = readJsonFile(journal, state);
+      if (previewStamp(deliveryJournal, deliveryJournal.preview ?? []) !== previewStamp(state, previewSteps())) fail('STALE_BASE');
+      const pendingChanges = journal => journal.unimplemented ?? (journal.turns ?? [])
+        .filter(turn => turn.status === 'blocked' && turn.result?.unimplemented?.revision !== undefined);
+      if (pendingChanges(deliveryJournal).length) fail('UNIMPLEMENTED_CHANGE');
+      const prepared = prepareStudioDelivery({ current,
+        versions: Array.from({ length: current.number }, (_, index) => version(file, index + 1)), turns: deliveryJournal.turns });
+      if (exportOptions?.reviewOnly === true) return { deliveryReview: prepared.review };
+      if (confirmed !== true) fail('EXPORT_CONFIRMATION');
+      if (!defaultsReviewAccepted(prepared.review, exportOptions?.defaultsApproval)) fail('EXPORT_DEFAULT_REVIEW_REQUIRED');
+      const authorizationBasis = digest({ current, journal: deliveryJournal });
+      const approvalSnapshot = structuredClone(exportOptions?.defaultsApproval);
+      const checkAuthorization = () => {
+        const latest = working(), latestJournal = readJsonFile(journal, state);
+        if (!latest || draft || digest({ current: latest, journal: latestJournal }) !== authorizationBasis || pendingChanges(latestJournal).length)
+          fail('STALE_BASE');
+        const latestReview = prepareStudioDelivery({ current: latest,
+          versions: Array.from({ length: latest.number }, (_, index) => version(file, index + 1)), turns: latestJournal.turns }).review;
+        if (latestReview.digest !== prepared.review.digest || !defaultsReviewAccepted(latestReview, approvalSnapshot)) fail('STALE_BASE');
+      };
       const requestedHarness = typeof requestedHarnessId === 'string' && requestedHarnessId.trim()
         ? requestedHarnessId.trim()
         : 'kernel-native';
@@ -788,44 +957,106 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const runAcceptance = rawRunAcceptance !== false;
       const exports = join(projectDir, 'exports');
       const releaseId = `V${current.number}-${randomUUID()}`;
-      const directory = join(exports, releaseId);
+      const finalDirectory = join(exports, releaseId);
       const exportSpec = current.presentation
         ? { ...current, html: renderPresentationHtml({ contract: current.contract, presentation: current.presentation, labels: current.labels || {} }) }
         : current;
+      const nativeCounts = native => ({
+        expectationScenarios: native.report.expectationScenarios ?? native.report.independentScenarios,
+        expectationSteps: native.report.expectationSteps ?? native.report.independentSteps,
+        ...(Number.isSafeInteger(native.report.sameSourceScenarios) && { sameSourceScenarios: native.report.sameSourceScenarios }),
+        ...(Number.isSafeInteger(native.report.sameSourceSteps) && { sameSourceSteps: native.report.sameSourceSteps }),
+        ...(Number.isSafeInteger(native.report.legacyUntraceableScenarios) && { legacyUntraceableScenarios: native.report.legacyUntraceableScenarios }),
+        ...(Number.isSafeInteger(native.report.legacyUntraceableSteps) && { legacyUntraceableSteps: native.report.legacyUntraceableSteps }),
+      });
       const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'delivery', mode: requestedHarness === 'kernel-native' ? 'local' : requestedHarness,
         baseRevision: current.number, baseHash: digest(current.contract) }) : undefined;
+      let deliveryEvidence = { acceptance: { status: 'not_checked', basis: prepared.basis, executions: 0 },
+        defaultsReview: { status: prepared.review.items.length ? 'confirmed' : 'none', count: prepared.review.items.length }, tasks: [] };
+      run?.api.setDeliveryEvidence(deliveryEvidence);
       return (async () => {
+        let directory;
         try {
-          const receipt = runDelivery({ current: exportSpec, directory, orchestration:run?.api, build:() => {
-            mkdirSync(exports, { recursive:true });
+          using staging = createStudioStaging(root);
+          directory = join(staging.path, 'package');
+          const promote = receipt => {
+            checkAuthorization();
+            mkdirSync(exports, { recursive: true });
+            if (existsSync(finalDirectory)) fail('DELIVERY_DESTINATION');
+            renameSync(directory, finalDirectory);
+            return { ...receipt, directory: finalDirectory };
+          };
+          const latestText = state.turns.findLast((t) => typeof t.text === 'string' && t.text.trim())?.text ?? '';
+          const exportGuidancePack = assembleGuidancePack({ text: latestText, spec: exportSpec, projectDir, dataRoot });
+          const recordWorkflowGraph = requestedHarness !== 'kernel-native' || requestedExecutionMode === 'workflow-dag';
+          let handoff, planNodeId;
+          const writeHandoff = () => {
+            planNodeId = recordWorkflowGraph && !useNative ? run?.api.start({ stage: 'module-b-plan', label: '编译交付工作流', executor: 'kernel' }) : undefined;
+            handoff = writeHandoffBundle(exportSpec, directory, { strategy: requestedStrategy, customPrompt, guidancePack: exportGuidancePack });
+            if (requestedHarness === 'kernel-native') clarifyNativeHandoff(handoff, exportSpec, prepared.basis, prepared.historicalVersions);
+            if (planNodeId) run.api.end(planNodeId, { status: 'completed', artifact: 'compiled-workflow.json' });
+            return handoff;
+          };
+          if (requestedHarness === 'kernel-native' && runAcceptance && prepared.hasExtern) {
+            deliveryEvidence.acceptance = { ...deliveryEvidence.acceptance, status: 'blocked', code: 'DELIVERY_NATIVE_EXTERN_UNAVAILABLE' };
+            run?.api.setDeliveryEvidence(deliveryEvidence);
+            const problem = Object.assign(new Error('DELIVERY_NATIVE_EXTERN_UNAVAILABLE'), { code: 'DELIVERY_NATIVE_EXTERN_UNAVAILABLE' });
+            throw problem;
+          }
+          if (requestedHarness === 'kernel-native' && runAcceptance && !prepared.canRunNative) {
+            const problem = Object.assign(new Error('DELIVERY_NATIVE_EXPECTATIONS_UNTRUSTED'), { code: 'DELIVERY_NATIVE_EXPECTATIONS_UNTRUSTED' });
+            throw problem;
+          }
+          if (requestedHarness === 'kernel-native' && runAcceptance && ['same_source', 'no_business_scenarios'].includes(prepared.basis) &&
+              (exportSpec.verification?.strictAligned === false || exportSpec.verification?.scenarios?.some(scenario =>
+                !exportSpec.verification?.passedIds?.includes(scenario.id)))) {
+            throw Object.assign(new Error('DELIVERY_NATIVE_EXPECTATIONS_UNRESOLVED'), { code: 'DELIVERY_NATIVE_EXPECTATIONS_UNRESOLVED' });
+          }
+          const useNative = requestedHarness === 'kernel-native' && runAcceptance
+            ? prepared.nativeAcceptance ?? { scenarioIds: [], sameSourceOnly: true } : undefined;
+          if (useNative) {
+            deliveryEvidence.acceptance = { ...deliveryEvidence.acceptance, executor: 'kernel-native', transport: 'local-http' };
+            run?.api.setDeliveryEvidence(deliveryEvidence);
+          }
+          let nativeAcceptanceNode, nativeAcceptanceStarted = false;
+          const nativeRunApi = useNative && run?.api ? { ...run.api,
+            start: options => {
+              const id = run.api.start(options);
+              if (options?.id === 'acceptance.native') {
+                nativeAcceptanceNode = id;
+                if (options.status !== 'pending') {
+                  nativeAcceptanceStarted = true;
+                  deliveryEvidence.acceptance = { ...deliveryEvidence.acceptance, status: 'running' };
+                  run.api.setDeliveryEvidence(deliveryEvidence);
+                  run.api.deliveryEvent({ type: 'acceptance/start' });
+                }
+              }
+              return id;
+            },
+            end: (id, result) => {
+              run.api.end(id, result);
+              if (nativeAcceptanceNode === id && nativeAcceptanceStarted) run.api.deliveryEvent({ type: 'acceptance/end',
+                ...(result.status === 'completed' && { passed: true }), ...(result.code && { code: result.code }), status: result.status });
+            } } : run?.api;
+          let receipt = await runDelivery({ current: exportSpec, directory, orchestration:nativeRunApi,
+            ...(useNative ? { finalizeDelivery: promote } : { prepareOnly: true }),
+            ...(useNative && { nativeAcceptance: { ...useNative, beforeCheck: writeHandoff, beforeDeliver: checkAuthorization } }), build:() => {
             return exportApplication(exportSpec, directory);
           } });
-          const latestText = state.turns.findLast((t) => typeof t.text === 'string' && t.text.trim())?.text ?? '';
-          const exportGuidancePack = assembleGuidancePack({
-            text: latestText,
-            spec: exportSpec,
-            projectDir,
-            dataRoot,
-          });
-          const handoff = writeHandoffBundle(exportSpec, directory, {
-            strategy: requestedStrategy,
-            customPrompt,
-            guidancePack: exportGuidancePack,
-          });
+          if (useNative) {
+            const native = receipt.executionEvidence.nativeAcceptance;
+            deliveryEvidence = { ...deliveryEvidence, tasks: receipt.executionEvidence.tasks,
+              acceptance: { ...deliveryEvidence.acceptance, status: 'passed', executions: 1, scenarioIds: native.executedScenarioIds,
+                releaseHash: native.releaseHash, ...nativeCounts(native), quality: native.report.qualityContracts } };
+            recordStudioAcceptance(receipt.directory, { passed: true, releaseHash: native.releaseHash, report: native.report });
+            writeStudioHarnessReceipt(receipt.directory, deliveryEvidence, { passed: true, report: native.report, durationMs: native.durationMs });
+            run?.api.setDeliveryEvidence(deliveryEvidence);
+          }
+          if (!handoff) writeHandoff();
+          if (!useNative) checkAuthorization();
           const compiledWf = handoff?.workflow ?? handoff?.compiledWorkflow;
           const wfSummary = compiledWf?.summary;
-          const recordWorkflowGraph = requestedHarness !== 'kernel-native' || requestedExecutionMode === 'workflow-dag';
-          let planNodeId;
           if (run?.api && wfSummary) {
-            if (recordWorkflowGraph) {
-              planNodeId = run.api.start({
-                stage: 'module-b-plan',
-                label: `Module B/C · ${compiledWf.processPlan?.methodology?.labelZh || wfSummary.complexityTier} (${wfSummary.taskCount} 任务 · ${wfSummary.waveCount} 波)`,
-                executor: 'kernel',
-                artifact: 'compiled-workflow.json',
-              });
-              run.api.end(planNodeId, { status: 'completed', artifact: 'compiled-workflow.json' });
-            }
             run.api.ledger({
               agent: 'delivery-orchestrator',
               kind: 'workflow-wave',
@@ -836,96 +1067,71 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             });
           }
           let harnessResult = null;
-          if (harnessRegistry && (requestedHarness !== 'kernel-native' || runAcceptance)) {
-            harnessResult = await harnessRegistry.execute(requestedHarness, {
-              releaseDir: directory,
-              strategy: requestedStrategy,
-              executionMode: requestedExecutionMode,
-              customPrompt,
-              sessionId: `aisep-${releaseId.slice(0, 14)}`,
-              maxRepairs: 1,
-            }, { env });
-          }
-          if (run?.api) {
-            const taskExecs = Array.isArray(harnessResult?.taskExecutions) ? harnessResult.taskExecutions : [];
-            const recordedByTask = new Map();
-            const bindings = compiledWf?.bindings || [];
-            const waves = compiledWf?.graph?.waves || [];
-            if (taskExecs.length > 0) {
-              for (const exec of taskExecs) {
-                const binding = bindings.find((b) => b.task.id === exec.taskId);
-                const taskOk = exec.ok ?? (exec.status === 'completed');
-                const skillLabel = exec.skill || exec.skillId || binding?.routed?.owner || 'kernel';
-                const waveIdx = waves.findIndex((w) => Array.isArray(w) && w.includes(exec.taskId));
-                const waveNum = exec.wave ?? (waveIdx >= 0 ? waveIdx + 1 : '-');
-                const depNodeIds = (binding?.task?.dependsOn || [])
-                  .map((dep) => recordedByTask.get(dep))
-                  .filter(Boolean);
-                const tNode = run.api.start({
-                  stage: 'module-c-task',
-                  label: `${exec.taskId} · ${binding?.task?.titleZh || skillLabel || 'Task'}`,
-                  executor: 'tool',
-                  dependsOn: depNodeIds.length ? depNodeIds : (planNodeId ? [planNodeId] : []),
-                });
-                run.api.end(tNode, {
-                  status: taskOk ? 'completed' : 'failed',
-                  ms: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
-                });
-                recordedByTask.set(exec.taskId, tNode);
-                run.api.ledger({
-                  agent: 'coding-harness',
-                  kind: 'workflow-wave',
-                  status: taskOk ? 'completed' : 'failed',
-                  nodeId: tNode,
-                  durationMs: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
-                  summary: `Wave ${waveNum} · ${exec.taskId} (${skillLabel})`,
-                });
-              }
-            }
-            if (harnessResult?.acceptance) {
-              const acc = harnessResult.acceptance;
-              const qc = acc.report?.qualityContracts;
-              let gateNode;
-              if (recordWorkflowGraph) {
-                const gateDeps = recordedByTask.size ? [...recordedByTask.values()] : (planNodeId ? [planNodeId] : []);
-                gateNode = run.api.start({
-                  stage: 'acceptance-gate',
-                  label: acc.passed ? '独立黑盒与质量契约 (K) 验收' : '独立黑盒验收未通过',
-                  executor: 'kernel',
-                  dependsOn: gateDeps,
-                  artifact: 'quality-contracts.json',
-                });
-                run.api.end(gateNode, {
-                  status: acc.passed ? 'completed' : 'failed',
-                  code: acc.passed ? undefined : (acc.failure?.code === 'QUALITY_CONTRACT_FAILED' ? 'QUALITY_CONTRACT_FAILED' : 'ACCEPTANCE_FAILED'),
-                  artifact: 'quality-contracts.json',
-                });
-              }
-              run.api.ledger({
-                agent: 'expectation-verifier',
-                kind: 'verify',
-                status: acc.passed ? 'completed' : 'failed',
-                ...(gateNode ? { nodeId: gateNode } : {}),
-                durationMs: Number.isFinite(acc.durationMs) ? Math.round(acc.durationMs) : undefined,
-                summary: qc
-                  ? `HTTP 黑盒 ${acc.passed ? '通过' : '失败'} · 质量契约 K ${qc.passedCount}/${qc.total} 通过 (P95 ${qc.telemetry?.httpP95Ms ?? '-'}ms)`
-                  : `HTTP 黑盒验收${acc.passed ? '通过' : '失败'}`,
-              });
+          if (useNative) {
+            const native = receipt.executionEvidence.nativeAcceptance;
+            harnessResult = { ok: true, track: 'A', acceptance: { passed: true, report: native.report, durationMs: native.durationMs } };
+          } else if (requestedHarness !== 'kernel-native' || runAcceptance) {
+            if (!harnessRegistry) fail(requestedHarness === 'kernel-native' ? 'DELIVERY_NATIVE_EXECUTOR_UNAVAILABLE' : 'HARNESS_NOT_AVAILABLE');
+            if (harnessRegistry) {
+              const sink = createDeliveryEventSink(run?.api, compiledWf, planNodeId);
+              deliveryEvidence.acceptance = { ...deliveryEvidence.acceptance, status: 'running' };
+              run?.api.setDeliveryEvidence(deliveryEvidence);
+              harnessResult = await harnessRegistry.execute(requestedHarness, {
+                releaseDir: directory, strategy: requestedStrategy, executionMode: requestedExecutionMode,
+                customPrompt, sessionId: `aisep-${releaseId.slice(0, 14)}`, maxRepairs: 1,
+              }, { env, onEvent: sink.onEvent });
+              sink.finish(harnessResult);
+              const acc = harnessResult?.acceptance;
+              const observed = acc ? observedAcceptanceStatus(acc) : 'not_checked';
+              deliveryEvidence = { ...deliveryEvidence, tasks: harnessResult?.taskExecutions ?? [],
+                acceptance: { ...deliveryEvidence.acceptance,
+                  status: observed, executions: undefined, invocations: 1,
+                  ...(requestedHarness === 'kernel-native' && { executor: 'kernel-native', transport: 'local-http' }),
+                  ...(acc?.report && { expectationScenarios: acc.report.independentScenarios ?? 0,
+                    expectationSteps: acc.report.independentSteps ?? 0, quality: acc.report.qualityContracts }),
+                  ...(acc?.code && { code: acc.code }) } };
+              if (requestedHarness === 'kernel-native' && acc) recordStudioAcceptance(directory, acc);
+              run?.api.setDeliveryEvidence(deliveryEvidence);
+              checkAuthorization();
             }
           }
-          const ok = harnessResult ? Boolean(harnessResult.ok) : true;
-          run?.finish(ok ? 'completed' : 'failed', ok ? undefined : 'ACCEPTANCE_FAILED', { resultRevision: receipt.number, resultHash: receipt.hash });
+          const ok = harnessResult ? Boolean(harnessResult.ok) &&
+            (!harnessResult.acceptance || deliveryEvidence.acceptance.status === 'passed') : true;
+          if (!useNative) {
+            const deliveryNode = run?.api.start({ id: 'deliver', stage: 'deliver', executor: 'kernel',
+              ...(!ok && { status: 'pending' }) });
+            if (ok) {
+              try {
+                receipt = promote(receipt);
+                if (deliveryNode) run.api.end(deliveryNode, { status: 'completed', artifact: 'release-manifest.json' });
+              } catch (error) {
+                if (deliveryNode) run.api.end(deliveryNode, { status: 'failed', code: error.code });
+                throw error;
+              }
+            } else {
+              if (deliveryNode) run.api.end(deliveryNode, { status: 'blocked', code: 'PLAN_DEPENDENCY_FAILED' });
+              receipt = { ...receipt, directory: undefined };
+            }
+          }
+          run?.api.setDeliveryEvidence(deliveryEvidence);
+          run?.finish(ok ? 'completed' : deliveryEvidence.acceptance.status === 'blocked' ? 'blocked' : 'failed',
+            ok ? undefined : 'ACCEPTANCE_FAILED', { resultRevision: receipt.number, resultHash: receipt.hash });
           return {
             ...receipt,
+            ...(typeof receipt.acceptance === 'string' && { acceptanceCommand: receipt.acceptance }),
+            ...(receipt.executionEvidence && { executionEvidence: publicExecutionEvidence(receipt.executionEvidence) }),
             releaseId,
             handoff: handoff.manifest,
             harnessId: requestedHarness,
             strategy: requestedStrategy,
             executionMode: requestedExecutionMode,
+            deliveryEvidence: sanitizeDeliveryEvidence(deliveryEvidence),
+            acceptance: harnessResult?.acceptance ? { ...publicAcceptance(harnessResult.acceptance),
+              passed: deliveryEvidence.acceptance.status === 'passed', status: deliveryEvidence.acceptance.status }
+              : { passed: false, status: deliveryEvidence.acceptance.status, report: null },
             ...(harnessResult ? {
-              acceptance: harnessResult.acceptance || null,
               harnessResult: {
-                ok: harnessResult.ok,
+                ok,
                 track: harnessResult.track,
                 executionMode: harnessResult.executionMode || requestedExecutionMode,
                 model: harnessResult.model || null,
@@ -939,7 +1145,25 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             } : {}),
           };
         } catch (error) {
-          run?.finish('failed', error.code);
+          const acc = error.acceptance;
+          const observed = acc ? observedAcceptanceStatus(acc) : 'blocked';
+          const completedCheck = error.nativeAcceptance;
+          deliveryEvidence = { ...deliveryEvidence, tasks: error.executionEvidence?.tasks ?? deliveryEvidence.tasks,
+            ...(error.code && { blockedReason: error.code }),
+            acceptance: { ...deliveryEvidence.acceptance, status: completedCheck ? 'passed' : observed,
+              ...(completedCheck && { executions: 1, releaseHash: completedCheck.releaseHash,
+                scenarioIds: completedCheck.executedScenarioIds, ...nativeCounts(completedCheck), quality: completedCheck.report.qualityContracts }),
+              ...(!completedCheck && error.code && { code: error.code }), ...(acc && { executions: acc.code === 'ACCEPTANCE_SPAWN_ERROR' ? 0 : 1 }),
+              ...(acc?.failure?.qualityContracts && { quality: acc.failure.qualityContracts }),
+              ...(acc?.failure?.scenario && { failureScenario: acc.failure.scenario }),
+              ...(Number.isSafeInteger(acc?.failure?.step) && { failureStep: acc.failure.step }) } };
+          if (acc && directory) recordStudioAcceptance(directory, acc);
+          if (acc && directory && requestedHarness === 'kernel-native') writeStudioHarnessReceipt(directory, deliveryEvidence, acc);
+          if (completedCheck && directory) recordStudioAcceptance(directory, { passed: true, releaseHash: completedCheck.releaseHash, report: completedCheck.report });
+          run?.api.setDeliveryEvidence(deliveryEvidence);
+          const taskFailed = error.executionEvidence?.tasks?.some(task => task.status === 'failed');
+          const gateBlocked = error.code === 'STALE_BASE' || error.code === 'EXPORT_DEFAULT_REVIEW_REQUIRED' || error.deliveryStatus === 'blocked';
+          run?.finish(observed === 'failed' || (taskFailed && !gateBlocked) ? 'failed' : 'blocked', error.code);
           throw error;
         }
       })();
@@ -1041,7 +1265,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       return { committed:input.filter(id=>receipt.get(actor,`${formDraftScope}:${id}`)) };
     }
     using kernel = openKernel(spec.contract, { filename, externDir: externDir(spec), readOnly: method !== 'command' });
-    if (method === 'caps') return kernel.caps(identity);
+    if (method === 'caps') return { ...kernel.caps(identity), roles: [...identity.roles] };
     if (method === 'command') {
       const idempotencyKey=formDraftScope && typeof requestId==='string' && requestId ? `${formDraftScope}:${requestId}` : requestId;
       return kernel.command(id, identity, input, { idempotencyKey });
@@ -1070,7 +1294,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         using db=new DatabaseSync(draft?.change.filename ?? file,{readOnly:true,timeout:5000});
         const stamp=db.prepare(`SELECT _createdAt, _rev FROM "${q.entity}" WHERE _id=?`).get(id);
         if (!stamp) fail('TARGET');
-        const subject={actor,entity,id,stamp,reset:state.resetId,scope};
+        const subject={project:basename(projectDir),actor,entity,id,stamp,reset:state.resetId,scope};
         const binding=digest({...subject,version:basis(spec),preview:head()});
         return {actor,session,entity,id,rev:stamp._rev,binding,...(scope && {read:scope}),revision:spec.number,
           quote:`${entity} #${id}${recordExcerpt(spec.contract,entity,row)}`,...(includeSelectionKey && {selectionKey:digest(subject)})};
@@ -1078,25 +1302,35 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     }
     fail('TARGET');
   }
-  async function submit(body) {
+  async function submit(body, internal = {}) {
     const { requestId, intent = 'requirements', previewRequestId } = body;
-    if (typeof requestId !== 'string' || !requestId.trim()) fail('REQUEST_REQUIRED');
+    if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 512) fail('REQUEST_REQUIRED');
+    const requestScope = body.requestScope;
+    const priorRequest = requests.matching(requestId, requestScope ?? {});
     const onlyView = body.resumeView === true;
     if (!active && !closed) syncJournal();
     const saved = state.turns.find(t => t.requestId === requestId);
     if (onlyView && saved && !saved.result.resumedView) fail('STALE_VIEW');
     if (saved?.result.unimplemented?.code===UNVERIFIED_CHANGE) fail(UNVERIFIED_CHANGE);
     if (saved) return saved;
+    if (priorRequest) fail('REQUEST_FINISHED');
     if (active || translating || closed) fail('BUSY');
     if (body.session !== undefined) checkSession(body.session);
     if (previewRequestId !== undefined && previewRequestId !== head()) fail('STALE_BASE');
     if (draft && previewRequestId === undefined && body.session === undefined) fail(onlyView ? 'STALE_VIEW' : 'PREVIEW_ACTIVE');
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
-    const policy = loadRuntimePolicy();
+    const policy = currentPolicy();
     const rawAttachments = Array.isArray(body.attachments) ? body.attachments.slice(0, policy.attachments.maxPerTurn) : [];
     const current = working();
     const previous = draft?.spec ?? current;
+    const previousDefaults = previous ? defaultsFor(previous, current, draft ? previewSteps() : []) : [];
     const baseKey=previewBasis(current), startedFrom=draft;
+    if (requestScope) {
+      const expected = { session, actor:body.actor, working:basis(current) ?? null, previewRequestId:head() ?? null };
+      if (body.session !== session || typeof body.actor !== 'string' ||
+          (current ? !actors(previous)[body.actor] : body.actor !== 'start') ||
+          digest(requestScope) !== digest(expected)) fail('REQUEST_SCOPE');
+    }
     if (draft && (draft.entry.baseKey!==baseKey || !draft.change.isCurrent())) fail('STALE_BASE');
     const suppliedBase=body.base ?? body.working;
     if (suppliedBase !== undefined && !(suppliedBase===current?.number || digest(suppliedBase)===digest(basis(current)))) fail('STALE_BASE');
@@ -1109,12 +1343,14 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const submitted = { intent, text:answers && !body.text ? point.input.text : body.text, answers,
         intakeRequestId, intakeHash, feedbackRequestId, questionnaireHash,
         previewRequestId:head(),
-        reference:body.reference ?? (answers ? point.input.reference : undefined) };
+        reference:body.reference ?? (answers ? point.input.reference : undefined),
+        ...(point.input.contextReference && { contextReference:body.contextReference ?? point.input.contextReference }) };
       if (digest(submitted) !== digest(point.input)) fail('STALE_VIEW');
     }
     const rawText = typeof body.text === 'string' ? body.text : '';
     const approvedPlanId = typeof body.approvedPlanId === 'string' && body.approvedPlanId ? body.approvedPlanId : undefined;
-    const approvedPlan = body.approvedPlan && typeof body.approvedPlan === 'object' ? body.approvedPlan : undefined;
+    if ((body.approvedPlan || approvedPlanId) && !internal.approvedPlan) fail('PLAN_NOT_APPROVED');
+    const approvedPlan = internal.approvedPlan;
     if (approvedPlanId && state.pendingPlan?.planId !== approvedPlanId) fail('PLAN_NOT_FOUND');
     // A stopped attempt leaves the existing card open. A successful draft
     // clears decisions and a replacement card gets its own id and hash.
@@ -1134,6 +1370,32 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       ...(rawAttachments.length && loadedAttachments.records.length && { attachments: loadedAttachments.records }),
       result: {},
     };
+    let referenceContext;
+    let contextInput = (body.answers || intent.startsWith('confirm-')) ? last?.contextReference
+      : approvedPlanId ? state.pendingPlan?.contextReference : body.contextReference ?? (onlyView ? point.input.contextReference : undefined);
+    let resolvedContext;
+    if (contextInput) {
+      // Only a server-held card or approved plan can rebind its original
+      // reference after a session rotates, and only for the same actor.
+      if (body.answers || intent.startsWith('confirm-') || approvedPlanId) {
+        if (contextInput.scope?.actor !== body.actor) fail('STALE_REFERENCE');
+        contextInput = { ...contextInput, scope:{ ...contextInput.scope, session } };
+      }
+      if (!previous || !actors(previous)[body.actor]) fail('STALE_REFERENCE');
+      const requestOf = spec => spec.request ?? state.turns.find(item => item.initial)?.requestId ?? null;
+      resolvedContext = resolveConversationReference(contextInput, {
+        projectId:basename(projectDir), session, actor:body.actor, working:basis(current),
+        active:{ ...previous, request:head() ?? requestOf(previous) }, previewRequestId:head(),
+        version:number => { const spec = version(file, number); return { ...spec, request:requestOf(spec) }; },
+      });
+      turn.contextReference = resolvedContext.reference;
+      referenceContext = resolvedContext.context;
+    }
+    const selectedInput = resolvedContext ? resolvedContext.selectedTarget : body.selectedTarget ?? (body.answers || intent.startsWith('confirm-') ? last?.selectedTarget : undefined)
+      ?? (approvedPlanId ? state.pendingPlan?.selectedTarget : undefined);
+    let selectedTarget = selectedInput && typeof selectedInput === 'object' && typeof selectedInput.target === 'string'
+      ? selectedInput : null;
+    if (selectedTarget) turn.selectedTarget = selectedTarget;
     let resume, text = turn.text, reference = body.reference, pendingRead, selectedSubject;
     if (onlyView && reference) reference = { ...reference, read:point.read };
     if (body.answers || intent.startsWith('confirm-')) {
@@ -1165,18 +1427,39 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       turn[current ? 'feedbackRequestId' : 'intakeRequestId'] = last.requestId;
       const replies = turn.answers.map(a => a.text);
       const answeredDecisions = answeredEntries.map(({ index }) => state.decisions[index]).filter(Boolean);
-      resume = { decisions: answeredDecisions.length ? answeredDecisions : state.decisions, replies, answer: replies.join('\n') };
+      const priorReplies = [];
+      const seenCards = new Set();
+      let origin = last;
+      while (origin && !seenCards.has(origin.requestId)) {
+        seenCards.add(origin.requestId);
+        if (Array.isArray(origin.answers)) priorReplies.unshift(...origin.answers.map(item => item?.text)
+          .filter(value => typeof value === 'string' && value.trim()));
+        const ownerId = origin.intakeRequestId ?? origin.feedbackRequestId;
+        if (!ownerId) break;
+        const owner = state.turns.find(item => item.requestId === ownerId);
+        const ownerCard = owner?.result?.intake ?? owner?.result?.clarification;
+        if (!ownerCard || ownerCard.working?.hash !== basis(previous)?.hash || ownerCard.revision !== previous?.number ||
+            ownerCard.previewRequestId !== head()) break;
+        origin = owner;
+      }
+      resume = { decisions: answeredDecisions.length ? answeredDecisions : state.decisions, replies, answer: replies.join('\n'),
+        ...(priorReplies.length && { priorReplies }) };
       // Restore only the saved intake that passed the request, hash and version checks.
-      if (!current && last.result.intake && last.result.brief) resume.brief=last.result.brief;
-      text = last.text;
+      if (!current && origin?.result?.intake && origin.result.brief) resume.brief=origin.result.brief;
+      if (!current && origin?.result?.intake && Array.isArray(origin.result.understanding?.outcomes)) {
+        resume.outcomes = structuredClone(origin.result.understanding.outcomes);
+      }
+      text = origin?.text || last.text;
       reference = last.reference && {...last.reference,read:state.pendingRead};
     }
     if (typeof text !== 'string' || !text.trim()) fail('TEXT_REQUIRED');
     if (reference) {
+      if (typeof reference.binding !== 'string' || !reference.binding) fail('STALE_REFERENCE');
+      if (body.actor !== undefined && reference.actor !== body.actor) fail('STALE_REFERENCE');
       // Only the server's previously saved question can outlive the iframe session.
       // Recheck the same role's visibility, version and physical record before reuse.
       const restore = (resume || approvedPlanId) && reference.binding;
-      const savedRead = resume ? state.pendingRead : approvedPlanId ? body._pendingPlanRead : undefined;
+      const savedRead = approvedPlanId ? state.pendingPlan?.read : resume ? state.pendingRead : undefined;
       const {read,selectionKey,...selected}=action({ ...reference, method:'select', ...(restore && {session, ...(savedRead && {read:savedRead})}) },true);
       pendingRead=read;
       if (reference.binding && reference.binding!==selected.binding) fail('STALE_REFERENCE');
@@ -1186,20 +1469,25 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const selection = reference && { entity: reference.entity, id: reference.id };
     // A refresh or appearance revision can rotate the session for the same
     // record. Keep the validated record, scope and card answers in the identity.
-    const requestKey=digest({text,subject:selectedSubject});
+    const requestKey=digest({text,subject:selectedSubject,contextReference:turn.contextReference});
     const retryKey=resume ? digest({requestKey,card:last.requestId,answers:turn.answers}) : requestKey;
-    const input = { intent, text, ...(head() && {previewRequestId:head()}), ...(turn.reference && {reference:turn.reference}), ...(resume && {answers:turn.answers,
+    const input = { intent, text, ...(head() && {previewRequestId:head()}), ...(turn.reference && {reference:turn.reference}),
+      ...(turn.contextReference && {contextReference:turn.contextReference}), ...(resume && {answers:turn.answers,
       ...(current ? {feedbackRequestId:last.requestId, questionnaireHash:last.result.clarification.questionnaireHash}
         : {intakeRequestId:last.requestId, intakeHash:last.result.intake.hash})}) };
     const cached = point && digest(point.input) === digest(input) && point.candidate;
     if (onlyView && !cached) fail('STALE_VIEW');
     if (cached && resume) turn.text = point.answerText;
+    if (approvedPlanId && state.pendingPlan?.resume) resume = structuredClone(state.pendingPlan.resume);
     const supersedeInterrupted = Boolean(!cached && state.interruptedView && intent !== 'question');
     const journalAtStart = digest(readJsonFile(journal));
+    let roleMigration, roleMigrationContract;
     function checkTurnBase() {
+      if (controller.signal.aborted) fail('REQUEST_STOPPED');
       if (cached && !availableView(working())) fail('STALE_VIEW');
       if (closed || startedFrom!==draft || (draft && !draft.change.isCurrent()) ||
           previewBasis(working())!==baseKey || digest(readJsonFile(journal))!==journalAtStart) fail('STALE_BASE');
+      roleMigration?.assertCurrent();
       if (!turn.reference) return;
       let selected;
       try { selected=action({...turn.reference,method:'select',session,read:pendingRead}); }
@@ -1214,8 +1502,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       baseRevision: current?.number, baseHash: current && digest(current.contract), previewRequestId: head() }) : undefined;
     const trace = run?.api;
     const startedAtMs = Date.now();
-    let lastGenerated;
+    let lastGenerated, stoppedWork;
+    if (requestScope) requests.begin(requestId, requestScope);
     active=turn;
+    const controller = new AbortController();
+    activeControl={requestId,controller};
     activeRun=run;
     turn.workSteps=[{key:'received',at:turn.createdAt}];
     const stage=key=>{
@@ -1233,37 +1524,56 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
     }
     try {
+      if (referenceContext?.targetStatus === 'page-location-unverified' && contextInput?.source?.pageHash !== undefined) {
+        const verified = await untilStopped(inspectPageReference(previous.html, contextInput.target.id), controller.signal);
+        checkTurnBase();
+        if (!verified) fail('STALE_REFERENCE');
+        selectedTarget = verified;
+        turn.selectedTarget = verified;
+        referenceContext = { ...referenceContext, targetStatus:'page-location-verified' };
+      }
       ensureMeter();
+      const turnMeter = meter;
       const dir = join(root, randomUUID());
       mkdirSync(dir);
-      const before=meter.summary().product;
+      const before=turnMeter.summary().product;
       const effortSteps = new Map();
-      const send=meter.forLevel(requestId, (effort,kind)=>{
+      const send=turnMeter.forLevel(requestId, (effort,kind)=>{
         const step = effortSteps.get(kind);
         if (step) step.reasoningEffort = effort;
       });
       function trialWork() {
-        const {mode:usageMode,product:after}=meter.summary();
+        const {mode:usageMode,product:after}=turnMeter.summary();
         return {mode:usageMode,calls:after.calls-before.calls,retries:after.retries-before.retries,
           knownTokens:after.knownTokens-before.knownTokens,unknown:after.unknown-before.unknown};
       }
+      stoppedWork = () => ({ ...trialWork(), complete:turnMeter.summary().complete });
+      // Only this validated submission and its submitted answers belong to this
+      // retrieval. Old versions, discarded previews and generated questions do not.
+      const guidanceReplies = [...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])];
+      const guidanceTurns = [{ text, ...(guidanceReplies.length && {
+        answers: guidanceReplies.map(reply => ({ text: reply })),
+      }) }];
       const guidancePack = assembleGuidancePack({
         text,
+        turns: guidanceTurns,
         previous,
         spec: previous,
         projectDir,
         dataRoot,
         concepts: [],
       });
-      const guidanceState = { pack: guidancePack, previous, spec: previous, concepts: [] };
+      const guidanceState = { pack: guidancePack, previous, spec: previous, text, turns: guidanceTurns, concepts: [] };
       const turnReviewContext = (reviewText, notes = {}) => scopedReviewContext(reviewText, notes, guidanceState);
       function finish(next) {
+        if (controller.signal.aborted) fail('REQUEST_STOPPED');
         const resultSpec = next?.spec ?? (turn.initial ? working() : undefined);
         if (guidancePack) {
           if (resultSpec?.contract) {
             try {
               const refreshedPack = assembleGuidancePack({
                 text,
+                turns: guidanceTurns,
                 concepts: guidanceState.concepts,
                 previous,
                 spec: resultSpec,
@@ -1311,6 +1621,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
         if (next) switchDraft(next);
+        if (requestScope) requests.update(requestId, 'committed', { trialWork:trialWork() });
         // A completed, explicitly bound submission has used its own budget.
         // Transport and usage stops still obey the meter's existing recovery rules.
         if (guarded && !meter.summary().stopped) meter=undefined;
@@ -1321,7 +1632,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       // A pending card or interrupted page keeps the protocol that produced it.
       // Once the user has explicitly approved a Plan proposal, skip redundant cold-start designReview
       // so we never ask surprise clarification questions AFTER Plan approval.
-      const reviewedDraft = resume ? last.result.productDraft : cached?.productDraft;
+      const reviewedDraft = resume ? last?.result?.productDraft : cached?.productDraft;
       const useDesignReview = designReview && !current && !selection && !approvedPlan && (Boolean(reviewedDraft) || (!resume && !cached));
       if (cached) {
         stage('resumeView');
@@ -1329,7 +1640,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const id = trace?.start({ stage:'resumeView', executor:'kernel', status:'pending' });
         trace?.end(id, { status:'reused' });
       }
-      const ask=(kind,instruction,data,retry=0,{parallel=false,effort,lockEffort=false,responseFormat,parentId,onCallId}={})=>{
+      const ask=(kind,instruction,data,retry=0,{parallel=false,effort,lockEffort,responseFormat,parentId,onCallId,onCallEnd,effortDecision}={})=>{
+        if (controller.signal.aborted) fail('REQUEST_STOPPED');
         if (closed) fail('STALE_BASE');
         if (kind==='productDraft' || kind==='productReview' || kind==='advice') stage(kind);
         else if (kind==='ui') stage(retry?'reviseView':'drawing');
@@ -1343,24 +1655,32 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const turnImages = loadedAttachments.imageDataUrls.length && ['productDraft', 'productReview', 'intake', 'contract', 'ui'].includes(kind)
           ? loadedAttachments.imageDataUrls
           : undefined;
-        return send(kind,instruction,data,retry,{resumeView:turn.result.resumedView===true,
-          ...(parallel && {parallel:true}), ...(useDesignReview && {autoEffort:true}), effort,
-          ...(lockEffort && {lockEffort:true}), ...(responseFormat && {responseFormat}),
+        const includeReference = referenceContext && ['triage','contract','productReview','advice','question','ui'].includes(kind);
+        const modelCall = send(kind, includeReference ? instruction + REFERENCE_CONTEXT_INSTRUCTION : instruction,
+          includeReference ? { ...data, referenceContext } : data, retry,{resumeView:turn.result.resumedView===true,
+          ...(parallel && {parallel:true}), ...(useDesignReview && {autoEffort:true}), effort, ...(effortDecision && {effortDecision}),
+          ...(typeof lockEffort === 'boolean' && {lockEffort}), ...(responseFormat && {responseFormat}),
           ...(turnImages && { images: turnImages }),
           ...(trace && {
             onCallStart: facts => {
-              call = trace.start({ stage:kind, executor:'model', parentId, ...facts });
+              call = trace.start({ stage:kind, executor:'model', parentId, ...facts, retry });
               onCallId?.(call);
             },
-            onCallEnd: facts => trace.end(call,facts),
-          }) });
+          }),
+          ...((trace || onCallEnd) && { onCallEnd: facts => { trace?.end(call, facts); onCallEnd?.(facts); } }) });
+        if (requestScope) modelCall.then(() => {
+          if (controller.signal.aborted && !closed) requests.noteLate(requestId, stoppedWork());
+        }, () => {
+          if (controller.signal.aborted && !closed) requests.noteLate(requestId, stoppedWork());
+        });
+        return untilStopped(modelCall, controller.signal);
       };
       const inspectPage=async (contract,html,options)=>{
         stage('inspectView');
         const id = trace?.start({ stage:'inspectView', executor:'kernel', parentId:options?.parentId });
         try {
-          const checked = await (inspect ? inspect(contract,html,options)
-            : validateUi(contract,html,current ? options : {...options,checkCreate:true}));
+          const checked = await untilStopped(Promise.resolve(inspect ? inspect(contract,html,options)
+            : validateUi(contract,html,current ? options : {...options,checkCreate:true})), controller.signal);
           trace?.end(id, { status:'completed' });
           return checked;
         } catch (error) {
@@ -1368,7 +1688,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
       };
-      const originals=[...new Set([text,resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
+      const originals=[...new Set([text,...(resume?.priorReplies ?? []),resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
       function preserveRules(source, location) {
         const startedAt = new Date().toISOString();
         try {
@@ -1394,63 +1714,98 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         if (!checkedRules(source) || !diffRules(current,source).length) return;
         return preserveRules(source,source.externDir);
       }
+      function roleMigrationEvidence(source) {
+        checkTurnBase();
+        if (!current || !source?.contract || !previous?.contract.entities.some(old=>{
+          const next=source.contract.entities.find(entity=>entity.id===old.id);
+          return next?.fields.some(field=>['enum','boolean'].includes(field.type) &&
+            !old.fields.some(prior=>prior.id===field.id));
+        })) return undefined;
+        const hash=digest(source.contract);
+        if (roleMigration && hash===roleMigrationContract) return roleMigration.facts;
+        roleMigration?.close();
+        roleMigration=undefined;
+        try {
+          roleMigration=probeRoleMigration({current,previous,candidate:source,predecessor:draft,previewFiles,
+            filename:file,actors,externDir,preserveRows:mode==='thin' || canPreserveLayout(current.contract,source.contract,file)});
+          roleMigrationContract=hash;
+          writeJsonAtomic(join(dir,'role-migration-evidence.json'),{facts:roleMigration.facts,observations:roleMigration.observations});
+          return roleMigration.facts;
+        } catch (error) {
+          if (!['MIGRATION_PREVIEW_UNSUPPORTED','MIGRATION_PREVIEW_UNAVAILABLE','MAPPING','TYPE','EXPRESSION',
+            'INVARIANT','ROLE','VALUE','REFERENCE','INTEGRITY','FOREIGN_KEY'].includes(error.code)) throw error;
+          writeJsonAtomic(join(dir,'role-migration-evidence.json'),{status:'unavailable',code:error.code});
+          return undefined;
+        }
+      }
       const revokeDefault = body.revokeDefault;
-      const historyScope = computeHistoryScope(current, previous, draft?.change.filename ?? file);
+      const measuredHistory = computeHistoryScope(current, previous, draft?.change.filename ?? file);
+      const historyScope = current
+        ? { ...measuredHistory, recordScope: 'trial', businessRecordsFromStore: 'unknown' }
+        : { ...measuredHistory, existingRecords: 'unknown', totalRecords: null, source: 'unknown',
+          recordScope: 'unknown', businessRecordsFromStore: 'unknown' };
       const pendingIssues = unimplemented();
       const priorFailure = pendingIssues.length
         ? { count: pendingIssues.length, code: pendingIssues.at(-1)?.code }
         : undefined;
-      const selectedTarget = body.selectedTarget && typeof body.selectedTarget === 'object' && typeof body.selectedTarget.target === 'string'
-        ? body.selectedTarget
-        : null;
-      const useNativePresentation = Boolean(previous?.presentation || selectedTarget || (nativePresentation && !previous));
+      const useNativePresentation = useNativePage({ previous, native:nativePresentation });
       const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
       const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: turnReviewContext, guidancePack,
         enablePlanGate: policy.routing.enablePlanGate !== false,
+        pendingPlanGate: Boolean(resume && !approvedPlan && last?.result?.strategyDecision?.triggerPlanGate),
+        enablePreTriage: policy.routing.enablePreTriage !== false,
+        triageEffort: policy.routing.triageEffort,
         teamworkMinModules: policy.routing.teamworkMinModules || 2,
         maxSelfHealRounds: policy.routing.maxSelfHealRounds ?? 2,
         native: useNativePresentation,
-        ...(selectedTarget && { selectedTarget }),
+        ...(selectedTarget && { selectedTarget }), ...(referenceContext && { referenceContext }),
         historyScope,
         ...(priorFailure && { priorFailure }),
         ...(approvedPlan && { approvedPlan }),
         designReview:useDesignReview, parallelUi:(useDesignReview || Boolean(approvedPlan)) ? {inspect:inspectPage} : undefined,
-        conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current), previous, selection, resume, dir,
+        conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current),
+        previous: previous && { ...previous, aiDefaults: mergeAiDefaults([], previousDefaults) }, selection, resume, dir,
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),
         ...(revokeDefault && { revokeDefault }),
         ...(trace && { orchestration: { ...trace, inspect:inspectPage,
-          ...(current && guarded && {preserve:preserveChecked}) } }) });
+          ...(current && guarded && {preserve:preserveChecked,roleMigrationEvidence,
+            checkRoleMigrationEvidence:checkTurnBase}) } }) });
       lastGenerated = generated;
       checkTurnBase();
+      if (referenceContext?.targetStatus === 'page-location-unverified' &&
+          (generated.contract || generated.page || generated.presentationOnly || generated.planProposal ||
+           (!generated.reply && !generated.decisions?.length))) fail('STALE_REFERENCE');
       if (generated.lane) {
         trace?.setLane(generated.lane);
         turn.result.lane = generated.lane;
       }
       if (generated.strategyDecision) {
-        trace?.setStrategy(generated.strategyDecision, generated.reusedArtifacts);
         turn.result.strategyDecision = generated.strategyDecision;
       }
       if (approvedPlanId) turn.result.approvedPlanId = approvedPlanId;
       const ledgerEvents = Array.isArray(generated.ledger) ? generated.ledger
         : Array.isArray(generated.blackboard) ? generated.blackboard : null;
       if (ledgerEvents) trace?.setLedger(ledgerEvents);
-      const inheritedAiDefaults = resume
+      if (generated.strategyDecision) trace?.setStrategy(generated.strategyDecision, generated.reusedArtifacts);
+      const intakeAiDefaults = resume
         ? (Array.isArray(last?.result?.aiDefaults) && last.result.aiDefaults.length
           ? last.result.aiDefaults
           : Array.isArray(last?.result?.productDraft?.aiDefaults) && last.result.productDraft.aiDefaults.length
             ? last.result.productDraft.aiDefaults
             : undefined)
         : undefined;
-      const aiDefaults = Array.isArray(generated.aiDefaults) && generated.aiDefaults.length
-        ? generated.aiDefaults
-        : inheritedAiDefaults;
+      const inheritedAiDefaults = [...previousDefaults, ...(intakeAiDefaults ?? [])];
+      const aiDefaults = inheritedAiDefaults.length || Array.isArray(generated.aiDefaults)
+        ? mergeAiDefaults(inheritedAiDefaults, generated.aiDefaults ?? [], revokeDefault)
+        : undefined;
       if (Array.isArray(aiDefaults)) turn.result.aiDefaults = aiDefaults;
       if (revokeDefault?.id) turn.result.revokedDefaults = [revokeDefault.id];
       // Keep the review record in the transcript and with a verified page retry.
       const designRecord = !current ? Object.fromEntries(['productDraft','brief','removed','understanding','knowledge']
         .filter(key => generated[key] !== undefined).map(key => [key,generated[key]])) : {};
       Object.assign(turn.result,designRecord);
+      if (generated.uiIntent) turn.result.uiIntent = generated.uiIntent;
       const presentationOnly = generated.presentationOnly === true;
       const note = typeof generated.note === 'string' ? generated.note.trim() : '';
       if (intent==='question' && !generated.reply) fail('QUESTION_UNANSWERED');
@@ -1475,9 +1830,13 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           planId,
           requestId,
           text,
+          planBasis: planBasis(current),
           ...(loadedAttachments.records.length && { attachments: loadedAttachments.records }),
           ...(turn.reference && { reference: turn.reference }),
+          ...(turn.contextReference && { contextReference:turn.contextReference }),
           ...(pendingRead && { read: pendingRead }),
+          ...(selectedTarget && { selectedTarget }),
+          ...(resume && { resume: structuredClone(resume) }),
           createdAt: turn.createdAt,
           proposal: generated.planProposal,
           strategyReasons,
@@ -1495,7 +1854,6 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         turn.status='answered';
         turn.result.message=generated.reply;
       } else if (!generated.contract && !presentationOnly) {
-        if (supersedeInterrupted && state.interruptedView) { delete state.interruptedView; persist(); }
         turn.status = 'clarification';
         Object.assign(turn.result,await cardFor(requestId, generated.decisions, previous, text, ask, generated.brief, head()));
         checkTurnBase();
@@ -1509,11 +1867,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         state.decisions = presented.questions.map((q,i) => ({...generated.decisions[i],
           options:q.options.map(o=>o.text),reason:q.recommendation.reason}));
       } else {
-        if (supersedeInterrupted && state.interruptedView) { delete state.interruptedView; persist(); }
-        const source = presentationOnly ? previous : generated;
-        const { contract, extern, labels, design } = source;
+        let source = presentationOnly ? previous : generated;
+        let { contract, extern, labels, design } = source;
         let verification=source.verification;
-        const location = presentationOnly ? externDir(previous) : cached ? materialize(dir, contract, extern) : generated.externDir;
+        let location = presentationOnly ? externDir(previous) : cached ? materialize(dir, contract, extern) : generated.externDir;
         if (contract.gaps.length) {
           turn.status='blocked';
           turn.result.unimplemented=unresolvedRequirements(contract,originals,current);
@@ -1523,16 +1880,52 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         if (current && guarded && !presentationOnly) {
           if (!checkedRules(source)) {
             turn.status='blocked';
-            turn.result.unimplemented={code:UNVERIFIED_CHANGE,quotes:[...new Set([text,...(resume?.replies ?? [])])],
+            turn.result.unimplemented={code:UNVERIFIED_CHANGE,quotes:[...new Set([text,...(resume?.priorReplies ?? []),...(resume?.replies ?? [])])],
               unlocated:0,revision:current.number,retryKey};
             finish();
             fail(UNVERIFIED_CHANGE);
           }
           let protectedChange = generated.preservation;
           if (!protectedChange && diffRules(current,source).length) {
-            const step = localStep('preserve', () => preserveRules(source,location), {artifact:'preservation.json'});
-            protectedChange = step.value;
-            preservation = step.id;
+            try {
+              const step = localStep('preserve', () => preserveRules(source,location), {artifact:'preservation.json'});
+              protectedChange = step.value;
+              preservation = step.id;
+            } catch (error) {
+              if (error.code !== 'BUSINESS_REGRESSION' ||
+                  !['OUTCOME_EVIDENCE_MISSING','INTERFACE_INPUT_UNVERIFIED','UNVERIFIED_ROLE'].includes(error.diagnostic?.reason)) throw error;
+              // The non-coordinated verifier already has a one-round peer-fix
+              // budget. Share it with this bounded independent recovery.
+              const lane = generated.lane ?? 'lane-4-structural';
+              const ledger = createCoordLedger({onEvent:event=>trace?.ledger(event)});
+              const execution = turnExecution({orchestration:trace ?? {},ask,checkCurrent:checkTurnBase,ledger,lane});
+              const rejected = {status:'rejected',reason:error};
+              const recoveryId = trace?.start({stage:'preserve',executor:'kernel'});
+              try {
+                const healed = await healPreservationRegression({
+                  preservation:rejected,ledger,lane,totalPeerFixes:generated.peerFixes ?? 0,maxFixRounds:1,
+                  execution,checked:source,dir,initial:source,sources:source.verification.sources,previous,
+                  orchestration:{
+                    preserve:candidate=>{checkTurnBase(); return preserveRules(candidate,location);},
+                    roleMigrationEvidence,
+                    checkRoleMigrationEvidence:checkTurnBase,
+                  },
+                });
+                checkTurnBase();
+                if (!healed.healed) throw rejected.reason;
+                protectedChange = healed.preservation.value;
+                if (healed.final?.contract) {
+                  source = healed.final;
+                  ({ contract, extern, labels, design } = source);
+                  if (source.externDir) location = source.externDir;
+                }
+                preservation = recoveryId;
+                trace?.end(recoveryId,{status:'completed',artifact:'preservation.json'});
+              } catch (recoveryError) {
+                trace?.end(recoveryId,{status:'failed',code:recoveryError.code});
+                throw recoveryError;
+              }
+            }
           }
           if (protectedChange) {
             verification=protectedChange.verification;
@@ -1554,8 +1947,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               inspectPage(contract,html,{ ...options, parentId:rendering }) : inspectPage;
             page = await generateUi({ ask:askView, contract, labels, design, brief:turn.result.brief, dir, externDir:location,
               inspect:inspectView, previous, uiRequested:restyle || !!cached, cosmetic:presentationOnly && generated.cosmetic,
-              native: useNativePresentation, ...(selectedTarget && { selectedTarget }), guidancePack,
-              request:previous ? originals.slice(0,resume ? 2 : 1).join('\n') : undefined });
+              native: useNativePage({ previous, native:useNativePresentation, uiIntent:generated.uiIntent }),
+              ...(presentationOnly && generated.cosmetic && selectedTarget && { selectedTarget }), guidancePack,
+              changeContext: buildChangeContext({ text, resume, answers: turn.answers, selection, selectedTarget, referenceContext }),
+              impactScope: generated.impactScope,
+              request:previous ? changeRequest(buildChangeContext({ text, resume, answers: turn.answers })) : undefined });
             trace?.end(rendering, { status:'completed', artifact:'ui/index.html' });
           }
         } catch (error) {
@@ -1568,7 +1964,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             throw error;
           }
           const candidate = presentationOnly ? { presentationOnly, cosmetic:generated.cosmetic }
-            : { contract, extern, labels, design, verification, refreshUi:generated.refreshUi, ...designRecord };
+            : { contract, extern, labels, design, verification, refreshUi:generated.refreshUi,
+              ...(generated.uiIntent && { uiIntent:generated.uiIntent }), ...designRecord };
           if (note) candidate.note = note;
           // Raw diagnostics stay in the attempt archive, never in the workbench or transcript.
           const cause = error.failure?.code;
@@ -1582,7 +1979,18 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
         checkTurnBase();
-        const { html, title, presentation, stabilityReceipt } = page;
+        const { html, title, presentation } = page;
+        let { stabilityReceipt } = page;
+        if (startedFrom && current?.contract && ((current.presentation && presentation) ||
+          (!current.presentation && !presentation && current.html && html))) {
+          stabilityReceipt = combinePreviewStability({ base:current, candidate:{ contract, presentation, html },
+            prior:startedFrom.spec.stabilityReceipt, latest:stabilityReceipt });
+        }
+        const scopeReview = scopeReviewNotice(startedFrom ? current : previous, { contract, presentation, html }, stabilityReceipt);
+        if (scopeReview) {
+          stabilityReceipt = { ...stabilityReceipt, reviewDetails:scopeReview.details };
+          writeJsonAtomic(join(dir, 'scope-review.json'), { changes:scopeReview.details });
+        }
         const spec = { contract, extern, html, labels, ...(design && {design}),
           ...(presentation && { presentation }),
           ...(stabilityReceipt && { stabilityReceipt }),
@@ -1624,12 +2032,19 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             if (covered) resolution.push({requestId:pending.requestId,
               rules:changes.map(({group,id})=>({group,id,hash:ruleFingerprint(spec,group,id)}))});
           }
-          next=localStep('preview', () => previewFiles.open(current,{...net, base:current.number, requestId, parentRequestId:head(),
-            baseStamp:draft?.entry.baseStamp, preserveRows:mode==='thin' || canPreserveLayout(current.contract,contract,file), resolution},
-          {predecessor:draft,allowNoChange:!!draft}), { dependsOn:[preservation,rendered].filter(Boolean), artifact:'ui/index.html' }).value;
+          if (roleMigration && digest(contract)!==roleMigrationContract) fail('STALE_BASE');
+          try {
+            next=localStep('preview', () => previewFiles.open(current,{...net, base:current.number, requestId, parentRequestId:head(),
+              baseStamp:draft?.entry.baseStamp ?? roleMigration?.baseStamp, ...(roleMigration && {now:roleMigration.now}),
+              preserveRows:mode==='thin' || canPreserveLayout(current.contract,contract,file), resolution},
+            {predecessor:draft,allowNoChange:!!draft}), { dependsOn:[preservation,rendered].filter(Boolean), artifact:'ui/index.html' }).value;
+            if (roleMigration) checkTurnBase();
+          } catch (error) { next?.change.discard(); throw error; }
           const autoDirectStyle = Boolean(
             presentationOnly
             && selectedTarget
+            && generated.cosmetic === true
+            && stabilityReceipt?.verdict === 'PASS'
             && !startedFrom
             && policy.routing.autoStyleDirectApply !== false
             && !next.change.noChange,
@@ -1649,24 +2064,34 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             if (presentationOnly) turn.result.presentationOnly=true;
             turn.result.verification=presentVerification(next.spec.verification);
             turn.result.preview={base:basis(current), parentRequestId:head(), steps:[...previewSteps().map(entry=>entry.requestId),requestId]};
-            turn.result.message = [note, '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
+            turn.result.message = [note, scopeReview?.message,
+              '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
           }
         }
         clearCard();
-        if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
+        if (resume && last?.result?.intake) last.result.intake.confirmedByRequestId = requestId;
         return finish(next);
       }
       return finish();
     } catch (error) {
-      if (supersedeInterrupted && state.interruptedView && !['VIEW_INTERRUPTED', 'UI_INVALID'].includes(error.code)) {
+      if (controller.signal.aborted) {
+        if (requestScope && !closed) requests.update(requestId, 'stopped', { stoppedAt:new Date().toISOString(),
+          ...(stoppedWork && { trialWork:stoppedWork() }) });
+        meter=undefined;
+        const code = closed ? 'RUN_INTERRUPTED' : 'REQUEST_STOPPED';
+        error=Object.assign(new Error(code), { code });
+      } else if (requestScope) requests.update(requestId, 'failed', { error:error.code ?? 'RUN_FAILED' });
+      if (!controller.signal.aborted && supersedeInterrupted && state.interruptedView && !['VIEW_INTERRUPTED', 'UI_INVALID'].includes(error.code)) {
         delete state.interruptedView;
         try { persist(); } catch { /* ignore cleanup error on failure */ }
       }
       run?.finish('failed', error.code);
       throw error;
     } finally {
+      roleMigration?.close();
       active = undefined;
       activeRun = undefined;
+      activeControl = undefined;
     }
   }
   restorePreview();
@@ -1684,12 +2109,18 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       ...(diagnostic && { diagnostic }),
     };
   }
-  async function approvePlan({ planId, note, session: key, requestId = randomUUID() } = {}) {
+  async function approvePlan({ planId, note, actor, session: key, requestId = randomUUID() } = {}) {
     if (!active && !closed) syncJournal();
     if (key !== undefined) checkSession(key);
     else if (closed) fail('STALE_BASE');
     const plan = state.pendingPlan;
     if (!plan || typeof planId !== 'string' || plan.planId !== planId) fail('PLAN_NOT_FOUND');
+    // A proposal approves only the working version and preview copy it described.
+    // Older plans without that evidence remain available to discard and recreate.
+    if (!plan.planBasis || digest(plan.planBasis) !== digest(planBasis(working()))) fail('STALE_BASE');
+    const referenceActor = plan.contextReference?.scope?.actor ?? plan.reference?.actor;
+    if (referenceActor && (actor !== referenceActor ||
+        (plan.reference?.actor && plan.reference.actor !== referenceActor))) fail('STALE_REFERENCE');
     const trimmedNote = typeof note === 'string' ? note.trim() : '';
     const approvedPlan = {
       ...structuredClone(plan.proposal),
@@ -1701,12 +2132,13 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       text: plan.text,
       ...(Array.isArray(plan.attachments) && plan.attachments.length && { attachments: plan.attachments }),
       ...(plan.reference && { reference: plan.reference }),
+      ...(plan.contextReference && { contextReference:plan.contextReference }),
+      ...(referenceActor && { actor:referenceActor }),
       ...(plan.read && { _pendingPlanRead: plan.read }),
-      approvedPlan,
       approvedPlanId: planId,
       session: key ?? session,
       ...(head() && { previewRequestId: head() }),
-    });
+    }, { approvedPlan });
   }
   function discardPlan({ planId, session: key } = {}) {
     if (!active && !closed) syncJournal();
@@ -1726,7 +2158,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (!current) fail('NO_TRIAL');
     if (typeof defaultId !== 'string' || !defaultId.trim()) fail('DEFAULT_NOT_FOUND');
     const activeSpec = draft?.spec ?? current;
-    const model = buildVisualModel({ spec: activeSpec, turns: state.turns });
+    const model = buildVisualModel({ spec: activeSpec, turns: state.turns,
+      aiDefaults: defaultsFor(activeSpec, current, draft ? previewSteps() : []) });
     const found = model.aiDefaults.find(item => item.id === defaultId && item.reversible && item.active);
     if (!found) fail('DEFAULT_NOT_FOUND');
     return submit({
@@ -1743,7 +2176,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (key !== undefined) checkSession(key);
     else if (closed) fail('STALE_BASE');
     if (active || translating) fail('BUSY');
-    const policy = loadRuntimePolicy();
+    const policy = currentPolicy();
     if (policy.routing.enableCheckpointUndo === false) fail('UNDO_DISABLED');
     if (typeof targetRequestId !== 'string' || !targetRequestId.trim()) fail('TARGET_REQUIRED');
     const idx = state.turns.findIndex(t => t.requestId === targetRequestId);
@@ -1822,6 +2255,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       ...view(),
     };
   }
-  return { submit, action, frame, view, perspective, compactContext, approvePlan, discardPlan, revokeDefault, undoToTurn, translationBasis, translateTerms, progress, turns, recovery,
-    close: () => { closed=true; activeRun?.finish('failed','RUN_INTERRUPTED'); draft?.change.close(); } };
+  return { submit, action, frame, view, perspective, compactContext, approvePlan, discardPlan, revokeDefault, undoToTurn, translationBasis, translateTerms, progress, requestStatus, stopRequest, turns, recovery,
+    close: () => {
+      closed=true;
+      activeControl?.controller.abort();
+      if (activeControl) requests.update(activeControl.requestId, 'unknown', { localClosed:true });
+      activeRun?.finish('failed','RUN_INTERRUPTED');
+      draft?.change.close();
+    } };
 }

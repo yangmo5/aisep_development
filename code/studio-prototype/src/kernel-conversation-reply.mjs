@@ -1,6 +1,7 @@
 import { independentStatus } from '../../shared/independent-status.js'
-import { term } from '../../shared/kernel-vocabulary.js'
 import { kernelReply } from '../../shared/studio/kernel-understanding.js'
+import { accessScopeOf, ACCESS_SCOPE_CONFLICT, recordedLabel } from './kernel-access-scope.mjs'
+import { isGenerationFailure, issue } from './kernel-client.mjs'
 
 // The journal stores the preview prompt at the end of result.message. The
 // workbench owns its current status, which can change after that turn.
@@ -91,126 +92,136 @@ function stripInternalCompilerNoise(text) {
   if (!text) return ''
   return String(text)
     .replace(/^规则本身不变[：:]\s*/u, '')
-    .replace(/[。；]?\s*本轮修正了[^。\n]+[。]?/gu, '')
     .replace(/[。；]?\s*下一步按核验结果安排页面[。]?/gu, '')
     .trim()
 }
 
-function structuredPrototypeReply(first, message, t) {
-  const zh = t(true, false)
-  const contract = first?.contract
-  const labels = first?.labels || {}
-  const title = first?.presentation?.brandTitle || first?.design?.title || ''
-  const ver = first?.number ? `V${first.number}` : ''
-
-  const roles = (contract?.roles || []).map((r) => term(labels, 'roles', r, zh, r)).filter(Boolean)
-  const entities = (contract?.entities || []).map((e) => term(labels, 'entities', e.id, zh, e.id)).filter(Boolean)
-  const cmdCount = contract?.commands?.length || 0
-
-  const step = first?.design?.flow?.[0]
-  const group = step?.query ? 'queries' : 'commands'
-  const action = step
-    ? contract?.[group]?.find((c) => c.id === (step.command ?? step.query) && c.roles.includes(step.role))
-    : contract?.commands?.find((c) => !c.target)
-  const actionName = action ? term(labels, group, action.id, zh, '') : ''
-  const roleId = step?.role ?? action?.roles?.[0]
-  const roleName = contract?.roles?.length > 1 && roleId ? term(labels, 'roles', roleId, zh, '') : ''
-
-  const lines = []
-  const heading = title
-    ? (zh ? `**${title}**${ver ? `（${ver}）` : ''} 可交互原型已就绪，可以直接在右侧试用：` : `**${title}** ${ver} is ready to try on the right:`)
-    : (zh ? `第一版可交互原型${ver ? `（${ver}）` : ''}已就绪，可以直接在右侧试用：` : `Your interactive prototype ${ver} is ready on the right:`)
-  lines.push(heading)
-
-  const bullets = []
-  if (roles.length) {
-    bullets.push(zh ? `- **参与角色**：${roles.join(' · ')}` : `- **Roles**: ${roles.join(' · ')}`)
+// A recorded preview can later be adopted or discarded. Keep its uncertainty
+// while deriving the actionable status from the currently open version.
+function stripRecordedPreviewAdvice(text, live, developer) {
+  const recordedScope = /(?:以下)?候选变化的范围尚未核实[，,]\s*请(?:在|从)右侧(?:查看|核对|试用)后决定是否采用/u.test(text)
+  let cleaned = text
+    .replace(
+      /(?:以下)?候选变化的范围尚未核实[，,]\s*请(?:在|从)右侧(?:查看|核对|试用)后决定是否采用(?=[：:。！？!?\n]|$)/gu,
+      live ? '以下候选变化的范围尚未核实' : '本轮变化的范围当时尚未核实',
+    )
+    .replace(/(?:^|\s+)(?:please\s+)?(?:review|check|try)\s+(?:the\s+)?(?:preview|changes)\s+on\s+the\s+right\s+before\s+deciding\s+whether\s+to\s+adopt\s+(?:it|them)[.!?]?/giu, '')
+  if (recordedScope && !developer) {
+    // These are generated technical diffs, not business conclusions. Keep the
+    // surrounding business text and scope warning; the journal is untouched.
+    const visualPlaceholder = /^\s*[-*]\s*(?:调整页面\s+[A-Za-z][\w.-]*[_:.][\w:.-]*|调整页面外壳\s+[A-Za-z][\w:.-]*[：:]\s*theme\s+具体内容\s*→\s*具体内容|调整控件\s+[A-Za-z][\w:.-]*[：:]\s*位置\s+\d+\s*→\s*\d+)\s*$/u
+    const structuredDiff = /^\s*[-*]\s*(?:调整|新增|移除|删除)(?:页面外壳|页面属性|页面|控件|角色|对象|动作|查询|约束|质量要求|场景|样式)\s+[A-Za-z][\w:.-]*[：:]\s*(?=.*\s→\s)(?=.*[\[{])/u
+    const roleFlagDiff = /^\s*[-*]\s*(?:新增|移除|删除|调整)角色\s+[A-Za-z][\w:.-]*[：:]\s*(?:无|true|false)\s*→\s*(?:无|true|false)\s*$/u
+    cleaned = cleaned.split(/\r?\n/u).filter((line) =>
+      !visualPlaceholder.test(line) && !structuredDiff.test(line) && !roleFlagDiff.test(line),
+    ).join('\n')
+    cleaned = cleaned.replace(/(以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:](?=\s*(?:\n\s*\n|$))/gu, '$1。')
+    if (/^(?:以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:]\s*$/u.test(cleaned.trim())) {
+      cleaned = cleaned.trim().replace(/[：:]$/u, '。')
+    }
   }
-  if (entities.length) {
-    bullets.push(zh
-      ? `- **核心台账**：${entities.join('、')}${cmdCount ? `（含 ${cmdCount} 项业务操作）` : ''}`
-      : `- **Core Modules**: ${entities.join(', ')}${cmdCount ? ` (${cmdCount} actions)` : ''}`)
-  }
-  if (roleName && actionName) {
-    bullets.push(zh ? `- **建议首步**：切换到「${roleName}」身份，点击「${actionName}」体验首笔流转` : `- **Start here**: Switch to ${roleName} and try “${actionName}”`)
-  } else if (actionName) {
-    bullets.push(zh ? `- **建议首步**：点击「${actionName}」体验首笔操作` : `- **Start here**: Try “${actionName}” first`)
-  } else if (roleName) {
-    bullets.push(zh ? `- **建议首步**：在右上角切换「${roleName}」等身份即可分权试用全部流程` : `- **Start here**: Switch roles in the top bar to test permissions`)
-  }
-  if (bullets.length) lines.push(bullets.join('\n'))
+  return cleaned
+}
 
-  const cleanMsg = stripInternalCompilerNoise(message)
-  if (cleanMsg && cleanMsg.length <= 160) {
-    lines.push(cleanMsg)
-  } else if (cleanMsg && !bullets.length) {
-    lines.push(cleanMsg)
-  }
-  return lines.join('\n\n')
+// Old recorded replies can describe page generation as a future step even
+// though the version now exists. Keep business results and cautions intact.
+function prototypeMessage(message, unresolved, developer) {
+  let text = (developer ? String(message || '').trim() : stripInternalCompilerNoise(message))
+    .replace(/(?:接下来|下一步)(?:会|将|先|再|我们|我|可以|，|,|\s)(?:核验|核对|检查)[^。！？!?，,；;\n]*[，,]\s*(?:并|再|然后|据此|根据[^，,。！？!?；;\n]{0,12})*[^。！？!?，,；;\n]*?(?:生成|绘制|制作|构建)[^。！？!?，,；;\n]*?(?:页面|原型)(?:[。！？!?]|[，,；;]\s*)?/gu, '')
+    .replace(/(?:接下来|下一步)(?:会|将|先|再|我们|我|可以|，|,|\s)[^。！？!?，,；;\n]*?(?:生成|绘制|制作|构建)[^。！？!?，,；;\n]*?(?:页面|原型)(?:[。！？!?]|[，,；;]\s*)?/gu, '')
+    .replace(/\b(?:Next|I(?:'ll| will)|We(?:'ll| will))\b[^.!?,;\n]*?(?:generate|build|create|draw)[^.!?,;\n]*?(?:page|prototype)(?:[.!?]|[,;]\s*)?/giu, '')
+  if (unresolved) text = text
+    .replace(/(?:所有|全部)[^。！？!?\n]*(?:检查|核对|验证)[^。！？!?\n]*(?:通过|成功|符合)[^。！？!?\n]*[。！？!?]?/gu, '')
+    .replace(/(?:all|every)[^.!?\n]*(?:checks?|tests?|verification)[^.!?\n]*(?:pass|succeed)[^.!?\n]*[.!?]?/giu, '')
+  return text.trim()
 }
 
 function prototypeReply(turn, kernel, message, t, developer = false) {
-  if (independentStatus(turn.result?.verification).unresolved)
-    return t(
-      '原型可以试了。有些规则的实测结果和预期不同，我在下面标出了差异。',
-      'The prototype is ready to try. I’ve marked the differences between expected and observed results below.',
-    )
   const first = [...(kernel?.history || []), kernel?.current].find(
     (v) => v?.request === turn.requestId,
   )
-  if (first?.startEvidence?.unreachable?.length)
-    return t(
+  // The version snapshot is the authoritative evidence for that version. Old
+  // turns do not always repeat it, and newer versions must not lend it theirs.
+  const verification = first?.verification ?? turn.result?.verification
+  const { unresolved, count } = independentStatus(verification)
+  const observedMismatch = verification?.disagreements?.some?.((entry) =>
+    entry && Object.hasOwn(entry, 'expected') && Object.hasOwn(entry, 'actual'))
+  const scope = accessScopeOf(verification)
+  const missingStart = first?.startEvidence?.unreachable?.length
+  const live = first && kernel?.current?.request === turn.requestId && !kernel?.preview
+  const version = first?.number ? `V${first.number}` : ''
+  const lines = []
+  if (missingStart) lines.push(t(
       '这个版本缺少首次操作，打开空白项目后没法开始。需要补上创建第一条记录的步骤。',
       'This version is missing a way to create the first record in a new project.',
+    ))
+  else if (!developer || !message) lines.push(live
+    ? t(`${version ? `${version} ` : '当前版本'}原型可以在右侧试用。`, `The ${version || 'current'} prototype is ready to try on the right.`)
+    : version ? t(`${version} 原型已生成。`, `The ${version} prototype was created.`)
+      : t('本轮已生成原型。', 'A prototype was created in this turn.'))
+  if (unresolved && (!scope || verification?.disagreements?.length > 1)) lines.push(observedMismatch ? t(
+    '有些规则的实测结果和预期不同，尚不能确认全部规则符合预期。',
+    'Some observed results differ from expectations, so not all rules are confirmed.',
+  ) : t(
+    '有些规则尚未通过核对，不能确认全部规则符合预期。',
+    'Some rules have not yet passed the check, so not all rules are confirmed.',
+  ))
+  if (scope) {
+    const name = scope.query && recordedLabel(first?.labels, 'queries', scope.query, t(true, false))
+    const actorRoles = Array.isArray(scope.actor?.roles) ? scope.actor.roles : []
+    const sameRolePeer = scope.creators?.some?.((entry) => entry?.creator?.id && scope.actor?.id &&
+      entry.creator.id !== scope.actor.id && entry.creator.roles?.some?.((role) => actorRoles.includes(role)))
+    const context = count ? t(`已记录的检查通过 ${count} 项。`, `${count} recorded checks passed.`) : ''
+    const detail = scope.code === ACCESS_SCOPE_CONFLICT ? t(
+      `${name ? `「${name}」的` : ''}查看范围修改与已有要求冲突，仍需核对。`,
+      `The proposed viewing scope${name ? ` for “${name}”` : ''} conflicts with recorded requirements and needs review.`,
+    ) : sameRolePeer ? t(
+      `${name ? `「${name}」中，` : ''}同一笔记录能否让同角色的另一人看到仍待确认。`,
+      `${name ? `For “${name}”, whether` : 'Whether'} another person in the same role should see the same record is still unconfirmed.`,
+    ) : t(
+      `${name ? `「${name}」的` : ''}查看范围尚未核实。`,
+      `The viewing scope${name ? ` for “${name}”` : ''} has not been verified.`,
     )
-  if (first && !developer) return structuredPrototypeReply(first, message, t)
-  if (message) return message
-
-  const step = first?.design?.flow?.[0]
-  const group = step?.query ? 'queries' : 'commands'
-  const action = step
-    ? first.contract[group].find(
-        (c) => c.id === (step.command ?? step.query) && c.roles.includes(step.role),
-      )
-    : first?.contract?.commands.find((c) => !c.target)
-  const name = action && term(first.labels, group, action.id, t(true, false), '')
-  const roleId = step?.role ?? action?.roles[0]
-  const role =
-    first?.contract?.roles.length > 1 &&
-    roleId &&
-    term(first.labels, 'roles', roleId, t(true, false), '')
-  if (name && role)
-    return t(
-      `第一版可以试了。先用「${role}」身份试试「${name}」。`,
-      `The first version is ready. Try “${name}” as ${role}.`,
-    )
-  return name
-    ? t(
-        `第一版可以试了。先试试「${name}」，看看是否顺手。`,
-        `The first version is ready. Try “${name}” and see how it feels.`,
-      )
-    : t(
-        '第一版可以试了。试试右侧的操作，告诉我哪里需要调整。',
-        'Try the first version on the right and tell me what to change.',
-      )
+    lines.push([context, detail].filter(Boolean).join(' '))
+  }
+  const clean = prototypeMessage(message, unresolved, developer)
+  if (clean) lines.push(clean)
+  return lines.join('\n\n')
 }
 
 export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote = false, developer = false } = {}) {
   const { status, requestId, result } = turn
-  if (status === 'blocked')
-    return kernelReply(turn, kernel, t) || t('这次没能完成要求。', 'I couldn’t complete this request.')
+  if (status === 'blocked') {
+    const gap = result?.unimplemented
+    if (!gap) return kernelReply(turn, kernel, t) || t('这次没能完成要求。', 'I couldn’t complete this request.')
+    const reason = gap.code === 'UNVERIFIED_CHANGE'
+      ? t('这次改动未能通过核对，尚未生效。', 'This change could not be verified and was not applied.')
+      : isGenerationFailure(gap.code)
+        ? `${issue(gap.code, t)} ${t('这次改动未生效。', 'The change was not applied.')}`
+        : t('这次还有要求未落实，改动未生效。', 'Some requirements remain unimplemented; the change was not applied.')
+    const location = gap.unlocated > 0
+      ? t('有些内容尚未能定位到原话。', 'Some items could not be matched to the original request.') : ''
+    const kept = gap.revision
+      ? t(`当时保留 V${gap.revision} 和试用记录。`, `V${gap.revision} and the trial data were kept at that point.`) : ''
+    return [reason, location, kept].filter(Boolean).join(' ')
+  }
 
   const zh = t(true, false)
   const rawMessage = typeof result?.message === 'string' ? result.message.trim() : ''
   const message = localizeTargetLabels(rawMessage, zh)
   if (status === 'note') {
-    const rawNote = message.replace(previewFooter, '')
-    const note = developer ? rawNote : stripInternalCompilerNoise(rawNote)
     const livePreview = kernel?.preview?.request === requestId
+    const rawNote = stripRecordedPreviewAdvice(message.replace(previewFooter, ''), livePreview, developer)
+    const associatedVersion = [...(kernel?.history || []), kernel?.current].some((spec) =>
+      spec?.request === requestId || spec?.appearances?.includes(requestId))
+    const note = livePreview || associatedVersion
+      ? prototypeMessage(rawNote, false, developer)
+      : developer ? rawNote : stripInternalCompilerNoise(rawNote)
     const mixedPreview = livePreview && result?.presentationOnly === true &&
       kernel.preview.presentationOnly !== true &&
       (kernel.preview.changes?.length > 0 || result?.preview?.steps?.length > 1)
-    if (note && !livePreview && hasVersionFootnote) {
+    const recordedChange = livePreview || associatedVersion || result?.presentationOnly === true || !!result?.preview
+    if (note && !recordedChange && hasVersionFootnote) {
       return note
     }
     const receipt = mixedPreview
@@ -218,7 +229,7 @@ export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote =
       : note && livePreview
         ? t('你可以在右侧试一下，满意后点「采用」即可生效。', 'Try it on the right, and click Adopt whenever it looks good.')
         : kernelReply(turn, kernel, t, turns)
-    return [note, receipt].filter(Boolean).join('\n\n')
+    return [note, receipt && !note.includes(receipt) ? receipt : ''].filter(Boolean).join('\n\n')
   }
   if (status === 'prototype') return prototypeReply(turn, kernel, message, t, developer)
   if (status === 'clarification' && !message) {

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { trialPeople } from '../../studio-prototype/src/trial-people.mjs';
 
-const archive = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/lab/requests', import.meta.url);
+const archive = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/lab/requests/', import.meta.url);
 const opening = new URL('9402c7f8-1aa6-43b9-9931-bd6db33e5e04/', archive);
 const answer = new URL('dc724071-1afe-46ef-8255-6f29aa9f531b/', archive);
 const textFile = (base, file) => readFileSync(new URL(file, base), 'utf8');
@@ -29,6 +31,7 @@ const expectations = { actors: { clerk: { roles: ['registrar'] }, reader: { role
 // the model client supplied to the real meter, before any model config is loaded.
 const meter = new URL('../gen/usage.mjs', import.meta.url).href;
 const trial = new URL('../../server/core/kernel-trial.mjs', import.meta.url).href;
+const server = new URL('../../server/index.mjs', import.meta.url).href;
 const clientKey = Symbol.for('aisep.test.studioEntryClient');
 const modelShim = 'data:text/javascript,' + encodeURIComponent(`
   import { createMeter as realMeter } from ${JSON.stringify(meter)};
@@ -37,9 +40,20 @@ const modelShim = 'data:text/javascript,' + encodeURIComponent(`
     return realMeter(dir, client);
   }
 `);
+// This archived lab case specifically checks the legacy HTML entry and its
+// one correction. Current cold starts default to native presentation, so keep
+// that representation choice explicit while exercising the same HTTP service,
+// recorded answers, contract, disabled draft and browser inspector.
+const htmlTrialShim = 'data:text/javascript,' + encodeURIComponent(`
+  import { createKernelTrial as realTrial } from ${JSON.stringify(trial)};
+  export function createKernelTrial(directory, options) {
+    return realTrial(directory, { ...options, nativePresentation:false });
+  }
+`);
 let substituted = false;
 const hook = registerHooks({ resolve(specifier, context, next) {
   const resolved = next(specifier, context);
+  if (context.parentURL === server && resolved.url === trial) return { url:htmlTrialShim, shortCircuit:true };
   if (context.parentURL !== trial || resolved.url !== meter) return resolved;
   substituted = true;
   return { url: modelShim, shortCircuit: true };
@@ -49,6 +63,16 @@ assert.ok(substituted, 'do not start Studio without the offline model seam');
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
+const studioDir = new URL('../../studio-prototype/', import.meta.url);
+const { build } = createRequire(new URL('package.json', studioDir))('esbuild');
+const { outputFiles } = await build({ absWorkingDir:fileURLToPath(studioDir),
+  entryPoints:['src/main.jsx'], bundle:true, platform:'browser', write:false, outdir:'assets', loader:{'.woff2':'dataurl'} });
+const studioAssets = new Map(outputFiles.map(file => ['/assets/' + basename(file.path), {
+  contentType:file.path.endsWith('.css') ? 'text/css' : 'application/javascript', body:Buffer.from(file.contents),
+}]));
+studioAssets.set('/', { contentType:'text/html; charset=utf-8', body:textFile(studioDir,'index.html')
+  .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+  .replace('/src/main.jsx', '/assets/main.js') });
 
 async function studio(t, drawings) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'studio-entry-'));
@@ -133,7 +157,7 @@ test('Studio HTTP corrects the archived lab entry once and installs the unchange
   assert.equal(turn.status, 'prototype');
   assert.equal(turn.result.stageSummary.uiAttempts, 2);
   assert.equal(turn.result.trialWork.retries, 1);
-  assert.equal(s.launch.mock.callCount(), 2, 'one browser per draft inspected');
+  assert.equal(s.launch.mock.callCount(), 3, 'two entry inspections and the accepted page provenance check');
   assert.deepEqual(s.calls.slice(2).map(call => call.kind).sort(), ['contract', 'expectation', 'ui', 'ui']);
   correction(s.calls);
   const attempt = readdirSync(s.kernelDir).map(name => join(s.kernelDir, name))
@@ -154,9 +178,20 @@ test('Studio HTTP corrects the archived lab entry once and installs the unchange
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(6000);
-    await page.context().route('**/*', route => new URL(route.request().url()).origin === s.origin() ? route.continue() : route.abort());
+    await page.context().route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== s.origin()) return route.abort();
+      if (studioAssets.has(url.pathname)) return route.fulfill(studioAssets.get(url.pathname));
+      if (url.pathname === '/favicon.ico') return route.fulfill({ status:204 });
+      return route.continue();
+    });
     await page.goto(`${s.origin()}/?project=${s.project.id}&lang=zh-CN`);
-    await page.getByTestId('kernel-actor').selectOption('registrar-1');
+    const person = trialPeople(view,true).find(item => item.id === 'registrar-1');
+    assert.ok(person);
+    await page.locator('.k-people > button').click();
+    await page.locator('.k-people .dropdown button').filter({hasText:person.name}).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="kernel-actor"]')?.value === 'registrar-1');
+    await page.getByTestId('kernel-frame-loading').waitFor({state:'detached'});
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
     assert.equal(await iframe.getByRole('listitem').count(), 0);
     await iframe.getByRole('textbox', { name: '仪器名称' }).fill('HTTP replay microscope');
@@ -179,14 +214,15 @@ test('Studio HTTP corrects the archived lab entry once and installs the unchange
     await browser.close();
   }
   assert.equal(s.calls.length, 6);
-  assert.equal(s.launch.mock.callCount(), 3);
+  assert.equal(s.launch.mock.callCount(), 4);
 
   // The very same disabled draft remains outside the first-entry gate for an installed project.
   const old = await s.submit({ requestId: 'restyle', text: '调整排版。' });
-  assert.equal(old.status, 200);
-  assert.equal((await old.json()).turn.result.stageSummary.uiAttempts, 1);
+  const oldResult = await old.json();
+  assert.equal(old.status, 200, JSON.stringify(oldResult));
+  assert.equal(oldResult.turn.result.stageSummary.uiAttempts, 1);
   assert.deepEqual(s.calls.slice(6).map(call => call.kind), ['feedback', 'ui']);
-  assert.equal(s.launch.mock.callCount(), 4);
+  assert.equal(s.launch.mock.callCount(), 6, 'one revision inspection and one accepted page provenance check');
   const preserved = await s.workbench();
   assert.equal(preserved.current.number, 1);
   assert.deepEqual(preserved.current.contract, contract);
@@ -232,7 +268,7 @@ for (const [failure, second, publicError] of [
   assert.deepEqual(turn.result.viewFailures.map(item => item.error.code), [publicError]);
   assert.deepEqual(s.calls.slice(callsBefore).map(call => call.kind), ['ui', 'ui']);
   correction(s.calls.slice(callsBefore));
-  assert.equal(s.launch.mock.callCount(), launchesBefore + 2);
+  assert.equal(s.launch.mock.callCount(), launchesBefore + 3);
   const after = await s.workbench();
   assert.equal(after.canResumeView, undefined);
   assert.equal(after.current.number, 1);

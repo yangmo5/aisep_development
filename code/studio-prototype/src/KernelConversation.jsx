@@ -26,7 +26,6 @@ import {
   isModelSelectable,
   resolveModelMeta,
 } from './provider-catalog.mjs'
-import { formatUiElementContext } from './proto-capture.mjs'
 import { currentCard, answerBody, failedCardAnswers, isGenerationFailure, isQuestionOptional, issue } from './kernel-client.mjs'
 import { replyForTurn } from './kernel-conversation-reply.mjs'
 import { answerValues, questionState, sameReplies, viewFailure } from './kernel-resume.mjs'
@@ -76,7 +75,15 @@ function Pending({ flight, steps, locale, developer = true, onCancel, media, onZ
     return () => clearInterval(id)
   }, [])
   const currentStep = steps.at(-1)?.key || (flight.actionKind === 'revokeDefault' ? 'rules' : flight.actionKind === 'approvePlan' ? 'plan' : 'submitting')
-  const liveLabel = phaseLabel(conversationPhase(currentStep), locale)
+  const liveLabel = flight.waitPaused
+    ? t('服务器可能仍在处理，完成后会显示结果。', 'The server may still be working; the result will appear when it finishes.')
+    : flight.serverStatus === 'unknown'
+    ? flight.localClosed
+      ? t('服务已结束本轮本地处理，可确认停止后继续。草稿已保留。', 'The service ended local processing. Confirm stop to continue; your draft is saved.')
+      : t('本轮状态尚未确认，正在核对。草稿已保留。', 'This request is unconfirmed. Checking its status; your draft is saved.')
+    : flight.serverStatus === 'stop_requested'
+      ? t('已请求停止，正在等待服务器确认。', 'Stop requested. Waiting for the server to confirm.')
+      : phaseLabel(conversationPhase(currentStep), locale)
   return (
     <div className="turn k-running">
       {(flight.text || media?.screenshots?.length > 0 || media?.quote) && (
@@ -96,15 +103,17 @@ function Pending({ flight, steps, locale, developer = true, onCancel, media, onZ
           <b>AISEP</b>
           <small>{workTime(Math.max(0, now - flight.startedAt), locale, true)}</small>
         </div>
-        {onCancel && (
+        {onCancel && !flight.waitPaused && (
           <button
             type="button"
             className="k-cancel-wait"
             data-testid="kernel-cancel-wait"
             onClick={onCancel}
+            disabled={flight.serverStatus === 'stop_requested'}
           >
             <X size={12} aria-hidden="true" />
-            {t('暂停等待', 'Pause')}
+            {flight.actionKind ? t('暂停等待', 'Pause waiting') : flight.stopRequested && flight.serverStatus === 'unknown'
+              ? t('重新请求停止', 'Request stop again') : t('停止生成', 'Stop generating')}
           </button>
         )}
       </div>
@@ -379,6 +388,33 @@ function renderInlineEmphasis(text) {
   })
 }
 
+function formatJsonDiffPayload(raw) {
+  const parts = String(raw || '').split(/\s+→\s+/u)
+  const formatOne = (chunk) => {
+    const trimmed = chunk.trim()
+    if (!/^[{\[]/.test(trimmed)) return trimmed
+    try { return JSON.stringify(JSON.parse(trimmed), null, 2) } catch { return trimmed }
+  }
+  return parts.length > 1 ? parts.map(formatOne).join('\n→\n') : formatOne(raw)
+}
+
+function renderReplyBulletItem(rawLine, key) {
+  const cleaned = rawLine.replace(/^[-•*]\s+/u, '')
+  const match = /^([^:：\n]{2,80})[:：]\s*((?:(?:无|none)\s*→\s*)?[{\[][\s\S]{60,})$/iu.exec(cleaned)
+  if (!match) return <li key={key}>{renderInlineEmphasis(cleaned)}</li>
+  const [, head, payload] = match
+  const isZh = /[\p{Script=Han}]/u.test(head)
+  return (
+    <li key={key}>
+      <span>{renderInlineEmphasis(head)}</span>
+      <details className="k-reply-json">
+        <summary>{isZh ? '查看变更细节' : 'View change details'}</summary>
+        <pre>{formatJsonDiffPayload(payload)}</pre>
+      </details>
+    </li>
+  )
+}
+
 function ReplyProse({ text }) {
   const blocks = String(text || '').trim().split(/\r?\n\s*\r?\n/u).filter(Boolean)
   if (!blocks.length) return null
@@ -390,9 +426,7 @@ function ReplyProse({ text }) {
         if (bulletLines.length === lines.length && bulletLines.length > 0) {
           return (
             <ul key={idx}>
-              {lines.map((l, li) => (
-                <li key={li}>{renderInlineEmphasis(l.replace(/^[-•*]\s+/u, ''))}</li>
-              ))}
+              {lines.map((l, li) => renderReplyBulletItem(l, li))}
             </ul>
           )
         }
@@ -403,9 +437,7 @@ function ReplyProse({ text }) {
             <React.Fragment key={idx}>
               <p>{renderInlineEmphasis(lines.slice(0, firstBullet).join(' '))}</p>
               <ul>
-                {lines.slice(firstBullet).map((l, li) => (
-                  <li key={li}>{renderInlineEmphasis(l.replace(/^[-•*]\s+/u, ''))}</li>
-                ))}
+                {lines.slice(firstBullet).map((l, li) => renderReplyBulletItem(l, li))}
               </ul>
             </React.Fragment>
           )
@@ -500,14 +532,14 @@ function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings
   )
 }
 
-function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, onOpenBlueprint, activeBlueprintSpec = null, media, onZoom }) {
+function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, onOpenBlueprint, activeBlueprintSpec = null, media, onZoom, suppressFailureReply = false }) {
   const [confirmingUndo, setConfirmingUndo] = useState(false)
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
   const spec = [...(kernel?.history || []), kernel?.current].find(
     (v) => v?.number === turn.reference?.revision,
   )
-  const quote = media?.quote || (turn.reference && recordLabel(turn.reference, locale === 'zh-CN', spec?.labels))
+  const quote = media?.quote || turn.contextReference?.quote || (turn.reference && recordLabel(turn.reference, locale === 'zh-CN', spec?.labels))
   const displayText = media?.displayText ?? turn.text
   const persistedAttachments = Array.isArray(turn.attachments) ? turn.attachments : []
   const replyText = replyForTurn(turn, kernel, t, turns, {
@@ -541,7 +573,7 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
           ))}
         </details>
       )}
-      <div className="by">
+      {!suppressFailureReply && <div className="by">
         <Brand size={15} />
         <b>AISEP</b>
         {canUndo && onUndoToTurn && (
@@ -581,9 +613,9 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
             )}
           </span>
         )}
-      </div>
+      </div>}
       {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} developer={developer} />}
-      <ReplyProse text={replyText} />
+      {!suppressFailureReply && <ReplyProse text={replyText} />}
       {developer && showStrategyHint && <StrategyHint turn={turn} t={t} />}
       {developer && <Activity {...{ turn, locale, t }} />}
       {historySpec && (
@@ -816,7 +848,10 @@ function OutstandingChanges({ model, t }) {
           && model.turns.find((turn) => turn.requestId === change.requestId)?.text
         return (
           <div key={change.requestId}>
-            {quotes.map((quote, index) => <p key={index}>{quote}</p>)}
+            {quotes.length > 0 && <details>
+              <summary>{t('查看未落实内容', 'View outstanding content')}</summary>
+              {quotes.map((quote, index) => <p key={index}>{quote}</p>)}
+            </details>}
             {original && <details>
               <summary>{t('查看本轮原话', 'Read the original request')}</summary>
               <p>{original}</p>
@@ -849,6 +884,7 @@ export function KernelConversation({
   resume,
   reference,
   referenceStale,
+  validateReference,
   clearReference,
   attachments = [],
   addAttachments,
@@ -897,6 +933,8 @@ export function KernelConversation({
   const [zoomShot, setZoomShot] = useState(null)
   const [dragOver, setDragOver] = useState(false)
   const pendingMediaRef = useRef(null)
+  const checkingReference = useRef(false)
+  const currentSubmission = useRef(null)
   const log = useRef(),
     thread = useRef(),
     file = useRef(),
@@ -908,8 +946,10 @@ export function KernelConversation({
   const owner = actor || 'start'
   const draft = p.drafts[owner] || {}
   const text = draft.text ?? (!card && resume ? resume.text : '')
+  currentSubmission.current = { project:p.id, actor, text, referenceId:reference?.contextReference?.id }
   const matching = !!resume && !card && resume.text === text &&
-    !referenceStale && resume.reference?.binding === reference?.binding
+    !referenceStale && resume.reference?.binding === reference?.binding &&
+    resume.contextReference?.id === reference?.contextReference?.id
   const saveDraft = (fields) => patch(p.id, (pr) => ({
     ...pr, drafts: { ...pr.drafts, [owner]: { ...pr.drafts[owner], ...fields } },
   }))
@@ -925,7 +965,8 @@ export function KernelConversation({
   const editorDisabled = loading && !kernel && !flight
   const showComposer = !card || !!flight || !!draft.text
   const welcome = !kernel?.current && !turns.length && !pending && !error && !resume
-  const cardActor = card && turns.find((turn) => turn.requestId === card.requestId)?.reference?.actor
+  const cardTurn = card && turns.find((turn) => turn.requestId === card.requestId)
+  const cardActor = cardTurn?.contextReference?.scope?.actor ?? cardTurn?.reference?.actor
   const generationError = !problem && isGenerationFailure(error)
   const savedReplies = generationError && failedCardAnswers(card, p.failed, owner)
   const stored = savedReplies ? questionState(card, localAnswers, { answers:savedReplies }) : localAnswers
@@ -942,37 +983,32 @@ export function KernelConversation({
       if (text.trim()) {
         retryHint = failedText
           ? t('当前草稿已保留，可展开查看上次提交。', 'Your draft is saved. Expand to see the previous submission.')
-          : t('文字还在输入框里，可以直接再发送。', 'Your text is still in the message box. You can send it again.')
+          : generationError
+            ? t('文字还在输入框里。', 'Your text is still in the message box.')
+            : t('文字还在输入框里，可以直接再发送。', 'Your text is still in the message box. You can send it again.')
       } else {
-        retryHint = failedText && generationError && error !== 'OUTPUT_TRUNCATED'
-          ? t('可从「上次发送的文字」取回原话后再发送。', 'Restore your text from “Previous submission” to send it again.')
-          : t('输入框是空的，请重新输入后发送。', 'The message box is empty. Enter your request and send it again.')
+        retryHint = failedText && generationError
+          ? t('可从「上次发送的文字」取回原话。', 'Your text can be restored from “Previous submission”.')
+          : generationError ? t('输入框现在为空。', 'The message box is empty.')
+            : t('输入框是空的，请重新输入后发送。', 'The message box is empty. Enter your request and send it again.')
       }
     } else if (!cardActor || cardActor === actor) {
       const answers = answerValues(card, questionState(card, stored))
       const answered = Object.values(answers).filter((text) => text?.trim()).length
       const missingRequired = card.questions.filter((item) => !isQuestionOptional(item) && !answers[item.id]?.trim()).length
       if (!answered) {
-        retryHint = t(
-          '题卡里没有可恢复的回答，请作答后提交。',
-          'There are no answers to restore on this card. Answer the questions and submit again.',
-        )
+        retryHint = t('题卡里没有可恢复的回答。', 'There are no answers to restore on this card.')
       } else if (missingRequired > 0) {
-        retryHint = t('题卡上还有部分回答，补齐后可提交。', 'Some answers are still on the card. Complete the rest and submit.')
-      } else if (error === 'UNVERIFIED_CHANGE') {
-        retryHint = t('回答还在题卡上。可以原样再提交。', 'Your answers are still on the card. You can submit them again as they are.')
+        retryHint = t('题卡上还有部分回答。', 'Some answers are still on the card.')
       } else {
-        retryHint = t(
-          '回答还在题卡上。可以原样再提交。想调整时，也可以只改其中一题。',
-          'Your answers are still on the card. You can submit them again as they are. Editing an answer is optional.',
-        )
+        retryHint = t('回答还在题卡上。', 'Your answers are still on the card.')
       }
     }
   }
   const comparing = Boolean(kernel?.preview && !kernel.preview.presentationOnly)
-  const activeUnderstandingSpec = comparing ? kernel.preview : kernel?.current
+  const activeUnderstandingSpec = kernel?.preview ?? kernel?.current
   const historyList = Array.isArray(kernel?.history) ? kernel.history : []
-  const activePreviousSpec = comparing
+  const activePreviousSpec = kernel?.preview
     ? kernel?.current
     : historyList.at(-1) ?? null
   const historyByRequest = new Map()
@@ -991,7 +1027,7 @@ export function KernelConversation({
     turns?.at(-1)?.result?.aiDefaults ?? []
   const handleRevokeDefault = model.revokeDefault ? async (id) => {
     const res = await model.revokeDefault(id, owner)
-    if (res?.ok) notify?.(t('已关闭该默认护栏', 'Default safeguard disabled'))
+    if (res?.ok) notify?.(t('已提出关闭请求，请核对预览后决定是否采用。', 'Close requested. Review the preview before applying it.'))
     else if (res?.turn?.status === 'blocked') {
       notify?.(t('未能关闭该默认护栏，请查看下方原因。', 'Could not disable this default. See details below.'))
     }
@@ -1019,7 +1055,7 @@ export function KernelConversation({
     if (!p.sync || !error) return
     const failedMedia = sentMedia[p.sync]
     if (failedMedia?.screenshots?.length && restoreAttachments && p.failed?.owner === owner) {
-      restoreAttachments(owner, failedMedia.screenshots)
+      restoreAttachments(actor, failedMedia.screenshots)
       setSentMedia((prev) => {
         const next = { ...prev }
         delete next[p.sync]
@@ -1029,19 +1065,29 @@ export function KernelConversation({
   }, [p.sync, error, p.failed?.owner, owner])
   useEffect(() => {
     const completed = turns.find((turn) => turn.requestId === p.sync)
-    if (!pending && !error && !resume && !draft.text && reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' &&
-        Boolean(reference.binding) && completed?.status !== 'blocked' &&
-        completed?.reference?.binding === reference.binding) clearReference()
+    if (!pending && !error && !resume && !draft.text && reference && completed?.status !== 'blocked' &&
+        (reference.contextReference?.id && completed?.contextReference?.id === reference.contextReference.id ||
+          reference.binding && completed?.reference?.binding === reference.binding)) clearReference()
   }, [p.sync, pending, turns, error, resume, draft.text, reference, clearReference])
-  function submit() {
-    if (!text.trim() || disabled || matching) return
-    const rawText = text.trim()
-    const uiContext = reference?.uiElement ? formatUiElementContext(reference.uiElement, !en) : ''
-    const bpPrefix = reference?.kind === 'blueprint' && reference.quote ? `[${t('针对项目蓝图', 'Re: Blueprint')} ${reference.quote}] ` : ''
-    const outgoingText = uiContext ? `${bpPrefix}${rawText}\n\n${uiContext}` : `${bpPrefix}${rawText}`
+  async function submit() {
+    if (!text.trim() || disabled || matching || checkingReference.current) return
+    if (/^css:#[A-Za-z_][\w-]*$/u.test(reference?.contextReference?.target?.id || '') && reference.contextReference.source?.pageHash) {
+      const submitted = currentSubmission.current
+      checkingReference.current = true
+      let valid
+      try { valid = await validateReference?.(reference) } finally { checkingReference.current = false }
+      if (!valid) {
+        notify?.(t('页面元素已变化，请重新选择；输入已保留。', 'The page element changed. Reselect it; your draft is kept.'))
+        return
+      }
+      const current = currentSubmission.current
+      if (current.project !== submitted.project || current.actor !== submitted.actor || current.text !== submitted.text ||
+          current.referenceId !== submitted.referenceId) return
+    }
+    const rawText = text
     const hasBinding = !!reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' && !!reference.binding
     const pendingFiles = attachments.slice()
-    if (pendingFiles.length || reference?.uiElement) {
+    if (pendingFiles.length || reference) {
       pendingMediaRef.current = {
         displayText: rawText,
         quote: reference?.quote || '',
@@ -1052,20 +1098,13 @@ export function KernelConversation({
     } else {
       pendingMediaRef.current = null
     }
-    const selectedTarget = reference?.uiElement?.dslTarget
-      ? {
-          target: reference.uiElement.dslTarget,
-          label: reference.uiElement.dslLabel || reference.uiElement.label || reference.uiElement.dslTarget,
-          ...(reference.uiElement.dslAnchor && { semanticAnchor: reference.uiElement.dslAnchor }),
-        }
-      : null
-    if (pendingFiles.length) clearAttachments?.(owner)
-    if (reference?.kind === 'ui' || reference?.kind === 'blueprint') clearReference()
+    if (pendingFiles.length) clearAttachments?.(actor)
     send({
-      text: outgoingText,
+      text: rawText,
       ...(pendingFiles.length && { pendingAttachments: pendingFiles }),
-      ...(selectedTarget && { selectedTarget }),
-      ...(hasBinding && { reference: { ...reference, previewDataUrl: undefined } }),
+      ...(reference?.contextReference && { contextReference:reference.contextReference }),
+      ...(hasBinding && { reference:Object.fromEntries(['actor','session','entity','id','rev','binding','read','revision']
+        .filter(key => reference[key] !== undefined).map(key => [key, reference[key]])) }),
     }, owner)
   }
   async function ingestFiles(fileList) {
@@ -1110,7 +1149,7 @@ export function KernelConversation({
       })
     }
     if (parsed.length) {
-      addAttachments?.(owner, parsed)
+      addAttachments?.(parsed, actor)
       inputRef.current?.focus()
     }
   }
@@ -1168,6 +1207,8 @@ export function KernelConversation({
                     historySpec={hist?.spec ?? null}
                     historyPrevious={hist?.previous ?? null}
                     hasCurrentFootnote={isLatestWithFootnote}
+                    suppressFailureReply={Boolean(generationError && p.failed?.requestId === turn.requestId &&
+                      turn.status === 'blocked' && turn.result?.unimplemented?.code === error)}
                     canUndo={Boolean(turns.length > 1 && idx < turns.length - 1 && !busy && !pending && handleUndoToTurn)}
                     onUndoToTurn={handleUndoToTurn}
                     media={sentMedia[turn.requestId] ?? null}
@@ -1184,7 +1225,7 @@ export function KernelConversation({
                 kernel={kernel}
                 spec={activeUnderstandingSpec}
                 previous={activePreviousSpec}
-                isPreview={comparing}
+                isPreview={Boolean(kernel?.preview)}
                 activeRoleId={activeRoleId}
                 aiDefaults={rawAiDefaults}
                 onRevokeDefault={handleRevokeDefault}
@@ -1219,10 +1260,15 @@ export function KernelConversation({
             />
           )}
           {flight && <Pending {...{ steps, locale, developer, t }}
-            onCancel={model.abortRequest}
+            onCancel={!flight.owner || flight.owner === owner ? model.abortRequest : undefined}
             media={sentMedia[flight.requestId] ?? null}
             onZoom={setZoomShot}
             flight={flight.owner && flight.owner !== owner ? { startedAt: flight.startedAt } : flight} />}
+          {!flight && p.requestNotice === 'committed' && (
+            <div className="k-page-notice" role="status">
+              {t('本轮已完成并提交，停止请求没有撤回结果。', 'This turn was already committed; the stop request did not undo it.')}
+            </div>
+          )}
           {error && (
             <div className="k-error" role="alert">
               <WarningCircle size={19} />
@@ -1235,7 +1281,7 @@ export function KernelConversation({
                   </details>
                 )}
               </div>
-              {p.remoteId && !generationError && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW'].includes(error) && (
+              {p.remoteId && !generationError && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW', 'REQUEST_STOPPED'].includes(error) && (
                   <button
                     onClick={() => {
                       patch(p.id, { error: null })
@@ -1335,12 +1381,19 @@ export function KernelConversation({
                 {reference.kind === 'ui' ? <Crosshair size={14} /> : reference.kind === 'blueprint' ? <SquaresFour size={14} weight="duotone" /> : <Selection size={14} />}
                 <span>{reference.quote}</span>
                 {referenceStale && <small>{t('请重新选择或移除引用', 'Reselect or remove this reference')}</small>}
+                {!referenceStale && !reference.binding && reference.contextReference?.target?.id?.startsWith('css:') &&
+                  <small>{reference.contextReference.source?.pageHash && /^css:#[A-Za-z_][\w-]*$/u.test(reference.contextReference.target.id)
+                    ? t('发送时会核对当前页面和目标；失效时请重新选择。', 'The current page and target will be checked when you send. Reselect if they are no longer valid.')
+                    : t('此页面元素的位置尚未核实；可以提问，修改请移除引用后描述目标。', 'This page location is unverified; ask about it, or remove the reference and describe the target to change it.')}</small>}
                 <IconButton
                   as={X}
                   size={13}
                   label={t('取消引用', 'Remove reference')}
                   onClick={() => {
-                    if (resume?.reference && reference.kind !== 'ui' && reference.kind !== 'blueprint') saveDraft({ removedBinding: resume.reference.binding })
+                    if (resume?.reference || resume?.contextReference) saveDraft({
+                      ...(resume.reference && { removedBinding:resume.reference.binding }),
+                      ...(resume.contextReference && { removedContextReferenceId:resume.contextReference.id }),
+                    })
                     clearReference()
                   }}
                 />

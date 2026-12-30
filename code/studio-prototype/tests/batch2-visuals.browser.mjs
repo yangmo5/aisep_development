@@ -11,11 +11,11 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 
 const studio = resolve(import.meta.dirname, '..')
-let browser
+let browser, clientScript
 const assets = new Map()
 
 before(async () => {
-  const [entry, bundled] = await Promise.all([
+  const [entry, bundled, client] = await Promise.all([
     readFile(join(studio, 'index.html'), 'utf8'),
     build({
       absWorkingDir: studio,
@@ -28,7 +28,9 @@ before(async () => {
       jsx: 'automatic',
       loader: { '.woff2': 'dataurl' },
     }),
+    readFile(join(studio, '../kernel/client/aisep-client.js'), 'utf8'),
   ])
+  clientScript = client
   for (const { path, contents } of bundled.outputFiles) {
     assets.set('/assets/' + basename(path), {
       type: path.endsWith('.css') ? 'text/css' : 'application/javascript',
@@ -76,7 +78,7 @@ function mockProject({ blockRevoke = false, includePlan = false } = {}) {
     fields: { 'item.status': '状态' },
     values: { 'item.status.pending': '待审', 'item.status.published': '已公开' },
   }
-  let defaultsActive = true
+  let revocationRequested = false
   let pendingPlan = includePlan
     ? {
         planId: 'plan-b2',
@@ -106,11 +108,14 @@ function mockProject({ blockRevoke = false, includePlan = false } = {}) {
       contract,
       labels,
       changes: [],
-      aiDefaults: defaultsActive
-        ? [{ id: 'def-nonempty', label: '禁止空标题', summary: '提交时自动校验标题非空', ruleRefs: ['commands.create'], reversible: true, active: true }]
-        : [],
+      aiDefaults: [{ id: 'def-nonempty', label: '禁止空标题', summary: '提交时自动校验标题非空', ruleRefs: ['commands.create'], reversible: true, active: true }],
       verification: { aligned: true, passed: 2, total: 2, disagreements: [], actions: [{ group: 'commands', id: 'create', role: 'member', success: 1 }] },
     },
+    ...(revocationRequested && { preview: {
+      number: 1, request: 'remove-default-preview', contract, labels, changes: [], visibility: [], actionImpact: [], stepCount: 1,
+      aiDefaults: [{ id: 'def-nonempty', label: '禁止空标题', summary: '提交时自动校验标题非空',
+        ruleRefs: ['commands.create'], reversible: true, active: true, revocationRequested: true }],
+    } }),
   })
   const turns = [{ requestId: 'req-1', initial: true, status: 'prototype', text: '做一个审核流', result: { message: '已准备第一版。' } }]
   const runs = [{
@@ -138,11 +143,8 @@ function mockProject({ blockRevoke = false, includePlan = false } = {}) {
       { type: 'node-end', nodeId: 'n2', status: 'completed', at: '2026-12-24T00:00:04.000Z' },
     ],
   }]
-  const frameHtml = `<!doctype html><html><body><div data-aisep-entity="item" data-aisep-id="8"><p>测试条目 #8</p></div>
-    <script>window.parent.postMessage({type:'aisep:form-ready'},'*');
-    window.addEventListener('message',e=>{if(e.data?.type==='aisep:pick'&&e.data.active){
-      document.querySelector('[data-aisep-id="8"]').onclick=()=>window.parent.postMessage({type:'aisep:picked',entity:'item',id:8},'*');
-    }});</script></body></html>`
+  const frameHtml = `<!doctype html><html><body><div id="record-8" data-aisep-entity="item" data-aisep-id="8"><p>测试条目 #8</p></div>
+    <script>${clientScript}</script><script>window.parent.postMessage({type:'aisep:form-ready'},'*')</script></body></html>`
   return {
     pid,
     revoked,
@@ -160,8 +162,9 @@ function mockProject({ blockRevoke = false, includePlan = false } = {}) {
           },
         }
       }
-      defaultsActive = false
-      return { kernel: kernel(), turn: { requestId: body.requestId, status: 'prototype', result: {} } }
+      revocationRequested = true
+      turns.push({ requestId: 'remove-default-preview', status: 'note', text: '请求关闭默认项', result: {} })
+      return { kernel: kernel(), turn: { requestId: body.requestId, status: 'note', result: {} } }
     },
     handlePlan(body) {
       planActions.push(body)
@@ -248,7 +251,7 @@ function rgbLum(cssColor) {
 }
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`Chrome (${colorScheme}) verifies pure Kernel sidebar, Thinking Modes, PlanCard, ModuleGraph, 2-tab Collab, and overflow at 1280x800 & 1440x900`, { timeout: 60000 }, async (t) => {
+  test(`Chrome (${colorScheme}) verifies the current plan, defaults, module graph, execution and observations at both desktop sizes`, { timeout: 60000 }, async (t) => {
     const mock = mockProject({ includePlan: true })
     const { server, origin } = await startServer(mock)
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, serviceWorkers: 'block' })
@@ -260,7 +263,7 @@ for (const colorScheme of ['light', 'dark']) {
     })
     const page = await context.newPage()
     page.setDefaultTimeout(10000)
-    page.on('pageerror', (err) => errors.push(err.message))
+    page.on('pageerror', (err) => errors.push(err.stack || err.message))
 
     await page.goto(`${origin}/?project=${mock.pid}`)
 
@@ -293,15 +296,34 @@ for (const colorScheme of ['light', 'dark']) {
     assert.equal(mock.planActions[0].planId, 'plan-b2')
     assert.equal(mock.planActions[0].note, '保留原有作者删除权限')
 
-    // 4. User Mode AI Default one-click revoke
-    await page.locator('.k-ai-defaults').getByText('禁止空标题').waitFor()
-    await page.locator('.k-ai-defaults').getByRole('button', { name: '关闭', exact: true }).click()
-    await page.locator('.k-ai-defaults').waitFor({ state: 'detached' })
+    // 4. A close request opens a preview; it does not change the adopted rule.
+    await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+    const overview = page.getByTestId('project-understanding-view')
+    const defaults = overview.locator('.ku-defaults')
+    await defaults.locator('summary').click()
+    await defaults.getByText('禁止空标题').waitFor()
+    await defaults.getByRole('button', { name: '请求关闭', exact: true }).click()
+    await overview.waitFor({ state: 'detached' })
+    try {
+      await page.getByText('已提出关闭请求，请核对预览后决定是否采用。', { exact: true }).waitFor()
+    } catch (error) {
+      t.diagnostic(JSON.stringify({ revoked: mock.revoked, preview: Boolean(mock.kernel().preview), errors,
+        url: page.url(), html: (await page.locator('body').innerHTML()).slice(0, 1000),
+        visible: (await page.locator('body').innerText()).slice(-2500) }))
+      throw error
+    }
     assert.deepEqual(mock.revoked, ['def-nonempty'])
+    assert.equal(mock.kernel().current.aiDefaults[0].active, true)
+    assert.equal(mock.kernel().preview.aiDefaults[0].revocationRequested, true)
 
-    // 5. Developer View 1 — Modular Domain Graph (default!) + matrix toggle + State Machine SVG
-    await page.getByRole('button', { name: '开发者版', exact: true }).click()
-    await page.getByRole('tab', { name: '理解与规则', exact: true }).click()
+    // 5. Developer specification: modular graph, matrix and state transitions.
+    await page.getByTestId('open-profile-settings').click()
+    await page.locator('[data-role-choice="developer"]').click()
+    await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+    await page.getByRole('tab', { name: '规格', exact: true }).click()
+    await page.getByRole('button', { name: /^查看本轮理解/u }).click()
+    // The recorded execution belongs to the first round, not the new preview.
+    await page.getByRole('combobox', { name: '查看需求轮次' }).selectOption({ index: 0 })
     const modGraph = page.getByTestId('kernel-module-graph')
     await modGraph.waitFor()
     assert.equal(await page.getByRole('region', { name: '角色与权限矩阵', exact: true }).count(), 0)
@@ -314,15 +336,14 @@ for (const colorScheme of ['light', 'dark']) {
     const rulesOverflow = await page.locator('.kw-view:not([hidden])').evaluate((el) => el.scrollWidth - el.clientWidth)
     assert.ok(rulesOverflow <= 1, `Visual rules overflowed (${colorScheme}) by ${rulesOverflow}px`)
 
-    // 6. Developer View 2 — Trimmed 2-tab Collaboration (动态工作流 + 依赖图与明细)
-    await page.getByRole('tab', { name: '运行', exact: true }).click()
-    const collabViews = page.getByRole('group', { name: '协作视角', exact: true })
-    await collabViews.waitFor()
-    assert.equal(await collabViews.locator('button').count(), 2)
-    const topology = page.getByTestId('dynamic-workflow-graph')
+    // 6. Actual execution dependency graph, node details and three disclosures.
+    await page.getByRole('tab', { name: '执行', exact: true }).click()
+    const topology = page.getByRole('region', { name: '任务依赖图', exact: true })
     await topology.waitFor()
+    assert.equal(await topology.locator('[data-graph-node]').count(), 2)
+    assert.equal(await topology.locator('[data-edge="dependency"]').count(), 1)
     if (colorScheme === 'dark') {
-      const bg = await topology.locator('.ksl-node-card').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+      const bg = await topology.locator('.collab-node').first().evaluate((el) => getComputedStyle(el).backgroundColor)
       const lum = rgbLum(bg)
       assert.ok(lum !== null && lum < 0.35, `Dark mode workflow node card background too bright: ${bg} (lum=${lum})`)
     }
@@ -335,8 +356,7 @@ for (const colorScheme of ['light', 'dark']) {
     await assertNoCardOverflow('1440x900')
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    // Switch to Graph & Details tab — Board/Members/Activity are collapsed disclosures.
-    await page.getByRole('button', { name: '依赖图与明细', exact: true }).click()
+    await topology.locator('[data-graph-node="n2"]').click()
     await page.locator('.collab-inspector').waitFor()
     assert.equal(await page.locator('.collab-disclosure').count(), 3)
 
@@ -345,7 +365,9 @@ for (const colorScheme of ['light', 'dark']) {
     const obsPanel = page.locator('.ko-panel')
     await obsPanel.locator('summary').click()
     await obsPanel.getByRole('button', { name: '选择记录', exact: true }).click()
-    await page.frameLocator('iframe[data-kernel-frame]').locator('[data-aisep-id="8"]').click()
+    const record = page.frameLocator('iframe[data-kernel-frame]').locator('[data-aisep-id="8"][tabindex="0"]')
+    await record.waitFor()
+    await record.locator('p').click()
     await obsPanel.getByRole('button', { name: '视角矩阵', exact: true }).click()
     await obsPanel.getByRole('region', { name: '多身份视角矩阵', exact: true }).waitFor()
     // Unified store means baseline button updated immediately even when Perspectives clicked first!
@@ -368,9 +390,14 @@ test('blocked revokeDefault goes through inFlight and NEVER toasts success', { t
   page.setDefaultTimeout(8000)
   page.on('pageerror', (err) => errors.push(err.message))
   await page.goto(`${origin}/?project=${mock.pid}`)
-  await page.locator('.k-ai-defaults').getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+  const defaults = page.getByTestId('project-understanding-view').locator('.ku-defaults')
+  await defaults.locator('summary').click()
+  await defaults.getByRole('button', { name: '请求关闭', exact: true }).click()
   await page.locator('.k-error').waitFor()
   const body = await page.locator('body').innerText()
   assert.doesNotMatch(body, /已关闭该 AI 默认项/)
-  assert.match(body, /未能关闭该 AI 默认项|未通过保持检查/)
+  assert.match(body, /未能关闭该默认规则|未通过保持检查/)
+  assert.deepEqual(mock.revoked, ['def-nonempty'])
+  assert.equal(mock.kernel().current.aiDefaults[0].active, true)
 })

@@ -725,7 +725,9 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
     }
     for (const tgtEnt of touched) {
       if (tgtEnt === srcEnt || !entityById.has(tgtEnt)) continue
-      const pairKey = `rule:${srcEnt}->${tgtEnt}`
+      // Commands with the same endpoints can have different consequences.
+      // Keep each command's read/write facts separate even when drawn together.
+      const pairKey = `rule:${srcEnt}->${tgtEnt}:${cmd.id}`
       const isQuota = hasOp(cmd.guard, 'sum')
       const isWrite = writeTargets.has(tgtEnt)
       const cmdDiff = !prevContract ? 'frozen' : !prevCommands.has(cmd.id) ? 'added' : sameDef(prevCommands.get(cmd.id), cmd) ? 'frozen' : 'changed'
@@ -772,8 +774,8 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
           : (hasCjk ? primaryName : (zh ? '业务规则校验' : (primaryName || 'Business rule check'))),
       detail: entry.isWrite
         ? (zh
-            ? `执行「${ruleNames.join('、')}」时，在同一事务中联动读写「${entry.toLabel}」并执行业务守卫校验。`
-            : `Executing ${ruleNames.join(', ')} atomically updates or inserts into ${entry.toLabel}.`)
+            ? `执行「${ruleNames.join('、')}」时会写入「${entry.toLabel}」。`
+            : `Executing ${ruleNames.join(', ')} writes to ${entry.toLabel}.`)
         : (zh
             ? `执行「${ruleNames.join('、')}」时，实时校验「${entry.toLabel}」的业务状态或额度约束。`
             : `Executing ${ruleNames.join(', ')} validates business constraints on ${entry.toLabel}.`),
@@ -881,8 +883,8 @@ export function buildBlueprintModel({ spec, previous = null, zh = true } = {}) {
   if (v?.independent?.total > 0) {
     verificationOk = v.independent.passed === v.independent.total && !v.independent.failed
     verificationText = zh
-      ? `独立核验 ${v.independent.passed ?? 0}/${v.independent.total}`
-      : `Verified ${v.independent.passed ?? 0}/${v.independent.total}`
+      ? `自动检查 ${v.independent.passed ?? 0}/${v.independent.total}`
+      : `Automated checks ${v.independent.passed ?? 0}/${v.independent.total}`
   } else if (v?.replay?.total > 0) {
     verificationOk = v.replay.passed === v.replay.total
     verificationText = zh
@@ -959,9 +961,12 @@ function mergeDiffStatus(items) {
 function summarizeCollapsedBucket(kind, items, fromKey, toKey, fromLabel, toLabel, zh) {
   const count = items.length
   const anyWrite = items.some((r) => r.isWrite)
+  const allWrite = items.every((r) => r.isWrite)
   const anyQuota = items.some((r) => r.isQuota)
   const label = kind === 'ref'
     ? (zh ? `关联 · ${count}` : `Refs · ${count}`)
+    : anyWrite && !allWrite
+      ? (zh ? `业务关系 · ${count}` : `Business links · ${count}`)
     : anyWrite
       ? (zh ? `跨表写 · ${count}` : `Cross-write · ${count}`)
       : anyQuota
@@ -1018,7 +1023,7 @@ export function buildDisplayedRelations(model, collapsedSubs = new Set(), zh = t
     if (fromKey === toKey) continue
 
     if (!fromCol && !toCol) {
-      const dedupKey = `${rel.kind}:${fromKey}->${toKey}:${rel.label}`
+      const dedupKey = rel.kind === 'rule' ? rel.id : `${rel.kind}:${fromKey}->${toKey}:${rel.label}`
       if (directSeen.has(dedupKey)) continue
       directSeen.add(dedupKey)
       directOut.push({ ...rel, fromKey, toKey })

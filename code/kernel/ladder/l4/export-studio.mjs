@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../../../server/index.mjs';
 import { digest } from '../../runtime/storage.mjs';
 import { aimAt } from '../browser.mjs';
 import { rowHashes } from '../../row-hashes.mjs';
 import { archivePlanForCurrentSources, archiveSourceMap, sameSourcePayload } from './archive-source-map.mjs';
+import { trialPeople } from '../../../studio-prototype/src/trial-people.mjs';
 
 const [dataRoot, out] = process.argv.slice(2);
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
@@ -28,7 +29,8 @@ const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, auto
 
 let calls = 0, archived = 0, checked = 0;
 const replies = [];
-const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv:false, port:0,
+const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv:false, localWorkspaceConfig:false,
+  env:{ AISEP_TITLE_MODE:'local' }, port:0,
   modelClient:{model:'archive',async chat(turns) {
     const input=JSON.parse(turns[1].content);
     const next=input.sources ? checks[checked++] : queue[archived++];
@@ -55,22 +57,42 @@ const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv
     return {content:content ?? readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
   }} });
 const {chromium} = createRequire(import.meta.url)('playwright');
+// Serve the current React workbench in memory. The old static Studio was
+// removed; this preserves the real HTTP service and never writes shared dist.
+const studio = new URL('../../../studio-prototype/', import.meta.url);
+const { build } = createRequire(new URL('package.json', studio))('esbuild');
+const { outputFiles } = await build({ absWorkingDir:fileURLToPath(studio), entryPoints:['src/main.jsx'],
+  bundle:true, platform:'browser', write:false, outdir:'assets', loader:{ '.woff2':'dataurl' } });
+const assets = new Map(outputFiles.map(file => ['/assets/' + basename(file.path), {
+  contentType:file.path.endsWith('.css') ? 'text/css' : 'application/javascript', body:Buffer.from(file.contents),
+}]));
+assets.set('/', { contentType:'text/html; charset=utf-8', body:readFileSync(new URL('index.html', studio),'utf8')
+  .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+  .replace('/src/main.jsx', '/assets/main.js') });
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
 const page = await browser.newPage({viewport:{width:1440,height:900}});
+await page.route('**/*', route => {
+  const url = new URL(route.request().url());
+  if (url.origin !== app.baseUrl) return route.abort();
+  if (assets.has(url.pathname)) return route.fulfill(assets.get(url.pathname));
+  if (url.pathname === '/favicon.ico') return route.fulfill({ status:204 });
+  return route.continue();
+});
 page.setDefaultTimeout(12000);
 const errors=[];
 page.on('pageerror',err=>errors.push(err.name));
 const control = id=>page.getByTestId('kernel-'+id);
-const open = page.getByTestId('studio-review-open');
+const open = page.getByRole('button',{name:'生成应用',exact:true});
 const frame = page.frameLocator('iframe[data-kernel-frame]');
 const shot = name=>page.screenshot({path:join(out,name+'.png')});
 const row = text=>frame.locator('[data-aisep-id]').filter({hasText:text});
 const call = async trigger=>{
   const turn = page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/requirement-space/conversation'),{timeout:45000});
   await trigger();
-  const response = await (await turn).json();
-  assert.ok(response.turn, response.error?.code);
-  const project = new URL(page.url()).searchParams.get('project');
+  const completed = await turn;
+  const response = await completed.json();
+  assert.ok(response.turn, JSON.stringify(response));
+  const project = /\/api\/projects\/([^/]+)\/requirement-space\/conversation$/u.exec(new URL(completed.url()).pathname)?.[1];
   assert.ok(project);
   report.project ??= project;
   assert.equal(project,report.project);
@@ -84,40 +106,45 @@ async function post(text) {
 try {
   await app.listen();
   await page.goto(app.baseUrl+'/?lang=zh-CN');
-  await page.getByTestId('studio-start-input').fill(levels[0].say);
-  await call(()=>page.getByTestId('studio-start-submit').click());
-  const card=page.locator('.studio-clarification:visible');
+  await page.getByRole('textbox',{name:'对话',exact:true}).fill(levels[0].say);
+  await call(()=>page.getByRole('button',{name:'发送',exact:true}).click());
+  const card=page.getByRole('region',{name:'确认需求'});
   await card.waitFor();
-  assert.ok(await open.isDisabled());
+  assert.equal(await open.count(),0);
   for (const [i,part] of parts.entries()) {
-    const field=card.locator('fieldset:visible');
-    await field.locator('[data-option-id="__other__"]').check();
-    await field.locator('textarea').fill(part);
+    await card.getByRole('button',{name:'自己填写',exact:true}).click();
+    await card.getByRole('textbox',{name:'自定义回答'}).fill(part);
     if (!i) await card.getByRole('button',{name:'下一题'}).click();
   }
-  await call(()=>card.locator('[data-testid$="-submit"]').press('Enter'));
+  await call(()=>card.getByRole('button',{name:'提交回答'}).press('Enter'));
   const project = app.store.projectDir(report.project), root = join(project,'kernel');
   const exportsDir = join(project,'exports');
   const usage = () => readdirSync(root,{recursive:true}).filter(f=>f.endsWith('usage.jsonl')).flatMap(f=>
     readFileSync(join(root,f),'utf8').trim().split('\n').map(JSON.parse));
   for (const [index,level] of levels.entries()) {
     if (index) {
-      const input=page.locator('#hci-conversation-form textarea[name=message]');
+      const input=page.getByRole('textbox',{name:'对话',exact:true});
       await input.fill(level.say);
-      await call(()=>input.press('Enter'));
+      await call(()=>page.getByRole('button',{name:'发送',exact:true}).click());
       await control('adopt').waitFor();
       assert.ok(await open.isDisabled());
       report.previewDisabled.push(level.id);
       await control('adopt').click();
     }
-    await page.locator('[data-kernel-current] h3').filter({hasText:`V${index+1}`}).waitFor();
+    await page.getByTestId('understanding-pill-current').getByText('当前工作版',{exact:true}).waitFor();
+    const workbench = await (await fetch(`${app.baseUrl}/api/projects/${report.project}/requirement-space/workbench`)).json();
+    assert.equal(workbench.kernel.current.number,index+1);
     report.versions.push(index+1);
     if (index===2) {
-      await control('actor').selectOption('teacher-1');
+      const person = trialPeople(workbench.kernel,true).find(item=>item.id==='teacher-1');
+      assert.ok(person);
+      await page.locator('.k-people > button').click();
+      await page.locator('.k-people .dropdown button').filter({hasText:person.name}).click();
+      await page.waitForFunction(()=>document.querySelector('[data-testid="kernel-actor"]')?.value==='teacher-1');
       await post('临时停课');
       await control('select').click();
       await row('临时停课').click();
-      await page.locator('#studio-trial-reference').getByText(/临时停课/).waitFor();
+      await page.getByTestId('record-reference').getByText(/临时停课/).waitFor();
     }
   }
   await post('仅存于试用库的独立样本');

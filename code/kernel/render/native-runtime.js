@@ -30,6 +30,8 @@
   const ui = {
     caps: { commands: [], queries: [] },
     rowsByQuery: new Map(),
+    queryProblems: new Map(),
+    refreshing: false,
     viewId: '',
     subsystemId: '',
     tabByNode: new Map(),
@@ -37,12 +39,26 @@
     selectedTreeRow: new Map(),
     tableSearch: new Map(),
     tableFilter: new Map(),
+    expandedSummaries: new Set(),
     formState: new Map(), // Preserve user input across re-renders & denials!
+    dirtyForms: new Set(),
+    rawMinuteFields: new Set(),
+    fieldErrors: null,
+    rejectedOverlay: null,
     overlay: null,
     banner: null,         // { tone, text }
+    recovery: null,       // A read-only recovery, never a command to replay.
+    unconfirmedForms: new Map(),
+    unconfirmedActions: new Map(),
     busy: false,
   };
   let toastTimer = null;
+  let capsLoaded = false;
+  let capsUnavailable = false;
+  let lastRoleKey = null;
+  let refreshSequence = 0;
+  let pointerDownInMount = false;
+  let deferredFocusRender = false;
   let activeAutoRowActionsByEntity = new Map();
   let activeHoistedCreateNodes = [];
 
@@ -54,6 +70,13 @@
         if (ui.banner === next) { ui.banner = null; render(); }
       }, 4200);
     }
+  }
+
+  function closeOverlay() {
+    ui.overlay = null;
+    ui.rejectedOverlay = null;
+    if (ui.banner?.tone === 'danger') setBanner(null);
+    render();
   }
 
   function humanizeId(id) {
@@ -97,6 +120,22 @@
       return humanizeId(id);
     }
     return fallback;
+  }
+
+  function queryDisplayLabel(id) {
+    const explicit = labelFor('queries', id, '');
+    if (explicit) return explicit;
+    let found = '';
+    function scan(n, containerTitle = '') {
+      if (!n || typeof n !== 'object' || found) return;
+      const title = n.type === 'card' && n.title ? n.title : containerTitle;
+      if ((n.type === 'table' || n.type === 'repeat' || n.type === 'tree') && n.query === id && title) { found = title; return; }
+      for (const key of ['children', 'items', 'steps']) if (Array.isArray(n[key])) n[key].forEach(child => scan(child?.content || child, title));
+      if (n.content) scan(n.content, title);
+      if (n.item) scan(n.item, title);
+    }
+    for (const view of presentation.views || []) scan(view.root);
+    return found;
   }
 
   function navSvgIcon(index) {
@@ -406,6 +445,45 @@
     return true;
   }
 
+  // P visibility is a presentation restriction, not a replacement for Kernel authorization.
+  // Only the host-provided current-session roles can satisfy a restriction.
+  function roleVisible(roles) {
+    if (roles == null) return true;
+    if (!Array.isArray(roles)) return false;
+    return roles.length === 0 || (Array.isArray(ui.caps.roles) && roles.some((role) => ui.caps.roles.includes(role)));
+  }
+
+  // Prune before collecting actions or lifting them out of their original containers.
+  // Each ancestor is checked independently, including for identities with multiple roles.
+  function visibleNode(node) {
+    if (!node || typeof node !== 'object') return node;
+    if (!roleVisible(node.visibleTo)) return null;
+    const next = { ...node };
+    for (const slot of ['children', 'headerActions', 'rowActions']) {
+      if (Array.isArray(node[slot])) next[slot] = node[slot].map(visibleNode).filter(Boolean);
+    }
+    for (const slot of ['content', 'item']) {
+      if (node[slot]) {
+        next[slot] = visibleNode(node[slot]);
+        if (!next[slot] && ((slot === 'content' && ['modal', 'drawer'].includes(node.type)) ||
+          (slot === 'item' && node.type === 'repeat'))) return null;
+      }
+    }
+    for (const slot of ['items', 'steps']) {
+      if (Array.isArray(node[slot])) next[slot] = node[slot].flatMap((entry) => {
+        if (!entry || !roleVisible(entry.visibleTo)) return [];
+        const content = entry.content ? visibleNode(entry.content) : entry.content;
+        return entry.content && !content ? [] : [{ ...entry, content }];
+      });
+    }
+    if (node.type === 'card' && ((node.children || []).length || (node.headerActions || []).length) &&
+      !(next.children || []).length && !(next.headerActions || []).length) return null;
+    if (['stack', 'grid'].includes(node.type) && node.children?.length && !next.children.length) return null;
+    if (node.type === 'tabs' && node.items?.length && !next.items.length) return null;
+    if (node.type === 'stepper' && node.steps?.length && !next.steps.length) return null;
+    return next;
+  }
+
   function collectNodeCommands(node, out = new Set()) {
     if (!node) return out;
     if (typeof node === 'string') {
@@ -440,6 +518,28 @@
     return rows;
   }
 
+  function queryProblem(queryId) {
+    if (!queryId || !findCapQuery(queryId) || ui.rowsByQuery.has(queryId)) return null;
+    return ui.queryProblems.get(queryId) || 'error';
+  }
+
+  function queryProblemText(problem) {
+    return problem === 'input'
+      ? (isEn ? 'This view needs query input before records can be shown.' : '此视图需要查询条件，暂不能显示记录。')
+      : (isEn ? 'Could not load records. Please try again.' : '无法读取记录，请重试。');
+  }
+
+  // Fold only a count strip proven to repeat an adjacent workflow's same query and states.
+  // Its original nodes and overrides remain available inside the disclosure.
+  function duplicatesWorkflow(group, workflow) {
+    if (!group || !['grid', 'stack'].includes(group.type) || workflow?.type !== 'workflow' || !workflow.query || !workflow.field) return false;
+    const metrics = group.children || [];
+    if (metrics.length < 2 || !metrics.every(m => m?.type === 'metric' && m.query === workflow.query && m.aggregate === 'count')) return false;
+    const states = new Set((workflow.states || []).map(s => s.id));
+    const matching = metrics.filter(m => m.filter && m.filter.field === workflow.field && (m.filter.op || 'eq') === 'eq' && states.has(m.filter.value));
+    return matching.length >= 2 && metrics.every(m => !m.filter || matching.includes(m));
+  }
+
   function viewHasAccessibleOps(view) {
     const qIds = new Set();
     const cIds = new Set();
@@ -462,8 +562,13 @@
   }
 
   function visibleViews() {
-    const list = (presentation.views || []).filter((v) => viewHasAccessibleOps(v));
-    return list.length ? list : (presentation.views || []);
+    const candidates = (presentation.views || []).flatMap((view) => {
+      if (!roleVisible(view.roles) || !roleVisible(view.visibleTo)) return [];
+      const root = visibleNode(view.root);
+      return view.root && !root ? [] : [{ ...view, root }];
+    });
+    const list = candidates.filter((v) => viewHasAccessibleOps(v));
+    return list.length ? list : candidates;
   }
 
   function coerceInputValues(cmdDef, rawValues) {
@@ -491,51 +596,433 @@
     return out;
   }
 
-  async function refreshAll() {
+  async function refreshAll({ preserveFocus = false } = {}) {
     if (!window.aisep) return;
-    const caps = await window.aisep.caps();
-    ui.caps = caps || { commands: [], queries: [] };
+    const sequence = ++refreshSequence;
+    ui.refreshing = true;
+    let caps;
+    try {
+      caps = await window.aisep.caps();
+      if (!caps || !Array.isArray(caps.commands) || !Array.isArray(caps.queries)) throw new Error('Invalid capabilities');
+    }
+    catch (error) {
+      if (sequence !== refreshSequence) return;
+      ui.refreshing = false;
+      capsUnavailable = true;
+      // Without a current capability projection, do not keep showing cached data
+      // or offer stale permissions. Keep draft state for a later successful read.
+      ui.caps = { commands: [], queries: [] };
+      ui.rowsByQuery = new Map();
+      ui.queryProblems = new Map();
+      if (ui.overlay?.row) ui.overlay = null;
+      throw error;
+    }
+    if (sequence !== refreshSequence) return;
+    const nextCaps = caps || { commands: [], queries: [] };
+    const previousCaps = ui.caps;
+    const previousRows = ui.rowsByQuery;
+    const roleKey = value => JSON.stringify(Array.isArray(value?.roles) ? [...value.roles].sort() : null);
+    const rolesChanged = capsLoaded && lastRoleKey !== roleKey(nextCaps);
+    ui.caps = nextCaps;
+    capsUnavailable = false;
+    lastRoleKey = roleKey(nextCaps);
+    capsLoaded = true;
+    if (rolesChanged) {
+      // Do not retain an old role's overlay or draft if the host changes identity in place.
+      ui.overlay = null;
+      ui.rejectedOverlay = null;
+      ui.fieldErrors = null;
+      ui.formState.clear();
+      ui.dirtyForms.clear();
+      ui.rawMinuteFields.clear();
+      ui.unconfirmedForms.clear();
+      ui.unconfirmedActions.clear();
+      ui.rowsByQuery = new Map();
+      ui.queryProblems = new Map();
+      render();
+    }
     const nextRows = new Map();
+    const problems = new Map();
     const runnable = (ui.caps.queries || []).filter((q) => {
       const specQ = findContractQuery(q.id);
       const reqInputs = (specQ?.input || []).filter((f) => f.required && f.default === undefined);
+      if (reqInputs.length) problems.set(q.id, 'input');
       return reqInputs.length === 0;
     });
     await Promise.all(runnable.map(async (q) => {
       try {
         const res = await window.aisep.query(q.id, {});
         if (res?.status === 'ok' && Array.isArray(res.rows)) nextRows.set(q.id, res.rows);
+        else problems.set(q.id, 'error');
       } catch {
-        // Keep authorized subset only
+        problems.set(q.id, 'error');
       }
     }));
+    if (sequence !== refreshSequence) return;
+    // A read that removes or changes visible data, revokes capabilities, or
+    // fails must update the screen immediately. An additive/no-op focus read
+    // can wait until the current pointer activation has completed.
+    const retained = [...previousRows].every(([id, rows]) => {
+      const next = nextRows.get(id);
+      if (!next) return false;
+      const counts = new Map();
+      for (const row of next) {
+        const key = JSON.stringify(row);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return rows.every(row => {
+        const key = JSON.stringify(row), count = counts.get(key) || 0;
+        if (!count) return false;
+        counts.set(key, count - 1);
+        return true;
+      });
+    });
+    const deferRender = preserveFocus && pointerDownInMount && !rolesChanged && retained &&
+      ![...problems.values()].includes('error') && JSON.stringify(previousCaps) === JSON.stringify(nextCaps);
     ui.rowsByQuery = nextRows;
+    ui.queryProblems = problems;
+    if (ui.overlay?.row && ui.overlay.query) {
+      const row = nextRows.get(ui.overlay.query)?.find(item => item._id === ui.overlay.row?._id);
+      if (row && ui.overlay.kind === 'detail') ui.overlay = { ...ui.overlay, row };
+      else if (row) { /* Keep the editable draft and its original form key. */ }
+      else ui.overlay = null;
+    }
+    ui.refreshing = false;
     const views = visibleViews();
     if (!views.some((v) => v.id === ui.viewId)) ui.viewId = views[0]?.id || '';
+    if (deferRender) deferredFocusRender = true;
+    else if (preserveFocus && !rolesChanged) renderPreservingFocus();
+    else render();
+    return { complete: ![...problems.values()].includes('error'), rolesChanged };
+  }
+
+  // Only identify a blank field when its condition is required for the entire
+  // guard. An OR, negation or unrecognized expression is deliberately opaque.
+  function blankGuardFields(guard) {
+    const fields = new Map();
+    function inputName(expr) {
+      return Array.isArray(expr) && expr.length === 2 && expr[0] === 'input' && typeof expr[1] === 'string' ? expr[1] : null;
+    }
+    function textExpr(expr) {
+      const trimmed = Array.isArray(expr) && expr.length === 2 && expr[0] === 'trim';
+      const name = inputName(trimmed ? expr[1] : expr);
+      return name ? { name, trimmed } : null;
+    }
+    function lengthExpr(expr) {
+      return Array.isArray(expr) && expr.length === 2 && expr[0] === 'len' ? textExpr(expr[1]) : null;
+    }
+    function visit(expr) {
+      if (!Array.isArray(expr)) return;
+      if (expr[0] === 'and') { expr.slice(1).forEach(visit); return; }
+      if (expr.length !== 3) return;
+      const [op, a, b] = expr;
+      let match = null;
+      if ((op === 'gt' && b === 0) || (op === 'gte' && b === 1)) match = lengthExpr(a);
+      else if ((op === 'lt' && a === 0) || (op === 'lte' && a === 1)) match = lengthExpr(b);
+      else if ((op === 'ne' || op === 'neq') && b === '') match = textExpr(a);
+      else if ((op === 'ne' || op === 'neq') && a === '') match = textExpr(b);
+      if (match) fields.set(match.name, Boolean(fields.get(match.name) || match.trimmed));
+    }
+    visit(guard);
+    return fields;
+  }
+
+  // Only surface a comparison that depends entirely on currently visible
+  // form inputs and literals. Aggregates, hidden inputs and OR/NOT branches
+  // cannot establish a specific cause from the data available here.
+  function failedInputComparisons(guard, payload, visibleFields) {
+    const output = [];
+    function operand(expr) {
+      if (typeof expr === 'number' && Number.isSafeInteger(expr)) return { value: expr };
+      if (Array.isArray(expr) && expr.length === 2 && expr[0] === 'input' && visibleFields.has(expr[1]) &&
+          Number.isSafeInteger(payload[expr[1]])) return { name: expr[1], value: payload[expr[1]] };
+      return null;
+    }
+    function visit(expr) {
+      if (!Array.isArray(expr)) return;
+      if (expr[0] === 'and') { expr.slice(1).forEach(visit); return; }
+      if (expr.length !== 3 || !['lt', 'lte', 'gt', 'gte'].includes(expr[0])) return;
+      const a = operand(expr[1]), b = operand(expr[2]);
+      if (!a || !b || (!a.name && !b.name) || evalOp(a.value, expr[0], b.value)) return;
+      output.push({ op: expr[0], left: a, right: b });
+    }
+    visit(guard);
+    return output;
+  }
+
+  function comparisonHelp(cmdDef, form, payload, visibleFields) {
+    if (!form || !visibleFields) return '';
+    const signs = { lt: '<', lte: '≤', gt: '>', gte: '≥' };
+    function description(part) {
+      if (!part.name) return String(part.value);
+      const field = (form.fields || []).find(item => item.name === part.name);
+      const text = field?.widget === 'minute-of-day' ? minuteOfDayText(part.value) ?? String(part.value) : String(part.value);
+      return `${field?.label || resolveInputLabel(cmdDef, part.name)} (${text})`;
+    }
+    const items = failedInputComparisons(cmdDef?.guard, payload, visibleFields);
+    if (!items.length) return '';
+    const conditions = items.map(({ left, op, right }) => `${description(left)} ${signs[op]} ${description(right)}`).join('；');
+    return isEn ? ` Check the visible input condition: ${conditions}.` : ` 请检查可见输入条件：${conditions}。`;
+  }
+
+  // A positive existential witness in an authorized query is sufficient to
+  // disprove a required NOT EXISTS clause, even if the query is incomplete.
+  // Refuse ambiguous query filters, hidden fields, outer rows and expressions
+  // outside this deliberately small, exact subset.
+  function visibleConflictHelp(cmdDef, form, payload, visibleFields) {
+    if (!form || !visibleFields || ui.refreshing) return '';
+    const tableFields = new Map();
+    function scan(node) {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'table' && node.query) {
+        const query = findContractQuery(node.query);
+        const filtered = (ui.tableSearch.get(node.id) || '').trim() || (ui.tableFilter.get(node.id) && ui.tableFilter.get(node.id) !== '__all__');
+        if (query && findCapQuery(query.id) && ui.rowsByQuery.has(query.id) && !node.filter && !filtered && query.where === true &&
+            !(query.input || []).some(field => field.required && field.default === undefined)) {
+          const table = [...mount.querySelectorAll('[data-dsl-target]')].find(element => element.dataset.dslTarget === node.id);
+          if (table) tableFields.set(query.id, table);
+        }
+      }
+      // Only descend into layout nodes that render all children at once.
+      // Tabs, steppers, disclosures and modal contents may be hidden.
+      if (['stack', 'grid', 'card'].includes(node.type) && Array.isArray(node.children)) node.children.forEach(scan);
+    }
+    const view = visibleViews().find(item => item.id === ui.viewId) || visibleViews()[0];
+    scan(view?.root);
+    const missing = Symbol('missing');
+    function evaluate(expr, row, fields, entity) {
+      if (expr === null || typeof expr === 'boolean' || typeof expr === 'string' || Number.isSafeInteger(expr)) return expr;
+      if (!Array.isArray(expr)) return missing;
+      const [op, ...args] = expr;
+      if (op === 'input' && args.length === 1) return visibleFields.has(args[0]) && Object.hasOwn(payload, args[0]) &&
+        (cmdDef.input || []).find(field => field.id === args[0])?.type !== 'time' ? payload[args[0]] : missing;
+      if (op === 'row' && args.length === 1) return fields.has(args[0]) && Object.hasOwn(row, args[0]) &&
+        !(entity.fields || []).some(field => field.id === args[0] && field.type === 'time') && args[0] !== '_createdAt' ? row[args[0]] : missing;
+      if (op === 'and' && args.length) {
+        const values = args.map(arg => evaluate(arg, row, fields, entity));
+        return values.every(value => typeof value === 'boolean') ? values.every(Boolean) : missing;
+      }
+      if (args.length !== 2) return missing;
+      const a = evaluate(args[0], row, fields, entity), b = evaluate(args[1], row, fields, entity);
+      if (a === missing || b === missing || a == null || b == null) return missing;
+      if (['add', 'sub'].includes(op) && Number.isSafeInteger(a) && Number.isSafeInteger(b)) {
+        const value = op === 'add' ? a + b : a - b;
+        return Number.isSafeInteger(value) ? value : missing;
+      }
+      if (['eq', 'ne'].includes(op) && typeof a === typeof b) return op === 'eq' ? a === b : a !== b;
+      if (['lt', 'lte', 'gt', 'gte'].includes(op) && Number.isSafeInteger(a) && Number.isSafeInteger(b)) return evalOp(a, op, b);
+      return missing;
+    }
+    const witnesses = [];
+    function visibleRowSummary(table, rendered, entity) {
+      const headers = [...table.querySelectorAll('thead th')].map(th => th.textContent?.trim() || '');
+      const seen = new Set(), parts = [];
+      for (const el of rendered.querySelectorAll('[data-aisep-field]')) {
+        const field = el.dataset.aisepField;
+        if (!field || field === '_id' || field.startsWith('_') || seen.has(field) || !isVisibleFormInput(el)) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text === '-' || text === '—' || text.length > 36) continue;
+        seen.add(field);
+        const td = el.closest('td');
+        const colIdx = td ? [...td.parentElement.children].indexOf(td) : -1;
+        const header = colIdx >= 0 ? headers[colIdx] : '';
+        const name = header || labelFor('fields', `${entity.id}.${field}`, '');
+        parts.push(name ? `${name}${isEn ? ': ' : '：'}${text}` : text);
+        if (parts.length >= 3) break;
+      }
+      return parts.join(isEn ? '; ' : '；');
+    }
+    function visit(expr) {
+      if (!Array.isArray(expr)) return;
+      if (expr[0] === 'and') { expr.slice(1).forEach(visit); return; }
+      if (expr.length !== 2 || expr[0] !== 'not') return;
+      const exists = expr[1];
+      if (!Array.isArray(exists) || exists.length !== 3 || exists[0] !== 'exists') return;
+      for (const query of contract.queries || []) {
+        const table = tableFields.get(query.id);
+        const entity = (contract.entities || []).find(item => item.id === query.entity);
+        if (!table || !entity || query.entity !== exists[1]) continue;
+        let matchedRowEl = null;
+        const row = ui.rowsByQuery.get(query.id).find(item => {
+          if (!Number.isSafeInteger(item?._id)) return false;
+          const rendered = [...table.querySelectorAll('tr[data-aisep-id]')].find(element => Number(element.dataset.aisepId) === item._id);
+          if (!rendered || !isVisibleFormInput(rendered)) return false;
+          const fields = new Set([...rendered.querySelectorAll('[data-aisep-field]')]
+            .filter(isVisibleFormInput).map(element => element.dataset.aisepField));
+          const ok = fields.has('_id') && evaluate(exists[2], item, fields, entity) === true;
+          if (ok) matchedRowEl = rendered;
+          return ok;
+        });
+        if (row) {
+          witnesses.push({ id: row._id, summary: matchedRowEl ? visibleRowSummary(table, matchedRowEl, entity) : '' });
+          return;
+        }
+      }
+    }
+    visit(cmdDef?.guard);
+    if (!witnesses.length) return '';
+    const hit = witnesses[0];
+    return isEn
+      ? ` The current inputs conflict with visible record #${hit.id}${hit.summary ? ` (${hit.summary})` : ''} under a required rule. ${ui.overlay ? 'Close this panel to review it; your input is kept.' : 'Review it and adjust the relevant inputs.'}`
+      : ` 当前输入按已采用规则与可见记录 #${hit.id} 冲突${hit.summary ? `（${hit.summary}）` : ''}。${ui.overlay ? '可关闭窗口核对该记录后继续调整，输入已保留。' : '请核对该记录并调整相关输入。'}`;
+  }
+
+  function isVisibleFormInput(input) {
+    if (!input || !input.getClientRects().length) return false;
+    for (let el = input; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  }
+
+  function recoveryBanner(recovery) {
+    const label = recovery.label;
+    if (recovery.kind === 'saved') return {
+      tone: 'warn', retry: true,
+      text: isEn
+        ? `${label} was submitted, but some data could not be read. Do not submit it again; check the records.`
+        : `已提交「${label}」，但部分数据暂未读取。请勿重复提交，先核对记录。`,
+    };
+    if (recovery.kind === 'unknown') return {
+      tone: 'warn', retry: true,
+      text: isEn
+        ? 'The submission result is unconfirmed. Your input is kept; read and check the records before submitting again.'
+        : '提交结果未确认，输入已保留。请重新读取并核对记录，避免重复提交。',
+    };
+    return { tone: 'warn', retry: true, text: isEn
+      ? 'Could not read the latest data. Your input is kept; try reading again.'
+      : '暂时无法读取最新数据，输入已保留，请重新读取。' };
+  }
+
+  async function retryRead() {
+    if (ui.busy || !ui.recovery) return;
+    const recovery = ui.recovery;
+    ui.busy = true;
+    render();
+    let completed = false;
+    try { completed = (await refreshAll({ preserveFocus: true }))?.complete === true; } catch { /* retain recovery */ }
+    if (ui.recovery === recovery) {
+      if (!completed) setBanner(recoveryBanner(recovery));
+      else if (recovery.kind === 'unknown' || ui.unconfirmedForms.size || ui.unconfirmedActions.size) {
+        for (const state of ui.unconfirmedForms.values()) state.checked = true;
+        for (const state of ui.unconfirmedActions.values()) state.checked = true;
+        ui.recovery = { kind: 'unknown', label: recovery.label };
+        setBanner({ tone: 'warn', retry: true, text: isEn
+          ? 'Available records were read. The submission result is still unconfirmed; check the records before submitting again.'
+          : '已重新读取可用记录。提交结果仍未确认，请对照记录确认，避免重复提交。' });
+      } else {
+        ui.recovery = null;
+        setBanner({ tone: 'ok', text: isEn ? 'Available data was read again.' : '已重新读取当前可用数据。' });
+      }
+    }
+    ui.busy = false;
     render();
   }
 
-  async function runCommand(cmdId, rawInput, { clearFormKey = null, closeOverlay = false } = {}) {
-    if (ui.busy || !window.aisep) return;
+  function readRetryButton() {
+    return ui.banner?.retry && el('button', {
+      type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry', disabled: ui.busy, onClick: retryRead,
+    }, isEn ? 'Read again' : '重新读取');
+  }
+
+  function readProblem(problem, text) {
+    return el('div', { class: 'dsl-query-problem', role: 'status' }, [
+      el('span', {}, text),
+      problem === 'error' && !ui.banner?.retry && el('button', { type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry', disabled: ui.busy,
+        onClick: () => { ui.recovery ||= { kind: 'read' }; retryRead(); } }, isEn ? 'Read again' : '重新读取'),
+    ]);
+  }
+
+  function dismissBanner() {
+    setBanner(null);
+    if (capsUnavailable && !ui.unconfirmedForms.size) {
+      ui.recovery ||= { kind: 'read' };
+    }
+    render();
+  }
+
+  function commandKey(id, payload) { return JSON.stringify([id, payload]); }
+
+  function unconfirmedActionNotice() {
+    if (!ui.unconfirmedActions.size) return null;
+    return el('div', { class: `dsl-pending-operations${ui.banner && !ui.overlay ? ' has-toast' : ''}`, role: 'status' }, [...ui.unconfirmedActions].map(([key, state]) =>
+      el('div', {}, [
+        el('span', {}, isEn
+          ? `${state.label}: submission result unconfirmed. Read and check the records before repeating this action.`
+          : `「${state.label}」提交结果未确认，请先读取并核对记录，避免重复操作。`),
+        el('button', { type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry', disabled: ui.busy,
+          onClick: () => { ui.recovery = { kind: 'unknown', label: state.label }; retryRead(); } }, isEn ? 'Read again' : '重新读取'),
+        el('button', { type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry', disabled: ui.busy || !state.checked,
+          onClick: () => { ui.unconfirmedActions.delete(key); render(); } }, isEn ? 'I checked, continue' : '我已核对，继续操作'),
+      ])));
+  }
+
+  async function runCommand(cmdId, rawInput, { clearFormKey = null, closeOverlay = false, sourceForm = null, visibleFields = null } = {}) {
+    if (ui.busy || !window.aisep || (clearFormKey && ui.unconfirmedForms.has(clearFormKey))) return;
     const cmdDef = findContractCommand(cmdId);
     const payload = coerceInputValues(cmdDef, rawInput || {});
+    const operationKey = commandKey(cmdId, payload);
+    if (ui.unconfirmedActions.has(operationKey)) return;
+    const submittedDraft = clearFormKey ? JSON.stringify(ui.formState.get(clearFormKey) || {}) : null;
+    ui.fieldErrors = null;
     ui.busy = true;
     render();
+    const cmdLabel = sourceForm?.submitLabel || labelFor('commands', cmdId, cmdId);
+    let res;
     try {
-      const res = await window.aisep.command(cmdId, payload);
-      if (clearFormKey) ui.formState.delete(clearFormKey);
-      if (closeOverlay) ui.overlay = null;
-      await refreshAll();
-      const cmdLabel = labelFor('commands', cmdId, cmdId);
-      setBanner({
-        tone: 'ok',
-        text: isEn
-          ? `${cmdLabel} submitted${res?.id ? ` (#${res.id})` : ''}.`
-          : `已提交「${cmdLabel}」${res?.id ? `（#${res.id}）` : ''}，结果已同步。`,
-      });
+      res = await window.aisep.command(cmdId, payload);
+      if (res?.status !== 'ok') throw Object.assign(new Error('Unconfirmed response'), { code: res?.code || 'UNCONFIRMED' });
     } catch (err) {
-      setBanner({ tone: 'danger', text: formatError(err) });
-      try { await refreshAll(); } catch {}
+      const rejected = new Set(['ROLE', 'GUARD', 'INVARIANT', 'ENSURES', 'TARGET', 'TYPE', 'MODIFIES', 'IDEMPOTENCY',
+        'UNKNOWN', 'UI_NOT_READY', 'PICKING', 'UI_INTERACTION_REQUIRED', 'SESSION_REQUIRED', 'INVALID_ID']);
+      if (!rejected.has(err?.code)) {
+        if (clearFormKey) ui.unconfirmedForms.set(clearFormKey, { checked: false });
+        else ui.unconfirmedActions.set(operationKey, { checked: false, label: cmdLabel });
+        ui.recovery = { kind: 'unknown', label: cmdLabel };
+        setBanner(recoveryBanner(ui.recovery));
+        ui.busy = false;
+        render();
+        return;
+      }
+      if (sourceForm && ui.overlay?.node === sourceForm) ui.rejectedOverlay = sourceForm;
+      const currentDraftMatches = () => !clearFormKey || JSON.stringify(coerceInputValues(cmdDef, ui.formState.get(clearFormKey) || {})) === JSON.stringify(payload);
+      if (err?.code === 'GUARD' && clearFormKey && visibleFields && currentDraftMatches()) {
+        const names = new Set();
+        for (const [name, trimmed] of blankGuardFields(cmdDef?.guard)) {
+          const value = payload[name];
+          if (!visibleFields.has(name) || typeof value !== 'string') continue;
+          const blank = trimmed ? value.replace(/^[\p{White_Space}\uFEFF]+|[\p{White_Space}\uFEFF]+$/gu, '') === '' : value === '';
+          if (blank) names.add(name);
+        }
+        if (names.size) ui.fieldErrors = { formKey: clearFormKey, names };
+      }
+      let refreshed;
+      try { refreshed = await refreshAll(); } catch {}
+      const help = err?.code === 'GUARD' && sourceForm && visibleFields && currentDraftMatches() && !refreshed?.rolesChanged
+        ? comparisonHelp(cmdDef, sourceForm, payload, visibleFields) + (refreshed?.complete ? visibleConflictHelp(cmdDef, sourceForm, payload, visibleFields) : '') : '';
+      setBanner({ tone: 'danger', text: formatError(err) + help });
+      ui.busy = false;
+      render();
+      return;
+    }
+    // A successful command and a subsequent read are separate outcomes.
+    try {
+      if (clearFormKey && JSON.stringify(ui.formState.get(clearFormKey) || {}) === submittedDraft) {
+        ui.formState.delete(clearFormKey);
+        ui.dirtyForms.delete(clearFormKey);
+        for (const key of ui.rawMinuteFields) if (key.startsWith(`${clearFormKey}:`)) ui.rawMinuteFields.delete(key);
+      }
+      ui.rejectedOverlay = null;
+      if (closeOverlay) ui.overlay = null;
+      const refreshed = await refreshAll();
+      if (!refreshed?.complete) throw new Error('Read incomplete');
+      setBanner({ tone: 'ok', text: isEn
+        ? `${cmdLabel} submitted${res?.id ? ` (#${res.id})` : ''}.`
+        : `已提交「${cmdLabel}」${res?.id ? `（#${res.id}）` : ''}。` });
+    } catch {
+      ui.recovery = { kind: 'saved', label: cmdLabel };
+      setBanner(recoveryBanner(ui.recovery));
     } finally {
       ui.busy = false;
       render();
@@ -561,6 +1048,12 @@
     return [...byId.values()].sort((a, b) => a._id - b._id);
   }
 
+  function queryForRow(row) {
+    if (!row) return null;
+    for (const [query, rows] of ui.rowsByQuery) if (rows.includes(row)) return query;
+    return null;
+  }
+
   function resolveInputLabel(cmdDef, fieldId) {
     const fromInput = labelFor('inputs', `${cmdDef?.id}.${fieldId}`, '');
     if (fromInput) return fromInput;
@@ -574,6 +1067,25 @@
         if (fromEff) return fromEff;
       }
     }
+    const mappedLabels = new Set();
+    for (const effect of cmdDef?.effects || []) {
+      for (const [field, expr] of Object.entries(effect?.set || {})) {
+        if (!Array.isArray(expr) || expr.length !== 2 || expr[0] !== 'input' || expr[1] !== fieldId) continue;
+        const direct = labelFor('fields', `${effect.entity}.${field}`, '');
+        if (direct) mappedLabels.add(direct);
+        function scan(n) {
+          if (!n || typeof n !== 'object') return;
+          if (n.type === 'table' && findContractQuery(n.query)?.entity === effect.entity) {
+            for (const col of n.columns || []) if (col.field === field && col.label) mappedLabels.add(col.label);
+          }
+          for (const key of ['children', 'items', 'steps']) if (Array.isArray(n[key])) n[key].forEach(c => scan(c?.content || c));
+          if (n.content) scan(n.content);
+          if (n.item) scan(n.item);
+        }
+        for (const view of presentation.views || []) scan(view.root);
+      }
+    }
+    if (mappedLabels.size === 1) return [...mappedLabels][0];
     for (const ent of contract.entities || []) {
       const fromEnt = labelFor('fields', `${ent.id}.${fieldId}`, '');
       if (fromEnt) return fromEnt;
@@ -656,11 +1168,21 @@
     return parts.length ? parts.join(' · ') : `#${row._id}`;
   }
 
-  function formatCellValue(entityId, fieldName, value) {
+  // P explicitly opts in to minutes since the start of a day. Values outside
+  // that display range stay numeric instead of being wrapped or discarded.
+  function minuteOfDayText(value) {
+    if (value === '' || value === null || value === undefined || !/^-?\d+$/u.test(String(value))) return null;
+    const minutes = Number(value);
+    if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 1440) return null;
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  function formatCellValue(entityId, fieldName, value, kind) {
     if (value === null || value === undefined || value === '') return '—';
     if (typeof value === 'boolean') return value ? (isEn ? 'Yes' : '是') : (isEn ? 'No' : '否');
     const entity = (contract.entities || []).find((e) => e.id === entityId);
     const fieldSpec = entity?.fields?.find((f) => f.id === fieldName);
+    if (kind === 'minute-of-day' && fieldSpec?.type === 'integer') return minuteOfDayText(value) ?? String(value);
     if (fieldSpec?.type === 'enum') {
       return resolveEnumLabel(value, { entityId, fieldId: fieldName });
     }
@@ -842,15 +1364,15 @@
     return vals.length ? vals.join(' · ') : `#${row._id}`;
   }
 
-  function renderFormControl(node, cmdDef, row, entityCtx = null) {
+  function renderFormControl(node, cmdDef, row, entityCtx = null, canSubmit = true) {
     const formKey = `${node.id}:${row?._id ?? 'root'}:r${row?._rev ?? 0}`;
     const targetBy = cmdDef?.target?.by;
     const hideTargetInput = Boolean(row && targetBy);
     if (!ui.formState.has(formKey)) {
-      const seeded = {};
+      const seeded = { ...(node.presetInput || {}) };
       if (row && typeof row === 'object') {
         for (const f of cmdDef?.input || []) {
-          if (f.id === targetBy) continue;
+          if (f.id === targetBy || Object.hasOwn(seeded, f.id)) continue;
           if (Object.prototype.hasOwnProperty.call(row, f.id) && row[f.id] !== null && row[f.id] !== undefined) {
             seeded[f.id] = row[f.id];
           } else if (entityCtx && parseRefEntity(f.type) === entityCtx && Number.isSafeInteger(row._id)) {
@@ -861,10 +1383,11 @@
       ui.formState.set(formKey, seeded);
     }
     const draft = ui.formState.get(formKey);
+    if (node.presetInput) Object.assign(draft, node.presetInput);
     const cmdInputsById = new Map((cmdDef?.input || []).map((inp) => [inp.id, inp]));
     const rawDefs = (node.fields && node.fields.length)
       ? node.fields
-      : (cmdDef?.input || []).filter((f) => f.id !== targetBy).map((f) => ({
+      : (cmdDef?.input || []).filter((f) => f.id !== targetBy && !Object.hasOwn(node.presetInput || {}, f.id)).map((f) => ({
           name: f.id,
           label: resolveInputLabel(cmdDef, f.id),
           widget: parseRefEntity(f.type)
@@ -896,11 +1419,29 @@
       onSubmit: (e) => {
         e.preventDefault();
         const input = { ...draft };
+        if (node.presetInput) Object.assign(input, node.presetInput);
         if (cmdDef?.target?.by && row?._id !== undefined) input[cmdDef.target.by] = row._id;
-        runCommand(node.command, input, { clearFormKey: formKey, closeOverlay: Boolean(ui.overlay) });
+        const visibleFields = new Set([...e.currentTarget.querySelectorAll('textarea[data-aisep-input], input[data-aisep-input], select[data-aisep-input]')]
+          .filter(isVisibleFormInput).map((control) => control.name));
+        runCommand(node.command, input, { clearFormKey: formKey, closeOverlay: Boolean(ui.overlay), sourceForm: node, visibleFields });
       },
     }, [
+      !canSubmit && el('div', { class: 'dsl-query-problem', role: 'status' }, isEn
+        ? 'This action is no longer available. Your input is kept; close and select the record again.'
+        : '此操作当前不可用，输入已保留；请关闭后重新选择记录。'),
+      ui.unconfirmedForms.has(formKey) && el('div', { class: 'dsl-query-problem', role: 'status' }, [
+        el('span', {}, isEn
+          ? 'The previous submission is unconfirmed. Read and check the records before continuing.'
+          : '上次提交结果未确认，请先读取并核对记录。'),
+        !ui.banner?.retry && el('button', { type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry', disabled: ui.busy,
+          onClick: () => { ui.recovery ||= { kind: 'unknown' }; retryRead(); } }, isEn ? 'Read again' : '重新读取'),
+        el('button', { type: 'button', class: 'dsl-btn v-secondary sz-sm dsl-read-retry',
+          disabled: !ui.unconfirmedForms.get(formKey)?.checked || ui.busy,
+          onClick: () => { ui.unconfirmedForms.delete(formKey); render(); } },
+        isEn ? 'I checked, continue editing' : '我已核对，继续编辑'),
+      ]),
       ...defs.map((f) => {
+        const controlId = `dsl-${node.id}-${row?._id ?? 'root'}-${f.name}`.replace(/[^a-zA-Z0-9_-]/gu, '_');
         const currentVal = draft[f.name] ?? '';
         const inputSpec = cmdInputsById.get(f.name);
         const refEntity = parseRefEntity(inputSpec?.type);
@@ -925,11 +1466,11 @@
           }));
         }
 
-        let inputEl;
+        let inputEl, inputGroup;
         if (resolvedOptions && resolvedOptions.length > 0) {
           inputEl = el('select', {
             name: f.name, 'data-aisep-input': f.name, required: f.required,
-            onChange: (e) => { draft[f.name] = e.target.value; },
+            onChange: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
           }, [
             !f.required && el('option', { value: '' }, '—'),
             ...resolvedOptions.map((opt) => el('option', { value: opt.value, selected: String(currentVal) === String(opt.value) }, opt.label || opt.value)),
@@ -938,17 +1479,69 @@
             draft[f.name] = resolvedOptions[0].value;
             inputEl.value = resolvedOptions[0].value;
           }
+        } else if (f.widget === 'minute-of-day' && inputSpec?.type === 'integer') {
+          const fieldKey = `${formKey}:${f.name}`;
+          const clockText = minuteOfDayText(currentVal);
+          const rawMode = ui.rawMinuteFields.has(fieldKey) || (currentVal !== '' && clockText === null);
+          if (rawMode) {
+            let switchToClock;
+            inputEl = el('input', {
+              type: 'number', name: f.name, 'data-aisep-input': f.name, required: f.required,
+              value: String(currentVal),
+              onInput: (e) => {
+                draft[f.name] = e.target.value;
+                ui.dirtyForms.add(formKey);
+                switchToClock.disabled = e.target.value !== '' && minuteOfDayText(e.target.value) === null;
+              },
+            });
+            switchToClock = el('button', {
+              type: 'button', class: 'dsl-btn v-ghost sz-sm',
+              disabled: currentVal !== '' && clockText === null,
+              onClick: () => { ui.rawMinuteFields.delete(fieldKey); render(); },
+            }, isEn ? 'Choose time' : '按时分选择');
+            inputGroup = el('div', { class: 'dsl-time-controls' }, [inputEl, switchToClock]);
+          } else {
+            let endOfDay;
+            inputEl = el('input', {
+              type: 'time', step: '60', name: f.name, 'data-aisep-input': f.name,
+              required: f.required && clockText !== '24:00', value: clockText === '24:00' ? '' : (clockText || ''),
+              onInput: (e) => {
+                const match = /^(\d{2}):(\d{2})$/u.exec(e.target.value);
+                draft[f.name] = match ? Number(match[1]) * 60 + Number(match[2]) : '';
+                ui.dirtyForms.add(formKey);
+                e.target.required = Boolean(f.required);
+                endOfDay.setAttribute('aria-pressed', 'false');
+              },
+            });
+            endOfDay = el('button', {
+              type: 'button', class: 'dsl-btn v-ghost sz-sm', 'aria-pressed': String(clockText === '24:00'),
+              'data-aisep-time-boundary': '1440',
+              'aria-label': isEn ? `Set ${f.label || f.name} to 24:00` : `将${f.label || f.name}设为 24:00`,
+              onClick: () => {
+                draft[f.name] = 1440;
+                ui.dirtyForms.add(formKey);
+                inputEl.value = '';
+                inputEl.required = false;
+                endOfDay.setAttribute('aria-pressed', 'true');
+              },
+            }, '24:00');
+            const rawButton = el('button', {
+              type: 'button', class: 'dsl-btn v-ghost sz-sm', 'data-aisep-minute-raw': '',
+              onClick: () => { ui.rawMinuteFields.add(fieldKey); render(); },
+            }, isEn ? 'Minutes' : '分钟数');
+            inputGroup = el('div', { class: 'dsl-time-controls' }, [inputEl, endOfDay, rawButton]);
+          }
         } else if (f.widget === 'textarea') {
           inputEl = el('textarea', {
             name: f.name, 'data-aisep-input': f.name, required: f.required,
             placeholder: f.placeholder || '',
-            onInput: (e) => { draft[f.name] = e.target.value; },
+            onInput: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
           });
           inputEl.value = String(currentVal);
         } else if (f.widget === 'checkbox') {
           inputEl = el('input', {
             type: 'checkbox', name: f.name, 'data-aisep-input': f.name, checked: Boolean(currentVal),
-            onChange: (e) => { draft[f.name] = e.target.checked; },
+            onChange: (e) => { draft[f.name] = e.target.checked; ui.dirtyForms.add(formKey); },
           });
         } else {
           const isNumeric = f.widget === 'number' || inputSpec?.type === 'integer' || Boolean(refEntity);
@@ -957,24 +1550,42 @@
             name: f.name, 'data-aisep-input': f.name, required: f.required,
             placeholder: f.placeholder || (refEntity ? (isEn ? 'Record ID' : '请输入关联记录编号') : ''),
             value: String(currentVal),
-            onInput: (e) => { draft[f.name] = e.target.value; },
+            onInput: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
+          });
+        }
+        inputEl.id = controlId;
+        let fieldError = null;
+        if (ui.fieldErrors?.formKey === formKey && ui.fieldErrors.names.has(f.name)) {
+          const hintId = `${controlId}-error`;
+          const fieldLabel = f.label || resolveInputLabel(cmdDef, f.name);
+          fieldError = el('span', { id: hintId, class: 'dsl-field-error' }, isEn
+            ? `Please enter ${fieldLabel}. Your input has been kept.`
+            : `请填写「${fieldLabel}」，输入已保留。`);
+          inputEl.setAttribute('aria-invalid', 'true');
+          inputEl.setAttribute('aria-describedby', hintId);
+          inputEl.addEventListener('input', () => {
+            ui.fieldErrors?.names.delete(f.name);
+            if (!ui.fieldErrors?.names.size) ui.fieldErrors = null;
+            inputEl.removeAttribute('aria-invalid');
+            inputEl.removeAttribute('aria-describedby');
+            fieldError.remove();
           });
         }
         applyOverrides(inputEl, `${node.id}::input.${f.name}`, `Input · ${f.label || f.name}`, { command: node.command, field: f.name, part: `input.${f.name}` });
         const labelEl = f.label && applyOverrides(
-          el('label', {}, f.label),
+          el('label', { for: controlId }, f.label),
           `${node.id}::label.${f.name}`, `Label · ${f.label}`, { command: node.command, field: f.name, part: `label.${f.name}` },
         );
-        return el('div', { class: 'dsl-field' }, [labelEl, inputEl]);
+        return el('div', { class: 'dsl-field' }, [labelEl, inputGroup || inputEl, fieldError]);
       }),
       el('div', { class: 'dsl-form-foot' }, [
         Boolean(ui.overlay) && el('button', {
           type: 'button',
           class: 'dsl-btn v-ghost',
-          onClick: () => { ui.overlay = null; render(); },
+          onClick: closeOverlay,
         }, isEn ? 'Cancel' : '取消'),
         applyOverrides(
-          el('button', { type: 'submit', class: 'dsl-btn v-primary', disabled: ui.busy }, node.submitLabel || labelFor('commands', node.command, node.command)),
+          el('button', { type: 'submit', class: 'dsl-btn v-primary', disabled: ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey) }, node.submitLabel || labelFor('commands', node.command, node.command)),
           `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
         ),
       ]),
@@ -983,10 +1594,27 @@
   }
 
   function renderNode(node, row = null, entityCtx = null) {
-    if (!node || typeof node !== 'object') return null;
+    if (!node || typeof node !== 'object' || !roleVisible(node.visibleTo)) return null;
+
+    const problem = queryProblem(node.query);
+    if (problem && !['metric', 'workflow'].includes(node.type)) {
+      return applyOverrides(readProblem(problem, queryProblemText(problem)), node.id, `Query · ${node.query}`, { query: node.query, part: 'query' });
+    }
 
     if (node.type === 'stack') {
-      const children = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
+      const nodes = node.children || [];
+      const children = nodes.map((c, i) => {
+        const child = renderNode(c, row, entityCtx);
+        if (!child || node.dir === 'h' || !duplicatesWorkflow(c, nodes[i + 1])) return child;
+        return el('details', {
+          class: 'dsl-summary-disclosure', 'data-summary-id': c.id, open: ui.expandedSummaries.has(c.id),
+          onToggle: e => {
+            // A detached node can still have a queued toggle event from an earlier render.
+            if (!e.currentTarget.isConnected) return;
+            if (e.currentTarget.open) ui.expandedSummaries.add(c.id); else ui.expandedSummaries.delete(c.id);
+          },
+        }, [el('summary', {}, isEn ? 'Show metrics' : '查看指标'), child]);
+      }).filter(Boolean);
       if (!children.length) return null;
       if (node.dir === 'h' && children.length >= 2 && children.every((c) => c.classList?.contains('dsl-metric'))) {
         return applyOverrides(
@@ -1058,6 +1686,7 @@
     if (node.type === 'card') {
       const bodyChildren = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
       const actions = (node.headerActions || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
+      if (!bodyChildren.length && !actions.length && ((node.children || []).length || (node.headerActions || []).length)) return null;
       if (!bodyChildren.length && !actions.length && !node.title) return null;
       let edge = node.accentEdge && node.accentEdge !== 'none' ? `edge-${node.accentEdge}` : '';
       if (row && Array.isArray(node.toneWhen)) {
@@ -1083,14 +1712,18 @@
       if (!findCapQuery(node.query)) return null;
       const rows = rowsFor(node.query, node.filter);
       const fallbackEmpty = node.emptyValue !== undefined ? node.emptyValue : '—';
-      let val = rows.length;
-      if (node.aggregate === 'sum' && node.field) val = rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0);
-      else if (node.aggregate === 'avg' && node.field) val = rows.length ? Math.round((rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0) / rows.length) * 10) / 10 : 0;
+      let val = problem ? '—' : rows.length;
+      if (problem) { /* A failed or unrun query is not a zero. */ }
+      else if ((node.aggregate === 'sum' || node.aggregate === 'avg') && node.field) {
+        const values = rows.map(r => r[node.field]).filter(v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))).map(Number);
+        val = values.length ? values.reduce((a, v) => a + v, 0) : fallbackEmpty;
+        if (values.length && node.aggregate === 'avg') val = Math.round(val / values.length * 10) / 10;
+      }
       else if (node.aggregate === 'first' && node.field) val = rows[0]?.[node.field] ?? fallbackEmpty;
       else if (node.aggregate === 'last' && node.field) val = rows.at(-1)?.[node.field] ?? fallbackEmpty;
       const filterKey = node.filter ? `${node.filter.field}:${node.filter.op || 'eq'}:${node.filter.value}` : 'all';
       const labelEl = applyOverrides(el('span', { class: 'dsl-metric-label' }, node.label || node.id), `${node.id}::label`, `Metric Label · ${node.label || node.id}`, { query: node.query, filterKey, part: 'label' });
-      const valEl = applyOverrides(el('span', { class: 'dsl-metric-val' }, `${val}${node.unit || ''}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
+      const valEl = applyOverrides(el('span', { class: 'dsl-metric-val', ...(problem && { title: queryProblemText(problem), 'aria-label': queryProblemText(problem) }) }, `${val}${problem ? '' : (node.unit || '')}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
       const metricAttrs = { class: 'dsl-metric' };
       if (node.tone && node.tone !== 'neutral') metricAttrs['data-tone'] = node.tone;
       return applyOverrides(el('div', metricAttrs, [labelEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
@@ -1099,10 +1732,11 @@
     if (node.type === 'progress') {
       if (!findCapQuery(node.query)) return null;
       const rows = rowsFor(node.query, node.filter);
-      const num = rows.length ? Number(rows[0]?.[node.field]) || 0 : 0;
-      const pct = Math.max(0, Math.min(100, Math.round((num / (Number(node.max) || 100)) * 100)));
+      const raw = rows[0]?.[node.field];
+      const num = raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+      const pct = num === null ? 0 : Math.max(0, Math.min(100, Math.round((num / (Number(node.max) || 100)) * 100)));
       const labelEl = applyOverrides(el('span', { class: 'dsl-progress-label' }, node.label || node.id), `${node.id}::label`, `Progress Label · ${node.label || node.id}`, { query: node.query, part: 'label' });
-      const valEl = applyOverrides(el('span', { class: 'dsl-progress-val' }, `${num}${node.unit || '%'}`), `${node.id}::value`, `Progress Value · ${node.label || node.id}`, { query: node.query, field: node.field, part: 'value' });
+      const valEl = applyOverrides(el('span', { class: 'dsl-progress-val' }, num === null ? '—' : `${num}${node.unit || '%'}`), `${node.id}::value`, `Progress Value · ${node.label || node.id}`, { query: node.query, field: node.field, part: 'value' });
       const barEl = applyOverrides(el('div', { class: `dsl-progress-fill${node.tone ? ` t-${node.tone}` : ''}`, style: { width: `${pct}%` } }), `${node.id}::bar`, `Progress Bar · ${node.label || node.id}`, { query: node.query, part: 'bar' });
       return applyOverrides(el('div', { class: 'dsl-progress' }, [el('div', { class: 'dsl-progress-top' }, [labelEl, valEl]), el('div', { class: 'dsl-progress-track' }, barEl)]), node.id, `Progress · ${node.label || node.id}`);
     }
@@ -1118,9 +1752,10 @@
       const rows = qId ? rowsFor(qId) : [];
       const states = node.states || [];
       if (!states.length) return null;
+      const sourceLabel = qId && findContractQuery(qId)?.where !== true ? queryDisplayLabel(qId) : '';
       const items = [];
       states.forEach((st, idx) => {
-        const count = rows.filter((r) => r[node.field] === st.id).length;
+        const count = !qId || queryProblem(qId) ? '—' : rows.filter((r) => r[node.field] === st.id).length;
         items.push(applyOverrides(
           el('span', { class: `dsl-wf-step tone-${st.tone || 'neutral'}` }, `${st.label || st.id} · ${count}`),
           `${node.id}::step.${st.id}`, `Workflow State · ${st.label || st.id}`, { field: node.field, part: `step.${st.id}` },
@@ -1130,6 +1765,7 @@
       return applyOverrides(el('div', { class: 'dsl-workflow' }, [
         applyOverrides(el('span', { class: 'dsl-wf-title' }, node.label || node.field || 'Flow'), `${node.id}::label`, `Workflow Title`, { part: 'label' }),
         ...items,
+        sourceLabel && el('span', { class: 'dsl-wf-scope' }, isEn ? `Scope: ${sourceLabel}` : `统计范围：${sourceLabel}`),
       ]), node.id, `Workflow · ${node.label || node.id}`);
     }
 
@@ -1182,6 +1818,7 @@
     }
 
     if (node.type === 'text') {
+      if (node.query && !findCapQuery(node.query)) return null;
       let val;
       let resolvedEntity = entityCtx;
       if (node.field && row) {
@@ -1250,10 +1887,20 @@
       const qDef = findContractQuery(node.query);
       const rows = rowsFor(node.query, node.filter);
       if (!rows.length) return applyOverrides(el('div', { class: 'dsl-empty' }, node.emptyText || (isEn ? 'No records yet' : '暂无记录')), node.id, `List · ${node.query}`);
-      const items = rows.map((r) => renderNode(node.item, r, qDef?.entity || entityCtx)).filter(Boolean);
+      const textFeed = node.item?.type === 'text' && Boolean(node.item.field) && node.layout !== 'grid';
+      const items = rows.map((r) => {
+        const child = renderNode(node.item, r, qDef?.entity || entityCtx);
+        if (!child) return null;
+        const attrs = { class: textFeed ? 'dsl-repeat-item dsl-feed-item' : 'dsl-repeat-item' };
+        if (qDef?.entity && Number.isSafeInteger(r._id)) {
+          attrs['data-aisep-entity'] = qDef.entity;
+          attrs['data-aisep-id'] = r._id;
+        }
+        return el('div', attrs, child);
+      }).filter(Boolean);
       const wrap = node.layout === 'grid'
         ? el('div', { class: 'dsl-grid', style: { gridTemplateColumns: `repeat(${node.cols || 2}, minmax(0, 1fr))` } }, items)
-        : el('div', { class: 'dsl-stack gap-sm' }, items);
+        : el('div', { class: textFeed ? 'dsl-feed' : 'dsl-stack gap-sm' }, items);
       return applyOverrides(wrap, node.id, `List · ${node.query}`, { query: node.query, part: 'repeat' });
     }
 
@@ -1263,6 +1910,19 @@
       const allRows = rowsFor(node.query, node.filter);
       const searchQ = (ui.tableSearch.get(node.id) || '').trim().toLowerCase();
       const cols = node.columns || [];
+      // Keep identifying, descriptive, numerical and status columns in a narrow pane.
+      // Every projected field remains available in the record detail.
+      const primaryFields = new Set([
+        ...cols.filter(c => c.field === '_id').map(c => c.field),
+        ...cols.filter(c => !String(c.field).startsWith('_') && c.kind !== 'number' && c.kind !== 'badge').slice(0, 2).map(c => c.field),
+        ...cols.filter(c => c.kind === 'number').slice(0, 1).map(c => c.field),
+        ...cols.filter(c => c.kind === 'badge' || (c.toneMap && Object.keys(c.toneMap).length)).slice(0, 1).map(c => c.field),
+      ]);
+      const secondary = col => {
+        const explicitlyStyled = overridesList.some(o => o?.target === `${node.id}::col.${col.field}` || o?.target === `${node.id}::th.${col.field}`
+          || (o?.semanticAnchor?.query === node.query && o.semanticAnchor.field === col.field));
+        return cols.length > 5 && !primaryFields.has(col.field) && !explicitlyStyled ? 'dsl-secondary-column' : undefined;
+      };
       const statusCol = cols.find((c) => c.kind === 'badge' || (c.toneMap && Object.keys(c.toneMap).length > 0));
       const statusValues = statusCol
         ? [...new Set(allRows.map((r) => r[statusCol.field]).filter((v) => v !== null && v !== undefined && v !== ''))]
@@ -1272,7 +1932,8 @@
         ? allRows.filter((r) => r[statusCol.field] === activeStatus)
         : allRows;
       const rows = searchQ
-        ? statusFiltered.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)))
+        ? statusFiltered.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)
+          || formatCellValue(qDef?.entity, col.field, r[col.field], col.kind).toLowerCase().includes(searchQ)))
         : statusFiltered;
       const rowActionsSpec = (node.rowActions || []).map((entry, idx) => {
         if (typeof entry === 'string' && entry.trim()) {
@@ -1298,12 +1959,6 @@
         const cap = findCapCommand(entry.formNode.command);
         return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
       });
-      const hasAnyAction = rowActionsSpec.some((a) => {
-        if (!a.command) return true;
-        const cap = findCapCommand(a.command);
-        return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
-      }) || visibleAutoForms.length > 0;
-
       const filterPills = statusValues.length >= 2 ? el('div', { class: 'dsl-filter-pills', role: 'group' }, [
         el('button', {
           type: 'button',
@@ -1325,7 +1980,13 @@
             value: ui.tableSearch.get(node.id) || '',
             placeholder: isEn ? 'Filter rows…' : '筛选关键词…',
             'aria-label': isEn ? 'Filter table' : '筛选表格',
-            onInput: (e) => { ui.tableSearch.set(node.id, e.target.value); render(); },
+            onInput: (e) => {
+              const position = e.target.selectionStart;
+              ui.tableSearch.set(node.id, e.target.value);
+              render();
+              const input = [...mount.querySelectorAll('[data-dsl-target]')].find(el => el.dataset.dslTarget === node.id)?.querySelector('.dsl-table-search');
+              if (input) { input.focus(); if (position !== null) input.setSelectionRange(position, position); }
+            },
           }),
           filterPills,
         ]),
@@ -1339,7 +2000,7 @@
           const cmds = [...collectNodeCommands(m?.content)].filter((cId) => isCommandAvailable(cId));
           if (!cmds.length) return false;
           return !qDef?.entity || cmds.some((cId) => findContractCommand(cId)?.effects?.some((e) => e.entity === qDef.entity));
-        }) || activeHoistedCreateNodes.find((m) => [...collectNodeCommands(m?.content)].some((cId) => isCommandAvailable(cId)));
+        });
         const ctaBtn = createNode ? el('button', {
           type: 'button',
           class: 'dsl-btn v-primary',
@@ -1353,7 +2014,7 @@
           el('div', { class: 'dsl-empty-title' }, node.emptyText || (isEn ? 'No records yet' : '暂无记录')),
           el('div', { class: 'dsl-empty-sub' }, ctaBtn
             ? (isEn ? 'Create the first record to kick off the workflow.' : '当前工作区为空，录入第一条记录即可开始业务流转。')
-            : (isEn ? 'Records visible to your current role will appear here.' : '当前身份暂无可处理的记录，等待相关角色录入后会自动同步。')),
+            : (isEn ? 'Records visible to your current role will appear here.' : '此处显示当前身份可见的记录。')),
           ctaBtn,
         ]), node.id, `Table · ${node.query}`);
       }
@@ -1361,10 +2022,10 @@
       const thead = applyOverrides(
         el('thead', {}, el('tr', {}, [
           ...cols.map((col) => applyOverrides(
-            el('th', { scope: 'col' }, col.label || col.field),
+            el('th', { scope: 'col', class: secondary(col) }, col.label || col.field),
             `${node.id}::th.${col.field}`, `Column Header · ${col.label || col.field}`, { query: node.query, field: col.field, part: `th.${col.field}` },
           )),
-          hasAnyAction && el('th', { scope: 'col', style: { textAlign: 'right' } }, isEn ? 'Actions' : '操作'),
+          el('th', { scope: 'col', class: 'dsl-action-column', style: { textAlign: 'right' } }, isEn ? 'Actions' : '操作'),
         ])),
         `${node.id}::header`, `Table Header · ${node.id}`, { query: node.query, part: 'header' },
       );
@@ -1374,21 +2035,26 @@
         for (const rule of node.rowToneWhen || []) {
           if (evalOp(r[rule.field], rule.op || 'eq', rule.value)) rowTone = rule.tone || 'warning';
         }
-        const trAttrs = {
-          class: ['dsl-row-clickable', rowTone ? `row-${rowTone}` : ''].filter(Boolean).join(' '),
-          onClick: (e) => {
-            if (e.target.closest('button, a, input, select, textarea, .dsl-row-actions')) return;
-            ui.overlay = {
+        const openDetail = () => {
+          ui.overlay = {
               kind: 'detail',
               title: `${labelFor('entities', qDef?.entity || '', qDef?.entity || (isEn ? 'Record' : '记录'))} #${r._id}`,
               subtitle: summarizeEntityRow(qDef?.entity, r),
               row: r,
               entityCtx: qDef?.entity || entityCtx,
               columns: cols,
+              tableId: node.id,
+              query: node.query,
               rowActions: rowActionsSpec,
               autoForms: visibleAutoForms,
-            };
-            render();
+          };
+          render();
+        };
+        const trAttrs = {
+          class: ['dsl-row-clickable', rowTone ? `row-${rowTone}` : ''].filter(Boolean).join(' '),
+          onClick: (e) => {
+            if (e.target.closest('button, a, input, select, textarea, .dsl-row-actions')) return;
+            openDetail();
           },
         };
         if (qDef?.entity && Number.isSafeInteger(r._id)) {
@@ -1412,6 +2078,7 @@
                 subtitle: entry.subtitle || '',
                 node: entry.formNode,
                 row: r,
+                query: node.query,
                 entityCtx: qDef?.entity || entityCtx,
               };
               render();
@@ -1422,7 +2089,7 @@
         return el('tr', trAttrs, [
           ...cols.map((col) => {
             const raw = r[col.field];
-            const display = formatCellValue(qDef?.entity, col.field, raw);
+            const display = formatCellValue(qDef?.entity, col.field, raw, col.kind);
             const rawStr = typeof raw === 'string' ? raw.trim() : '';
             const autoTone = {
               pending: 'warning', open: 'info', active: 'info', draft: 'neutral',
@@ -1436,11 +2103,15 @@
               : isCodeLike
                 ? el('span', { class: 'dsl-code-chip', 'data-aisep-field': col.field }, display)
                 : el('span', { 'data-aisep-field': col.field, class: col.kind === 'number' || typeof raw === 'number' ? 'dsl-mono' : '' }, display);
-            return applyOverrides(el('td', { class: (isBadgeCell || isCodeLike) ? 'dsl-cell-nowrap' : undefined }, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
+            const cls = [(isBadgeCell || isCodeLike) ? 'dsl-cell-nowrap' : '', secondary(col)].filter(Boolean).join(' ');
+            return applyOverrides(el('td', { class: cls || undefined }, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
           }),
-          hasAnyAction && el('td', {}, el('div', { class: 'dsl-row-actions' }, btns)),
+          el('td', { class: 'dsl-action-column' }, el('div', { class: 'dsl-row-actions' }, [
+            ...btns,
+            el('button', { type: 'button', class: 'dsl-btn v-ghost sz-sm', onClick: openDetail }, isEn ? 'Details' : '详情'),
+          ])),
         ]);
-      }) : [el('tr', {}, el('td', { colspan: cols.length + (hasAnyAction ? 1 : 0), style: { textAlign: 'center', color: 'var(--muted)', padding: '20px' } }, isEn ? 'No matching rows.' : '无匹配记录'))]);
+      }) : [el('tr', {}, el('td', { colspan: cols.length + 1, style: { textAlign: 'center', color: 'var(--muted)', padding: '20px' } }, isEn ? 'No matching rows.' : '无匹配记录'))]);
       return applyOverrides(el('div', { class: 'dsl-table-container' }, [toolbarEl, el('div', { class: 'dsl-table-wrap' }, el('table', { class: 'dsl-table' }, [thead, tbody]))]), node.id, `Table · ${node.query}`);
     }
 
@@ -1450,24 +2121,30 @@
       return applyOverrides(el('button', {
         type: 'button',
         class: `dsl-btn v-${node.triggerVariant || 'primary'}`,
-        onClick: () => { ui.overlay = { kind: node.type, title: node.title || node.triggerLabel, node: node.content, row, entityCtx }; render(); },
+        onClick: () => { ui.overlay = { kind: node.type, title: node.title || node.triggerLabel, node: node.content, row, query: queryForRow(row), entityCtx }; render(); },
       }, node.triggerLabel || node.title || 'Open'), node.id, `Trigger · ${node.triggerLabel || node.title}`);
     }
 
     if (node.type === 'form') {
-      const capCmd = findCapCommand(node.command);
-      if (!capCmd || capCmd.availability === 'unavailable' || capCmd.available === false) return null;
+      const available = isCommandAvailable(node.command, row);
+      const formKey = `${node.id}:${row?._id ?? 'root'}:r${row?._rev ?? 0}`;
+      const keepDraft = ui.dirtyForms.has(formKey) || ui.overlay?.node === node;
+      if (!available && !keepDraft) return null;
       const cmdDef = findContractCommand(node.command);
-      return renderFormControl(node, cmdDef, row, entityCtx);
+      return renderFormControl(node, cmdDef, row, entityCtx, available);
     }
 
     if (node.type === 'checkbox') {
       const capCmd = node.command ? findCapCommand(node.command) : null;
       if (node.command && (!capCmd || (row && Array.isArray(capCmd.ids) && !capCmd.ids.includes(row._id)))) return null;
       const checked = Boolean(row && node.field ? row[node.field] : false);
+      const checkboxDef = findContractCommand(node.command);
+      const checkboxInput = { ...(node.args || {}) };
+      if (checkboxDef?.target?.by && row?._id !== undefined) checkboxInput[checkboxDef.target.by] = row._id;
+      const unconfirmed = ui.unconfirmedActions.has(commandKey(node.command, coerceInputValues(checkboxDef, checkboxInput)));
       return applyOverrides(el('label', { class: 'dsl-checkbox' }, [
         el('input', {
-          type: 'checkbox', checked, disabled: ui.busy,
+          type: 'checkbox', checked, disabled: ui.busy || unconfirmed,
           onChange: () => {
             if (!node.command) return;
             const cmdDef = findContractCommand(node.command);
@@ -1501,20 +2178,25 @@
         : extraInputs.some((f) => f.required && f.default === undefined);
       const labelText = (node.labelField && row?.[node.labelField]) ? String(row[node.labelField]) : (node.label || labelFor('commands', node.command, node.command || 'Run'));
       const cls = ['dsl-btn', `v-${node.variant || 'secondary'}`, node.size ? `sz-${node.size}` : ''].filter(Boolean).join(' ');
+      const directInput = staticArgs ? { ...staticArgs } : {};
+      if (cmdDef?.target?.by && (row?._id !== undefined || latestTargetId !== undefined)) directInput[cmdDef.target.by] = row?._id ?? latestTargetId;
+      const unconfirmed = !needsPromptForm && ui.unconfirmedActions.has(commandKey(node.command, coerceInputValues(cmdDef, directInput)));
       return applyOverrides(el('button', {
         type: 'button',
         class: cls,
-        disabled: ui.busy || missingTarget,
+        disabled: ui.busy || missingTarget || unconfirmed,
         'data-aisep-command': node.command || undefined,
         onClick: () => {
           if (!node.command || missingTarget) return;
+          setBanner(null);
           if (needsPromptForm) {
             const targetRow = row || (latestTargetId !== undefined ? { _id: latestTargetId } : null);
             ui.overlay = {
               kind: row ? 'drawer' : 'modal',
               title: `${labelText}${targetRow?._id ? ` (#${targetRow._id})` : ''}`,
-              node: { id: `auto_form_${node.command}`, type: 'form', command: node.command, submitLabel: labelText },
+              node: { id: `auto_form_${node.id || node.command}`, type: 'form', command: node.command, submitLabel: labelText, ...(staticArgs && { presetInput: staticArgs }) },
               row: targetRow,
+              query: queryForRow(row),
               entityCtx,
             };
             render();
@@ -1550,11 +2232,12 @@
       const label = col?.label
         || (k === '_id' ? '#' : k === '_rev' ? (isEn ? 'Revision' : '数据版本') : k === '_createdBy' ? (isEn ? 'Created by' : '创建人') : k === '_createdAt' ? (isEn ? 'Created at' : '创建时间') : labelFor('fields', `${ov.entityCtx}.${k}`, k));
       const raw = r[k];
-      const formatted = formatCellValue(ov.entityCtx, k, raw);
+      const formatted = formatCellValue(ov.entityCtx, k, raw, col?.kind);
       const fSpec = ent?.fields?.find((f) => f.id === k);
       const valEl = (col?.kind === 'badge' || fSpec?.type === 'enum')
-        ? el('span', { class: `dsl-badge tone-${col?.toneMap?.[raw] || 'info'}` }, formatted)
-        : el('span', { class: typeof raw === 'number' ? 'dsl-mono' : '' }, formatted);
+        ? el('span', { class: `dsl-badge tone-${col?.toneMap?.[raw] || 'info'}`, 'data-aisep-field': k }, formatted)
+        : el('span', { class: typeof raw === 'number' ? 'dsl-mono' : '', 'data-aisep-field': k }, formatted);
+      if (col && ov.tableId) applyOverrides(valEl, `${ov.tableId}::col.${k}`, `Column · ${col.label || k}`, { query: ov.query, field: k, part: `col.${k}` });
       return el('div', { class: 'dsl-detail-item' }, [
         el('div', { class: 'dsl-detail-key' }, label),
         el('div', { class: 'dsl-detail-val' }, valEl),
@@ -1572,14 +2255,19 @@
           class: 'dsl-btn v-primary sz-sm',
           disabled: ui.busy,
           onClick: () => {
-            ui.overlay = { kind: 'drawer', title: btnLabel, subtitle: entry.subtitle || '', node: entry.formNode, row: r, entityCtx: ov.entityCtx };
+            ui.overlay = { kind: 'drawer', title: btnLabel, subtitle: entry.subtitle || '', node: entry.formNode, row: r, query: ov.query, entityCtx: ov.entityCtx };
             render();
           },
         }, btnLabel);
       }).filter(Boolean),
     ];
 
-    return el('div', { class: 'dsl-detail-body' }, [
+    const attrs = { class: 'dsl-detail-body' };
+    if (ov.entityCtx && Number.isSafeInteger(r._id)) {
+      attrs['data-aisep-entity'] = ov.entityCtx;
+      attrs['data-aisep-id'] = r._id;
+    }
+    return el('div', attrs, [
       rowsEl,
       actionBtns.length > 0 && el('div', { class: 'dsl-detail-actions' }, actionBtns),
     ]);
@@ -1593,14 +2281,19 @@
       : '';
     return el('div', {
       class: `dsl-overlay${ov.kind === 'modal' ? ' is-modal' : ''}`,
-      onClick: (e) => { if (e.target === e.currentTarget) { ui.overlay = null; render(); } },
+      onClick: (e) => { if (e.target === e.currentTarget) closeOverlay(); },
     }, el('div', { class: 'dsl-sheet' }, [
       el('div', { class: 'dsl-sheet-head' }, [
         el('div', {}, [
           el('h3', {}, ov.title || ''),
           ov.subtitle && el('div', { class: 'dsl-card-sub' }, ov.subtitle),
         ]),
-        el('button', { type: 'button', class: 'dsl-btn v-ghost sz-sm', onClick: () => { ui.overlay = null; render(); } }, '✕'),
+        el('button', { type: 'button', class: 'dsl-btn v-ghost sz-sm', 'aria-label': ov.kind === 'detail' ? (isEn ? 'Close details' : '关闭详情') : (isEn ? 'Close' : '关闭'), onClick: closeOverlay }, '✕'),
+      ]),
+      ui.banner && ui.banner.tone !== 'ok' && el('div', { class: 'dsl-inline-error', role: 'status', 'data-tone': ui.banner.tone }, [
+        el('span', {}, ui.banner.text),
+        readRetryButton(),
+        el('button', { type: 'button', class: 'dsl-toast-close', 'aria-label': isEn ? 'Dismiss' : '关闭提示', onClick: dismissBanner }, '✕'),
       ]),
       contextText && el('div', { class: 'dsl-sheet-context' }, [
         el('strong', {}, contextText),
@@ -1619,7 +2312,7 @@
       if (!n || typeof n !== 'object') return;
       if (n.type === 'table' && n.query) {
         const qDef = findContractQuery(n.query);
-        if (qDef?.entity) tableEntities.add(qDef.entity);
+        if (qDef?.entity && findCapQuery(n.query) && qDef.fields?.includes('_id')) tableEntities.add(qDef.entity);
       }
       for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(n[k])) n[k].forEach(findTables);
       for (const k of ['content', 'item']) if (n[k]) findTables(n[k]);
@@ -1721,6 +2414,14 @@
   }
 
   function render() {
+    deferredFocusRender = false;
+    // Native <details> updates `open` immediately, but delivers `toggle` later.
+    // A focus/read refresh can render between those events, so capture the live
+    // state before constructing the replacement tree.
+    for (const detail of mount.querySelectorAll('.dsl-summary-disclosure[data-summary-id]')) {
+      const id = detail.dataset.summaryId;
+      if (detail.open) ui.expandedSummaries.add(id); else ui.expandedSummaries.delete(id);
+    }
     const theme = presentation.theme || {};
     const views = visibleViews();
     const subsystems = resolveSubsystems(views);
@@ -1743,15 +2444,16 @@
       'data-preset': theme.preset || 'clean-saas',
     }), 'app::shell', isEn ? 'App Canvas' : '应用画布背景');
 
-    const toastEl = ui.banner
+    const toastEl = ui.banner && !(ui.overlay && ui.banner.tone !== 'ok')
       ? el('div', { class: 'dsl-toast', role: 'status', 'data-tone': ui.banner.tone }, [
           el('span', { class: 'dsl-toast-dot', 'aria-hidden': 'true' }, ui.banner.tone === 'ok' ? '✓' : '!'),
           el('span', { class: 'dsl-toast-text' }, ui.banner.text),
+          readRetryButton(),
           el('button', {
             type: 'button',
             class: 'dsl-toast-close',
             'aria-label': isEn ? 'Dismiss' : '关闭提示',
-            onClick: () => { setBanner(null); render(); },
+            onClick: dismissBanner,
           }, '✕'),
         ])
       : null;
@@ -1780,9 +2482,11 @@
         headerEl.style.setProperty('--accent-ink', titleEl.style.color);
       }
     }
-    const contentEl = activeView
-      ? (renderNode(cleanedRoot) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
-      : el('div', { class: 'dsl-empty' }, isEn ? 'No visible views.' : '暂无可见页面。');
+    const contentEl = capsUnavailable
+      ? readProblem('error', isEn ? 'Current access and data could not be read.' : '无法读取当前权限和数据。')
+      : activeView
+        ? (renderNode(cleanedRoot) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
+        : el('div', { class: 'dsl-empty' }, isEn ? 'No visible views.' : '暂无可见页面。');
 
     const markChar = String(brandName || 'A').trim().slice(0, 1).toUpperCase();
 
@@ -1860,13 +2564,60 @@
       appWrap.appendChild(el('main', { class: 'dsl-shell-single' }, [topNav, headerEl, contentEl]));
     }
 
+    const actionNotice = unconfirmedActionNotice();
+    if (actionNotice) appWrap.prepend(actionNotice);
     const overlayEl = renderOverlay();
     const roots = [appWrap, toastEl, overlayEl].filter(Boolean);
     mount.replaceChildren(roots.length > 1 ? el('div', {}, roots) : appWrap);
   }
 
-  refreshAll().catch((err) => {
-    setBanner({ tone: 'danger', text: formatError(err) });
+  function renderPreservingFocus() {
+    const active = document.activeElement;
+    const id = active && mount.contains(active) ? active.id : '';
+    const table = active?.matches?.('.dsl-table-search') ? active.closest('[data-dsl-target]')?.dataset.dslTarget : '';
+    const summary = active?.matches?.('summary') ? active.closest('.dsl-summary-disclosure')?.dataset.summaryId : '';
+    const selection = typeof active?.selectionStart === 'number'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    render();
+    const next = id ? document.getElementById(id) : table
+      ? [...mount.querySelectorAll('[data-dsl-target]')].find(node => node.dataset.dslTarget === table)?.querySelector('.dsl-table-search')
+      : summary ? [...mount.querySelectorAll('.dsl-summary-disclosure[data-summary-id]')]
+        .find(node => node.dataset.summaryId === summary)?.querySelector('summary') : null;
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (selection && typeof next.setSelectionRange === 'function') {
+      try { next.setSelectionRange(...selection); } catch { /* Input type has no selection. */ }
+    }
+  }
+
+  function refreshOnReturn() {
+    if (!capsLoaded || ui.refreshing || ui.busy || document.visibilityState !== 'visible') return;
+    refreshAll({ preserveFocus: true }).catch((err) => {
+      ui.recovery ||= { kind: 'read' };
+      setBanner(recoveryBanner(ui.recovery));
+      renderPreservingFocus();
+    });
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if (mount.contains(event.target)) pointerDownInMount = true;
+  }, true);
+  function finishPointer() {
+    pointerDownInMount = false;
+    // The sandbox form bridge schedules its fallback submit in the click
+    // task. Let that task run before replacing its still-connected form.
+    if (deferredFocusRender) setTimeout(() => setTimeout(() => {
+      if (!pointerDownInMount && deferredFocusRender) renderPreservingFocus();
+    }, 0), 0);
+  }
+  document.addEventListener('pointerup', finishPointer, true);
+  document.addEventListener('pointercancel', finishPointer, true);
+  window.addEventListener('blur', finishPointer);
+  window.addEventListener('focus', refreshOnReturn);
+  document.addEventListener('visibilitychange', refreshOnReturn);
+
+  refreshAll().catch(() => {
+    ui.recovery ||= { kind: 'read' };
+    setBanner(recoveryBanner(ui.recovery));
     render();
   });
 })();

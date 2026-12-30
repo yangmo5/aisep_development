@@ -109,7 +109,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     host.append(tools, node('p', tr('确认需求后，原型会显示在这里。','Your prototype will appear here once the requirements are clear.'), 'kernel-empty'));
     return {};
   }
-  const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
+  const isZh = () => Boolean(tr(true,false)), stored = `aisep.kernel.actor.${project}`;
   const drafts = trialDrafts(project,kernel,sessionStorage);
   const { contract } = preview ?? current;
   let labels = (preview ?? current).labels;
@@ -117,10 +117,13 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   // only parameters, never a second copy of the business records.
   const filtered=new Map(contract.queries.filter(q=>q.input?.length).map(q=>[q.id,q.entity]));
   const readFor=new Map();
-  const term = (group, id) => displayTerm(labels,group,id,zh,displayTerm(current.labels,group,id,zh,label(id,zh)));
+  const term = (group, id) => {
+    const zh = isZh();
+    return displayTerm(labels,group,id,zh,displayTerm(current.labels,group,id,zh,label(id,zh)));
+  };
   const titleFor = id => {
     const role = id.replace(/-\d+$/u,'');
-    return trialIdentity(term('roles',role),id,zh);
+    return trialIdentity(term('roles',role),id,isZh());
   };
   const tools = node('div', null, 'kernel-tools');
   const actor = node('select');
@@ -169,14 +172,21 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       pickTip.style.top = `${Math.round(tipTop)}px`;
     }
   }
-  let frame, reference, picking = false, destroyed = false, pending = false, captureSeq = 1;
+  let frame, frameCover, readyTimer, frameReady = false, frameRevealed = false, interacted = false, initialReads = 0;
+  let reference, picking = false, destroyed = false, pending = false, captureSeq = 1;
   const pendingCaptures = new Map();
+  const pendingPickChecks = new Map();
   function clearCaptures(reason = 'CANCELLED') {
     for (const entry of pendingCaptures.values()) {
       clearTimeout(entry.timer);
       entry.reject(new Error(reason));
     }
     pendingCaptures.clear();
+    for (const entry of pendingPickChecks.values()) {
+      clearTimeout(entry.timer);
+      entry.resolve(false);
+    }
+    pendingPickChecks.clear();
   }
   const locator = trialLocator({kernel, tr, term, actor:()=>actor.value,
     send:data=>frame.contentWindow.postMessage(data,'*'), say:text=>{notice.textContent=text;}});
@@ -194,19 +204,48 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   }
   function load() {
     if (destroyed) return;
+    clearTimeout(readyTimer);
+    frame?.remove();
+    frame = null;
+    // Hide the old surface before notifying React. This closes the synchronous
+    // gap during an identity switch, when the old frame is no longer current.
+    frameCover?.remove();
+    frameCover = node('div', tr('正在准备原型…','Preparing prototype…'), 'kernel-frame-loading');
+    frameCover.setAttribute('role', 'status');
+    frameCover.dataset.testid = 'kernel-frame-loading';
+    host.append(frameCover);
+    frameReady = frameRevealed = interacted = false;
+    initialReads = 0;
     onFrameState?.('loading');
     clearCaptures('RELOADED');
     locator.reset();
     toggle(false);
     setReference(null);
     readFor.clear();
-    frame?.remove();
     frame = node('iframe');
     frame.dataset.kernelFrame = session;
     frame.title = tr('试用原型','Trial prototype');
     frame.sandbox = 'allow-scripts';
+    frame.tabIndex = -1;
+    frame.setAttribute('aria-hidden', 'true');
     frame.src = base + '/kernel-frame?session=' + encodeURIComponent(session);
-    host.append(frame);
+    host.insertBefore(frame, frameCover);
+  }
+  function revealWhenReady(source) {
+    clearTimeout(readyTimer);
+    if (!frameReady || frameRevealed || initialReads) return;
+    // Chrome may report the sandbox document ready before its input surface
+    // receives pointer events. Keep the page covered through the initial
+    // authorized reads and the subsequent rendering interval.
+    readyTimer = setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (destroyed || source !== frame?.contentWindow || initialReads || frameRevealed) return;
+      frameRevealed = true;
+      frame.removeAttribute('aria-hidden');
+      frame.removeAttribute('tabindex');
+      frameCover?.remove();
+      frameCover = null;
+      onFrameState?.('ready');
+    })), 500);
   }
   function restoreDrafts(source, owner) {
     source.postMessage({type:'aisep:restore',entries:drafts.entries(owner)},'*');
@@ -228,7 +267,12 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       if (!active()) return;
       restoreDrafts(source,owner);
       locator.ready();
-      onFrameState?.('ready');
+      frameReady = true;
+      revealWhenReady(source);
+      return;
+    }
+    if (type === 'aisep:interaction') {
+      if (frameRevealed && !picking) interacted = true;
       return;
     }
     if (type === 'aisep:pick-hover') {
@@ -240,6 +284,13 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       pendingCaptures.delete(seq);
       clearTimeout(entry.timer);
       entry.resolve(event.data);
+      return;
+    }
+    if (type === 'aisep:pick-check-result' && pendingPickChecks.has(seq)) {
+      const entry = pendingPickChecks.get(seq);
+      pendingPickChecks.delete(seq);
+      clearTimeout(entry.timer);
+      entry.resolve(event.data.valid === true);
       return;
     }
     if (type === 'aisep:located') return locator.result(event.data);
@@ -258,7 +309,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
             actor: actor.value,
             session,
             uiElement,
-            quote: uiElementQuote(uiElement, zh),
+            quote: uiElementQuote(uiElement, isZh()),
           });
         }
         return;
@@ -266,15 +317,23 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       try {
         const read=readFor.get(`${entity}:${id}`);
         const ref = await request('select', { entity, id, ...(read && {read}) });
-        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh, labels), ...(uiElement && { uiElement }) });
+        if (active()) setReference({ ...ref, quote: recordLabel(ref, isZh(), labels), ...(uiElement && { uiElement }) });
       } catch (e) { if (active()) notice.textContent = e.message; }
       return;
     }
     if (type !== 'aisep:request' || !Number.isSafeInteger(seq) || !['caps','query','command'].includes(method)) return;
     const respond = result => { if (active()) source.postMessage({ type:'aisep:response', seq, ...result }, '*'); };
+    // Nothing in a covered loading frame can have been initiated by an
+    // interaction with this frame. Do not forward its early business writes.
+    if (method === 'command' && !frameRevealed) return respond({ code:'UI_NOT_READY' });
     if (method === 'command' && picking) return respond({ code:'PICKING' });
+    // The injected form agent observes actual input; an arbitrary script can
+    // forge its signal, so this is not a security or authorization boundary.
+    if (method === 'command' && !interacted) return respond({ code:'UI_INTERACTION_REQUIRED' });
     const requestId = crypto.randomUUID();
     const isCommand = method === 'command';
+    const loadingRead = !isCommand && !frameRevealed;
+    if (loadingRead) { initialReads++; clearTimeout(readyTimer); }
     const finish = isCommand && drafts.submit(owner,id,input,formDraftScope ? requestId : undefined);
     if (isCommand) inFlightCommands.add(requestId);
     try {
@@ -297,7 +356,10 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
         ? queryActorAliases(contract, id, value.rows, actorNames) : undefined;
       respond(value.status && value.status !== 'ok' ? { code: value.code } : { value, ...(actorAliases && { actorAliases }) });
     } catch (e) { respond({ code: e.code || 'HOST_UNAVAILABLE' }); }
-    finally { if (isCommand) inFlightCommands.delete(requestId); }
+    finally {
+      if (isCommand) inFlightCommands.delete(requestId);
+      if (loadingRead && active()) { initialReads--; revealWhenReady(source); }
+    }
   }
   async function apply(method, confirmed = false, extra = {}) {
     if (pending) return;
@@ -319,7 +381,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     tools.hidden = true;
     tools.append(actor);
   } else tools.append(node('span', tr('试用身份','Try as')), actor, select);
-  let showReset;
+  let showReset, refreshImpact;
   host.append(tools);
   if (preview) {
     const banner = node('section', null, 'kernel-impact');
@@ -374,6 +436,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
         return line;
       }
       renderImpact();
+      refreshImpact = renderImpact;
       actor.addEventListener('change',renderImpact);
       banner.append(changes);
     }
@@ -416,8 +479,18 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     refreshLabels(next) {
       labels=next;
       for (const option of actor.options) option.text=titleFor(option.value);
+      refreshImpact?.();
     },
     reference: () => reference,
+    validatePickedElement(token) {
+      if (destroyed || !frame?.contentWindow || !token) return Promise.resolve(false);
+      const seq = captureSeq++;
+      return new Promise(resolve => {
+        const timer = setTimeout(() => { pendingPickChecks.delete(seq); resolve(false); }, 3000);
+        pendingPickChecks.set(seq, { resolve, timer });
+        frame.contentWindow.postMessage({ type:'aisep:pick-check', seq, token }, '*');
+      });
+    },
     capture(rect = null) {
       if (destroyed || !frame?.contentWindow) return Promise.reject(new Error('FRAME_UNAVAILABLE'));
       const seq = captureSeq++;
@@ -436,6 +509,6 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       if (picking) toggle(false);
       locator.locate(ref);
     },
-    destroy() { destroyed = true; clearCaptures('DESTROYED'); window.removeEventListener('message', receive); host.remove(); },
+    destroy() { destroyed = true; clearTimeout(readyTimer); clearCaptures('DESTROYED'); window.removeEventListener('message', receive); host.remove(); },
   };
 }

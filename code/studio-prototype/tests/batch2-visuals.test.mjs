@@ -7,6 +7,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformSync } from 'esbuild'
 import { resolveVisualModel } from '../src/kernel-visual-model.mjs'
+import { buildVisualModel } from '../../server/core/kernel-visual-model.mjs'
 import { buildSwimlane, normalizeBlackboard } from '../src/kernel-swimlane.mjs'
 import { diffPerspectives, fetchPerspective } from '../src/kernel-perspective.mjs'
 
@@ -75,7 +76,7 @@ function sampleSpecs() {
       number: 2,
       contract: nextContract,
       labels,
-      aiDefaults: [{ id: 'def-empty', label: '禁止空标题', summary: '提交时自动拦截空内容', ruleRefs: ['commands.create'], reversible: true, active: true }],
+      aiDefaults: [{ id: 'def-reviewer', label: '审核员直接公开', summary: '审核员提交后直接公开', ruleRefs: ['commands.create'], reversible: true, active: true, ruleOriginVerified: true }],
       verification: {
         aligned: true, passed: 2, total: 2, disagreements: [],
         actions: [{ group: 'commands', id: 'create', role: 'reviewer', success: 1 }],
@@ -86,7 +87,8 @@ function sampleSpecs() {
 
 test('resolveVisualModel derives permission matrix, state machine and AI defaults cleanly in zh and en', () => {
   const { previous, spec } = sampleSpecs()
-  const zhVm = resolveVisualModel({ kernel: { current: spec }, spec, previous, zh: true })
+  const entry = { owner: { text: '作者可删除自己的记录' }, turn: { text: '作者可删除自己的记录' } }
+  const zhVm = resolveVisualModel({ kernel: { current: spec }, spec, previous, entry, zh: true })
   assert.equal(zhVm.permissionMatrix.roles.length, 2)
   assert.equal(zhVm.permissionMatrix.columns.length, 4)
 
@@ -118,6 +120,45 @@ test('resolveVisualModel derives permission matrix, state machine and AI default
   const matrixEn = renderToStaticMarkup(React.createElement(KernelRuleMatrix, { matrix: enVm.permissionMatrix, t: en }))
   assert.match(matrixEn, /Permission &amp; visibility matrix.*Owner.*Allow.*Deny/s)
   assert.doesNotMatch(matrixEn, /成员|审核员|提交|查看列表/)
+})
+
+test('visual-model fallback attributes only supported user wording, answers and verified active defaults', () => {
+  const { previous, spec } = sampleSpecs()
+  const cell = (working, entry, operation = 'create') =>
+    resolveVisualModel({ kernel: { current: working }, spec: working, previous, entry, zh: true })
+      .permissionMatrix.cells.find((item) => item.roleId === 'reviewer' && item.opId === operation)
+  const unverified = structuredClone(spec)
+  delete unverified.aiDefaults[0].ruleOriginVerified
+
+  // An operation reference alone does not establish that a suggestion caused it.
+  assert.equal(cell(unverified).decisionAxis, 'inferred')
+  assert.deepEqual(cell(unverified).sourceQuotes, ['成员提交后需审核'])
+  assert.equal(cell(unverified, { owner: { text: '成员提交后需审核' } }).decisionAxis, 'wording')
+  assert.equal(cell(unverified, { owner: { status: 'blocked', text: '成员提交后需审核' } }).decisionAxis, 'inferred')
+  assert.equal(cell(unverified, { turn: { answers: [{ text: '成员提交后需审核' }] } }).decisionAxis, 'answer')
+  assert.equal(cell(spec).decisionAxis, 'ai_default')
+
+  const inactive = structuredClone(spec)
+  inactive.aiDefaults[0].active = false
+  assert.equal(cell(inactive).decisionAxis, 'inferred')
+  const bareReference = structuredClone(spec)
+  bareReference.aiDefaults[0].ruleRefs = ['create']
+  assert.equal(cell(bareReference).decisionAxis, 'inferred')
+  const pending = structuredClone(unverified)
+  pending.contract.gaps = [{ sources: ['s1'] }]
+  assert.equal(cell(pending).decisionAxis, 'pending')
+
+  for (const [working, entry] of [
+    [unverified, undefined],
+    [unverified, { owner: { text: '成员提交后需审核' } }],
+    [unverified, { owner: { status: 'blocked', text: '成员提交后需审核' } }],
+    [unverified, { turn: { answers: [{ text: '成员提交后需审核' }] } }],
+    [spec, undefined], [inactive, undefined], [bareReference, undefined], [pending, undefined],
+  ]) {
+    const server = buildVisualModel({ spec: working, previous, turns: [entry?.owner, entry?.turn].filter(Boolean), aiDefaults: working.aiDefaults })
+      .permissionMatrix.cells.find((item) => item.roleId === 'reviewer' && item.columnId === 'create')
+    assert.equal(cell(working, entry).decisionAxis, server.decisionAxis)
+  }
 })
 
 test('swimlane compiles dynamic variant workflows without fixed 5-stage SDLC slots', () => {
@@ -311,19 +352,31 @@ test('fetchPerspective uses /api/kernel/:pid/perspective when available, falls b
 test('User Mode removes manual mode chips, shows optional strategy hint, and PlanCard defaults countdown off', () => {
   const { spec } = sampleSpecs()
   const baseProps = {
-    p: { id: 'p1', drafts: {}, inFlight: { requestId: 'r1', owner: 'start', startedAt: Date.now(), text: '做一个工具' } },
+    p: { id: 'p1', drafts: {}, inFlight: { requestId: 'r1', owner: 'start', startedAt: Date.now(), text: '做一个工具',
+      requestScope: { session:'s1', actor:'start', working:null, previewRequestId:null } } },
     model: { kernel: { current: spec }, turns: [], steps: [{ key: 'intake' }, { key: 'draft' }], revokeDefault: async () => ({ ok: true }), abortRequest: () => {} },
     t: zh,
     en: false,
   }
   const userHtml = renderToStaticMarkup(React.createElement(KernelConversation, { ...baseProps, developer: false }))
-  assert.match(userHtml, /暂停等待/)
+  assert.match(userHtml, /停止生成/)
   assert.match(userHtml, /查看进展（2 步）/)
   assert.doesNotMatch(userHtml, /阶段记录/)
   assert.doesNotMatch(userHtml, /k-thinking-modes|data-mode="grill-me"|data-mode="plan"|data-mode="boost"/)
 
   const devHtml = renderToStaticMarkup(React.createElement(KernelConversation, { ...baseProps, developer: true }))
   assert.match(devHtml, /阶段记录/)
+  assert.match(devHtml, /停止生成/)
+  const pendingPlanHtml = renderToStaticMarkup(React.createElement(KernelConversation, {
+    ...baseProps, p:{ ...baseProps.p, inFlight:{ ...baseProps.p.inFlight, actionKind:'approvePlan' } },
+  }))
+  assert.match(pendingPlanHtml, /暂停等待/)
+  assert.doesNotMatch(pendingPlanHtml, /停止生成/)
+  const pausedPlanHtml = renderToStaticMarkup(React.createElement(KernelConversation, {
+    ...baseProps, p:{ ...baseProps.p, inFlight:{ ...baseProps.p.inFlight, actionKind:'approvePlan', waitPaused:true } },
+  }))
+  assert.match(pausedPlanHtml, /服务器可能仍在处理，完成后会显示结果/)
+  assert.doesNotMatch(pausedPlanHtml, /已停止本地等待/)
 
   // In User Mode, AI defaults fold into the collapsed understanding-pill capsule and internal strategy hints stay out of user chat.
   const idleUser = renderToStaticMarkup(React.createElement(KernelConversation, {

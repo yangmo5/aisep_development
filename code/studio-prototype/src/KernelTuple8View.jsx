@@ -3,6 +3,7 @@ import {
   CheckCircle, Code, Cube, Database, FileText, Gauge, GitBranch, Layout, ShieldCheck, Trash, Users, WarningCircle,
 } from '@phosphor-icons/react'
 import { api, base } from './kernel-client.mjs'
+import { stabilityReceiptView } from './kernel-stability-receipt.mjs'
 import './kernel-tuple8.css'
 
 function countPrimitives(presentation) {
@@ -51,6 +52,7 @@ export function KernelTuple8View({ context }) {
   const contract = spec.contract || {}
   const pres = spec.presentation || null
   const receipt = spec.stabilityReceipt || null
+  const stability = stabilityReceiptView(receipt, t)
 
   const roles = Array.isArray(contract.roles) ? contract.roles : []
   const entities = Array.isArray(contract.entities) ? contract.entities : []
@@ -64,7 +66,7 @@ export function KernelTuple8View({ context }) {
   const views = Array.isArray(pres?.views) ? pres.views : []
   const overrides = Array.isArray(pres?.overrides) ? pres.overrides : []
 
-  const [selected, setSelected] = useState('P')
+  const [selected, setSelected] = useState(commands.length ? 'C' : 'S')
   const [removing, setRemoving] = useState(null)
 
   const primitiveCounts = useMemo(() => countPrimitives(pres), [pres])
@@ -123,7 +125,7 @@ export function KernelTuple8View({ context }) {
       count: invariants.length,
       Icon: ShieldCheck,
       tone: 'amber',
-      summary: invariants.length ? invariants.map((i) => i.id).slice(0, 2).join(' · ') : t('字段约束内置于命令', 'Checked in commands'),
+      summary: invariants.length ? invariants.map((i) => i.id).slice(0, 2).join(' · ') : t('未记录不变量', 'No invariants recorded'),
     },
     {
       key: 'K',
@@ -133,7 +135,7 @@ export function KernelTuple8View({ context }) {
       tone: qualityContracts.length ? 'indigo' : 'slate',
       summary: qualityContracts.length
         ? qualityContracts.map((k) => `${k.metric} ${k.operator} ${k.target}${k.unit}`).slice(0, 2).join(' · ')
-        : t('交付时启用基线延迟/错误率实测', 'Baseline runtime probes on delivery'),
+        : t('未记录质量契约', 'No quality contracts recorded'),
     },
     {
       key: 'A',
@@ -141,7 +143,7 @@ export function KernelTuple8View({ context }) {
       count: scenarios.length,
       Icon: CheckCircle,
       tone: 'green',
-      summary: t(`${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} 步可执行验证`, `${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} executable steps`),
+      summary: t(`${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} 步场景预期`, `${scenarios.reduce((n, s) => n + (s.steps?.length || 0), 0)} expected scenario steps`),
     },
     {
       key: 'P',
@@ -164,11 +166,13 @@ export function KernelTuple8View({ context }) {
           <code>M = ⟨ R, S, C, Q, I, K, A, P ⟩</code>
         </div>
         <div className="kt8-formula-meta">
-          <span className="kt8-chip">Schema: {contract.version || 'rdl-k/1'}</span>
+          <span className="kt8-chip">Schema: {contract.version || t('未记录', 'Not recorded')}</span>
           <span className="kt8-chip">V{spec.number}</span>
           <span className="kt8-chip">{t(`原话溯源 ${sources.length}`, `${sources.length} sources`)}</span>
           {pres?.theme?.preset && <span className="kt8-chip accent">Theme: {pres.theme.preset}</span>}
-          <span className="kt8-chip ok">{gaps.length === 0 ? t('编译通过 · 0 诊断阻断', 'Compiled · 0 Diagnostics') : t(`待落实诊断 ${gaps.length}`, `${gaps.length} Diagnostics`)}</span>
+          <span className="kt8-chip">{Array.isArray(contract.gaps)
+            ? t(`记录的诊断缺口 ${gaps.length} 项`, `${gaps.length} recorded diagnostic gaps`)
+            : t('诊断缺口未记录', 'Diagnostic gaps not recorded')}</span>
         </div>
       </div>
 
@@ -316,7 +320,7 @@ export function KernelTuple8View({ context }) {
           <div className="kt8-section">
             <h3><code>I</code> · {t(`全局不变量（${invariants.length} 条）`, `Global Invariants (${invariants.length})`)}</h3>
             {invariants.length === 0 ? (
-              <p className="kt8-muted">{t('当前契约未单独声明跨实体全局不变量（字段下限与状态约束已内联到 E 字段定义及 C 命令守卫中）。', 'No standalone cross-entity invariants declared (field bounds & state guards are enforced inline in E and C).')}</p>
+              <p className="kt8-muted">{t('当前契约没有记录单独的不变量。字段约束和命令守卫请查看 S 与 C 的具体内容。', 'No separate invariants are recorded in this contract. See S and C for recorded field constraints and command guards.')}</p>
             ) : (
               <div className="kt8-cards-list">
                 {invariants.map((inv) => (
@@ -336,8 +340,8 @@ export function KernelTuple8View({ context }) {
             {qualityContracts.length === 0 ? (
               <p className="kt8-muted">
                 {t(
-                  '当前版本未显式声明自定义质量契约 k = ⟨m, ⋈, θ, η⟩。独立交付验收时将自动采集真实 HTTP 延迟、冷启动时间、5xx 错误率与权限隔离通过率基线。',
-                  'No custom quality contracts declared. Delivery acceptance automatically measures baseline HTTP latency, cold start, 5xx error rate, and auth isolation.',
+                  '当前版本未记录质量契约。判断 K 是否达标需要在目标实现和运行条件下测量。',
+                  'No quality contracts are recorded for this version. Assessing K requires measurements on the target implementation under its operating conditions.',
                 )}
               </p>
             ) : (
@@ -376,10 +380,10 @@ export function KernelTuple8View({ context }) {
                       <li key={idx}>
                         <code>{st.actor?.id || 'actor'} ({(st.actor?.roles || []).join(',')})</code>
                         {' → '}
-                        <strong>{st.command ? `cmd:${st.command}` : `query:${st.query}`}</strong>
+                        <strong>{st.command ? `cmd:${st.command}` : st.query ? `query:${st.query}` : t('动作未记录', 'Action not recorded')}</strong>
                         {' '}
-                        <span className={`kt8-chip ${st.expect?.status === 'ok' ? 'ok' : 'warn'}`}>
-                          expect: {st.expect?.status || 'ok'}{st.expect?.code ? ` (${st.expect.code})` : ''}
+                        <span className={`kt8-chip ${st.expect?.status === 'ok' ? 'ok' : st.expect?.status ? 'warn' : ''}`}>
+                          expect: {st.expect?.status || t('未记录', 'Not recorded')}{st.expect?.code ? ` (${st.expect.code})` : ''}
                         </span>
                       </li>
                     ))}
@@ -412,12 +416,12 @@ export function KernelTuple8View({ context }) {
                   ))}
                 </div>
 
-                {receipt && (
-                  <div className="kt8-receipt">
+                {stability && (
+                  <div className="kt8-receipt" data-testid="tuple8-stability-receipt" data-verdict={stability.verdict}>
                     <ShieldCheck size={15} aria-hidden="true" />
-                    <span>{receipt.passed !== false ? t('稳定性闸门 PASS', 'Stability Gate PASS') : t('稳定性异常', 'Gate Failed')}</span>
-                    {receipt.frozenScope && <span>· {t(`冻结保护 ${receipt.frozenScope.count ?? 0} 节点`, `Frozen: ${receipt.frozenScope.count ?? 0}`)}</span>}
-                    {receipt.overridesSurvived != null && <span>· {t(`样式记忆存活 ${receipt.overridesSurvived}`, `Overrides survived: ${receipt.overridesSurvived}`)}</span>}
+                    <span>{stability.label}</span>
+                    {stability.frozenText && <span>· {stability.frozenText}</span>}
+                    {stability.styleText && <span>· {stability.styleText}</span>}
                   </div>
                 )}
 

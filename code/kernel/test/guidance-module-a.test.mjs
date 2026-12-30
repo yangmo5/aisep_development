@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  GUIDANCE_PROJECTION_REVISION,
   formatContractGuidance,
   formatUiGuidance,
   formatVerificationGuidance,
@@ -15,7 +16,7 @@ import { generateContract, generateUi } from '../gen/pipeline.mjs';
 import { compileLargeColdStart } from '../gen/cold-start-decomposer.mjs';
 import { publicInput, verifyExpectations } from '../gen/expectation.mjs';
 import { generateNativePresentation, reconcileCanonicalEntityViews } from '../gen/presentation-gen.mjs';
-import { deriveDeterministicFkSubsystems, deriveFallbackPresentation, validatePresentation } from '../dsl/presentation.mjs';
+import { deriveDeterministicFkSubsystems, deriveFallbackPresentation, validatePresentation, walkPresentationNode } from '../dsl/presentation.mjs';
 import { reviseContractForAlignment } from '../gen/plan-and-revise.mjs';
 import { checked, materialize, receive } from '../gen/contract-helpers.mjs';
 import { createMeter } from '../gen/usage.mjs';
@@ -25,6 +26,7 @@ import { tempFile } from './database.mjs';
 function makeSampleGuidancePack(overrides = {}) {
   return {
     schema: 'aisep-guidance-pack/1',
+    projectionRevision: GUIDANCE_PROJECTION_REVISION,
     round: 0,
     specNumber: 0,
     packHash: 'abc123',
@@ -34,8 +36,8 @@ function makeSampleGuidancePack(overrides = {}) {
         { sourceId: 'enterprise_workflow_app', text: '核实终态记录是否禁止再次编辑' },
       ],
       contractRules: [
-        { sourceId: 'security_review', kind: 'boundary', text: '双盲复核：两人提交前互不可见且禁止重复提交。' },
-        { sourceId: 'enterprise_workflow_app', kind: 'rule', text: '状态流转须带显式 guard，终态锁定禁止回退。' },
+        { sourceId: 'security_review', kind: 'engineering-method', provenance: { id: 'visibility', version: '1', hash: 'test' }, text: '若用户确定双盲复核，按约定的查看范围核对各参与人。' },
+        { sourceId: 'enterprise_workflow_app', kind: 'engineering-method', provenance: { id: 'transition', version: '1', hash: 'test' }, text: '按已确定的角色和状态检查流转，拒绝后读回不变。' },
       ],
       verificationChecks: [
         { sourceId: 'security_review', kind: 'boundary', text: '验证第二人未提交前不可读第一人结果，拒绝后读回不变。' },
@@ -153,7 +155,7 @@ test('guidance-prompt formatters stay empty when absent and strictly enforce cha
   const v = formatVerificationGuidance(pack);
   const u = formatUiGuidance(pack);
 
-  assert.match(c, /L1原话 > L2实答 > L3工程指导 > L4默认补全/u);
+  assert.match(c, /后续明确改口只替代其适用范围/u);
   assert.match(c, /双盲复核/u);
   assert.ok(c.length > 0 && c.length <= 900);
   assert.ok(w.length > 0 && w.length <= 300);
@@ -163,7 +165,7 @@ test('guidance-prompt formatters stay empty when absent and strictly enforce cha
 
   // Oversized inputs remain strictly within budgets
   const huge = makeSampleGuidancePack({
-    contractRules: Array.from({ length: 20 }, (_, i) => ({ sourceId: `r${i}`, kind: 'rule', text: `边界规则_${i}_` + '甲'.repeat(80) })),
+    contractRules: Array.from({ length: 20 }, (_, i) => ({ sourceId: `r${i}`, kind: 'engineering-method', provenance: { id: `r${i}`, version: '1', hash: 'test' }, text: `边界规则_${i}_` + '甲'.repeat(80) })),
     verificationChecks: Array.from({ length: 20 }, (_, i) => ({ sourceId: `v${i}`, kind: 'boundary', text: `验收边界_${i}_` + '乙'.repeat(80) })),
     uiHints: {
       navigationHint: 'sidebar',
@@ -176,7 +178,7 @@ test('guidance-prompt formatters stay empty when absent and strictly enforce cha
       layoutGuidelines: Array.from({ length: 10 }, (_, i) => `布局规范_${i}_` + '丙'.repeat(80)),
     },
   });
-  assert.ok(formatContractGuidance(huge).length <= 900);
+  assert.ok(formatContractGuidance(huge).length > 0 && formatContractGuidance(huge).length <= 900);
   assert.ok(formatWavePlanGuidance(huge).length <= 300);
   assert.ok(formatVerificationGuidance(huge).length <= 900);
   assert.ok(formatUiGuidance(huge).length <= 500);
@@ -284,6 +286,8 @@ test('pipeline.mjs stays < 900 lines, fixes NO_PRESENTATION on CONTRACT_REALIGNE
   const expCall = seenCalls.find((c) => c.stage === 'expectation');
   assert.match(contractCall.prompt, /项目工程指导 T_p/u);
   assert.match(expCall.prompt, /验收重点指导 T_p/u);
+  assert.match(expCall.prompt, /共享工程指导.*独立业务预期/u);
+  assert.doesNotMatch(expCall.prompt, /验证第二人未提交前不可读第一人结果/u);
   assert.deepEqual(
     Object.keys(publicInput(initialContract, initialContract.sources)).sort(),
     ['commands', 'entities', 'queries', 'roles', 'sources'],
@@ -508,8 +512,13 @@ test('native UI deterministic base + viewDirection + L3 shell locking eliminates
   assert.equal(base.theme.density, 'comfortable');
   assert.equal(base.theme.radius, 'medium');
   assert.equal(base.subsystems, undefined);
-  const firstTableCard = base.views[0].root.children.find((n) => n.type === 'card');
-  assert.equal(firstTableCard.headerActions[0].type, 'modal');
+  const createModals = [];
+  walkPresentationNode(base.views[0].root, (node) => {
+    if (node.type === 'modal' && node.content?.type === 'form' && node.content.command === 'createInspection') createModals.push(node);
+  });
+  assert.equal(createModals.length, 1);
+  assert.deepEqual(createModals[0].visibleTo, ['inspector']);
+  assert.deepEqual(createModals[0].content.fields.map((field) => field.name), ['serial']);
   assert.equal(validatePresentation(contract, base).ok, true);
 
   // 2. When lockShell=true, drifting LLM theme/nav/subsystems are locked back to L3 while preserving LLM brandTitle refinement
@@ -991,7 +1000,7 @@ test('Phase 3.5 Fix 4: deriveDeterministicFkSubsystems, subsystemPolicy enforcem
   });
   assert.equal(validatePresentation(sixEntityContract, fkOut.presentation).ok, true);
 
-  // 3. subsystemPolicy='flat' clears design & LLM subsystems; canonicalViews merges split entity views (3 -> 2)
+  // 3. Flat subsystem policy leaves separate task views and their role homes intact.
   const twoEnt = makeTwoEntityContract();
   twoEnt.queries.push({
     id: 'listMyInspections',
@@ -1074,15 +1083,10 @@ test('Phase 3.5 Fix 4: deriveDeterministicFkSubsystems, subsystemPolicy enforcem
   });
   assert.equal(splitOut.presentation.subsystems, undefined);
   assert.ok(splitOut.presentation.views.every((v) => v.group === undefined));
-  assert.equal(splitOut.presentation.views.length, twoEnt.entities.length);
-  const mergedInspView = splitOut.presentation.views[0];
-  assert.deepEqual([...mergedInspView.roles].sort(), ['arbitrator', 'inspector']);
-  const mergedChildIds = mergedInspView.root.children.map((c) => c.id);
-  assert.ok(mergedChildIds.includes('m_my_cnt'));
-  assert.ok(mergedChildIds.includes('card_my_tbl'));
-  assert.ok(mergedChildIds.includes('card_all_tbl'));
-  assert.equal(splitOut.presentation.homeByRole.inspector, mergedInspView.id);
-  assert.equal(splitOut.presentation.homeByRole.arbitrator, mergedInspView.id);
+  assert.equal(splitOut.presentation.views.length, 3);
+  assert.deepEqual(splitOut.presentation.views.map(view => view.id), ['view_my_inspection', 'view_all_inspection', 'view_verdict']);
+  assert.equal(splitOut.presentation.homeByRole.inspector, 'view_my_inspection');
+  assert.equal(splitOut.presentation.homeByRole.arbitrator, 'view_all_inspection');
   assert.equal(validatePresentation(twoEnt, splitOut.presentation).ok, true);
 
   // 4. Negative case: lockShell=false does NOT forcibly merge split views & subsystemPolicy='design' preserves design.subsystems

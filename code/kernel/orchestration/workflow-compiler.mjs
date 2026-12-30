@@ -63,7 +63,7 @@ export function bindConstraints(task, routed, {
 } = {}) {
   const stagePol = stagePolicies[task.stage] ?? DEFAULT_STAGE_POLICIES.implementation;
   const prohibitions = [...new Set([...(projectPolicy.prohibitions ?? [])])];
-  const requiredGates = [...new Set([...(stagePol.requiredGates ?? [])])];
+  const requiredGates = [...new Set([...(stagePol.requiredGates ?? []), ...(task.requiredGates ?? [])])];
   if (task.stage === 'delivery' && projectPolicy.requireAcceptanceBeforeDelivery && !requiredGates.includes('acceptance_verified')) {
     requiredGates.push('acceptance_verified');
   }

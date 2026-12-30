@@ -96,7 +96,7 @@ test('E1 explicit disposition positive variants: existing-record preservation, f
   }
 });
 
-test('E1 safety guardrail: rule changes with existing records and NO record disposition MUST still trigger grill-me', () => {
+test('a trial record total alone cannot establish affected in-flight records', () => {
   const prev = { contract: makeErpContract() };
   const unstatedCases = [
     '给采购单加一条规则：单笔采购数量上限 500。',
@@ -119,13 +119,13 @@ test('E1 safety guardrail: rule changes with existing records and NO record disp
       historyScope: { existingRecordCount: 9 },
     });
     assert.equal(strat.signals.hasExplicitDisposition, false, `expected hasExplicitDisposition=false for: ${text}`);
-    assert.equal(strat.signals.isAmbiguous, true, `expected isAmbiguous=true for: ${text}`);
-    assert.equal(strat.triggerGrillMe, true, `expected triggerGrillMe=true for: ${text}`);
-    assert.equal(strat.shape, 'clarify-gate', `expected clarify-gate for: ${text}`);
+    assert.equal(strat.signals.isAmbiguous, false, `a total is not an affected-record assessment: ${text}`);
+    assert.equal(strat.triggerGrillMe, false, `a total alone cannot force clarification: ${text}`);
+    assert.ok(strat.reasons.every(reason => !reason.includes('在途记录')));
   }
 });
 
-test('1-hop style fast-lane positive cases: common Chinese style edits hit isPickedStyleFastLane & isStyleLike', () => {
+test('style signals do not treat selecting an element as semantic confirmation', () => {
   const prev = { contract: makeErpContract() };
   const stylePrompts = [
     '把顶部标题改成深墨绿，其他不动',
@@ -148,7 +148,7 @@ test('1-hop style fast-lane positive cases: common Chinese style edits hit isPic
       selectedTarget: { target: 'header::title', viewId: 'orders' },
       enablePlanGate: true,
     });
-    assert.equal(picked.signals.isPickedStyleFastLane, true, `expected picked fast-lane for: ${text}`);
+    assert.equal(picked.signals.isPickedStyleFastLane, false, `selection alone cannot confirm style: ${text}`);
     assert.equal(picked.signals.isStyleLike, true, `expected isStyleLike=true (picked) for: ${text}`);
     assert.equal(picked.shape, 'single-hop', `expected single-hop (picked) for: ${text}`);
     assert.equal(picked.topology, 'direct', `expected direct (picked) for: ${text}`);

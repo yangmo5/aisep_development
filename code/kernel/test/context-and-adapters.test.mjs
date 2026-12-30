@@ -138,11 +138,15 @@ test('context-engine: compactConversationHistory preserves version milestones wi
   assert.equal(contract.version, 'v5');
 });
 
-test('harness-adapter: registers DeepSeek Harness as primary plus reserved adapters, supports health/execute/abort/register', async () => {
+test('harness-adapter: registers DeepSeek Harness as primary plus reserved adapters, supports health/execute/abort/register', async (t) => {
   assert.deepEqual(HARNESS_STATUS, { ACTIVE: 'active', READY: 'ready', PLANNED: 'planned' });
 
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aisep-harness-health-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { LOCALAPPDATA: home, USERPROFILE: home, DEEPSEEK_API_KEY: 'sk-test-ready',
+    AISEP_DSH_COMMAND: process.execPath, AISEP_DSH_ENTRY: fileURLToPath(import.meta.url) };
   // Registry now includes Track A kernel-native + Track B deepseek-harness (active when configured) + 3 planned slots
-  const registry = createHarnessRegistry({ deepseekDetected: true, env: { DEEPSEEK_API_KEY: 'sk-test-ready' } });
+  const registry = createHarnessRegistry({ deepseekDetected: true, env });
   assert.equal(registry.getDefaultId(), 'deepseek-harness');
   const listed = registry.list();
   assert.deepEqual(
@@ -164,6 +168,9 @@ test('harness-adapter: registers DeepSeek Harness as primary plus reserved adapt
   assert.equal((await primary.checkHealth()).ok, true);
   assert.equal((await primary.execute({ step: 1 })).mode, 'runtime-ready');
   assert.equal((await primary.execute({ step: 2 }, { runner: async (t) => t.step * 10 })).output, 20);
+  const missing = createHarnessRegistry({ deepseekDetected: true, env: { ...env, AISEP_DSH_ENTRY: path.join(home, 'missing.js') } });
+  assert.equal((await missing.get('deepseek-harness').checkHealth()).ok, false);
+  assert.equal((await missing.get('deepseek-harness').checkHealth()).detected, false);
 
   const controller = new AbortController();
   controller.abort();

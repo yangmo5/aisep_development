@@ -124,7 +124,8 @@ function createMiniDom(spec) {
   specNode.textContent = JSON.stringify(spec);
   const mount = new MiniNode('div');
 
-  const document = {
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
     getElementById(id) {
       if (id === 'aisep-native-spec') return specNode;
       if (id === 'aisep-root') return mount;
@@ -133,7 +134,7 @@ function createMiniDom(spec) {
     createElement(tag) { return new MiniNode(tag); },
     createElementNS(_ns, tag) { return new MiniSVGElement(tag); },
     createTextNode(text) { return new MiniNode(null, { text: String(text) }); },
-  };
+  });
 
   return { document, mount, SVGElement: MiniSVGElement };
 }
@@ -147,7 +148,7 @@ async function runNativeRuntime({ spec, caps, queryRows = {} }) {
   };
   const sandbox = {
     document,
-    window: { aisep },
+    window: Object.assign(new EventTarget(), { aisep }),
     SVGElement,
     setTimeout,
     clearTimeout,
@@ -495,7 +496,7 @@ test('D9b: conversation replies localize internal English target prefixes to Chi
   };
 
   const zhReply = replyForTurn(turn, kernel, zh, [turn], { hasVersionFootnote: true });
-  assert.equal(zhReply, '已直接更新「页头 · 物料台账」的外观样式，如有需要可随时回退。');
+  assert.equal(zhReply, '已直接更新「页头 · 物料台账」的外观样式，如有需要可随时回退。\n\n界面调整已纳入工作版 V2。');
   assert.doesNotMatch(zhReply, /View Header/u);
 
   assert.equal(localizeTargetLabels('已更新「Column Header · 编码」与「Metric Value · 总量」', true), '已更新「表头 · 编码」与「指标数值 · 总量」');

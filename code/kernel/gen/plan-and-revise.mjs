@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { parseUnique } from '../parse-unique.mjs';
-import { verifyExpectations } from './expectation.mjs';
+import { supplementPreservationExpectations, supplementPreservationOutcomes, verifyExpectations } from './expectation.mjs';
+import { supplementOperationBridge } from './expectation-operation-bridge.mjs';
+import { collectRoleGaps, hasCommandOutcome, reusableRoleCommands, reusableRoleReads, reviewRoleBatch, reviewRoleOperation } from './expectation-role-evidence.mjs';
+import { projectRoleQuery } from './expectation-role-projection.mjs';
 import { createCoordLedger } from './coord-ledger.mjs';
 import { checkCard, isCard } from './product-intake.mjs';
 import { assessTurnStrategy, grillMePrompt, normalizePlanProposal, planProposalPrompt } from './thinking-mode.mjs';
@@ -320,6 +323,305 @@ export async function healPreservationRegression({
     },
     summary: `Preservation guard failed: ${preservation.reason?.code ?? 'BUSINESS_REGRESSION'}${diag?.rule ? ` (${diag.rule})` : ''}.`,
   });
+  // A noncomparable example is not an instruction to rewrite the contract.
+  // For an existing successful read, try a bounded independent control and
+  // replay it through the same preservation gate. Other cases remain blocked.
+  if (preservation.reason?.code === 'BUSINESS_REGRESSION' &&
+      ['OUTCOME_EVIDENCE_MISSING','INTERFACE_INPUT_UNVERIFIED'].includes(diag?.reason)) {
+    const fail = (diagnostic, recovery) => {
+      preservation.reason.diagnostic = { ...diagnostic, recovery };
+      save(dir, 'preservation-failure.json', preservation.reason.diagnostic);
+    };
+    const comparable=gap=>gap?.reason==='OUTCOME_EVIDENCE_MISSING' ?
+      gap.operation?.startsWith('queries.') && gap.expected?.status==='ok' && gap.actual?.status==='ok' &&
+        Array.isArray(gap.roles) && gap.roles.length :
+      gap?.reason==='INTERFACE_INPUT_UNVERIFIED' && gap.operation?.startsWith('commands.') &&
+        gap.expected?.status==='ok' && gap.actual?.status==='denied' && Array.isArray(gap.missingFields) && gap.missingFields.length;
+    if (!checkedCandidate?.contract || !previous?.contract || !Array.isArray(sources) || !comparable(diag)) {
+      fail(diag,'COMPARABLE_CONTROL_UNAVAILABLE');
+      return { healed:false, totalPeerFixes };
+    }
+    if (totalPeerFixes >= maxFixRounds) {
+      fail(diag,'COMPARABLE_REVIEW_BUDGET_EXHAUSTED');
+      return { healed:false, totalPeerFixes };
+    }
+    const handle=ledger.begin({lane,agent:'expectation-verifier',kind:'verify',refs:[`#${ce.seq}`,diag.rule],
+      edgeType:'replan',summary:'Checking a comparable outcome without rewriting the contract.'});
+    const nextPeerFixes=totalPeerFixes+1;
+    let active=diag;
+    try {
+      const askVerifier=execution.ask('verify',{effort:'high'});
+      let calls=0;
+      const send=(...args)=>{
+        if (calls>=2) throw Object.assign(new Error('OUTCOME_REVIEW_BUDGET_EXHAUSTED'),{code:'OUTCOME_REVIEW_BUDGET_EXHAUSTED'});
+        calls++;
+        return askVerifier(...args);
+      };
+      let reverified=checkedCandidate;
+      const attempted=new Set();
+      while (true) {
+        const key=JSON.stringify([active.reason,active.rule,active.step]);
+        if (attempted.has(key)) throw Object.assign(new Error('COMPARABLE_OUTCOME_CONFLICT'),{code:'COMPARABLE_OUTCOME_CONFLICT'});
+        attempted.add(key);
+        reverified=await (active.reason==='OUTCOME_EVIDENCE_MISSING' ? supplementPreservationOutcomes : supplementOperationBridge)
+          ({ask:send,dir,candidate:reverified,previous,sources,gap:active});
+        const proof=reverified.verification;
+        if (!proof.aligned || proof.strictAligned===false || proof.denialDifferences?.length) {
+          throw Object.assign(new Error('COMPARABLE_OUTCOME_CONFLICT'),{code:'COMPARABLE_OUTCOME_CONFLICT'});
+        }
+        let preserved;
+        try { preserved=await orchestration.preserve(reverified); }
+        catch (error) {
+          if (error?.code!=='BUSINESS_REGRESSION' || !comparable(error.diagnostic) || calls>=2) throw error;
+          active=error.diagnostic;
+          continue;
+        }
+        const verified={...reverified,verification:preserved?.verification ?? reverified.verification};
+        const final={...verified,externDir:finalizeCandidate(dir,initial,verified),preservation:preserved};
+        handle.finish({status:'completed',summary:'Comparable independent outcomes and preserved scenarios passed replay.'});
+        return {healed:true,totalPeerFixes:nextPeerFixes,checked:verified,final,
+          preservation:{status:'fulfilled',value:preserved}};
+      }
+    } catch (error) {
+      if (error?.code==='BUSINESS_REGRESSION') preservation.reason=error;
+      fail(error?.code==='BUSINESS_REGRESSION' ? error.diagnostic : active,error?.code ?? 'OUTCOME_RECOVERY_FAILED');
+      handle.finish({status:'failed',summary:`Comparable outcome remains unresolved: ${error?.code ?? 'RECOVERY_FAILED'}.`});
+      return {healed:false,totalPeerFixes:nextPeerFixes};
+    }
+  }
+  if (preservation.reason?.code === 'BUSINESS_REGRESSION' && diag?.reason === 'UNVERIFIED_ROLE') {
+    const saveDiagnostic = diagnostic => {
+      preservation.reason.diagnostic = diagnostic;
+      save(dir, 'preservation-failure.json', diagnostic);
+    };
+    if (totalPeerFixes >= maxFixRounds) return { healed:false, totalPeerFixes };
+    if (!Array.isArray(diag.roles) || !diag.roles.length) {
+      saveDiagnostic({ ...diag, recovery:'ROLE_DETAILS_UNAVAILABLE' });
+      return { healed:false, totalPeerFixes };
+    }
+    if (!Array.isArray(diag.sourceIds) || !diag.sourceIds.length) {
+      saveDiagnostic({ ...diag, recovery:'CURRENT_SOURCE_UNAVAILABLE' });
+      return { healed:false, totalPeerFixes };
+    }
+    const handle = ledger.begin({
+      lane, agent:'expectation-verifier', kind:'verify', refs:[`#${ce.seq}`, diag.rule],
+      edgeType:'replan', summary:'Checking missing role evidence without changing the contract.',
+    });
+    const nextPeerFixes = totalPeerFixes + 1;
+    let roleChecked;
+    try {
+      const priorRoleReviews=checkedCandidate.verification.preservationRoleReviews ??
+        (checkedCandidate.verification.preservationRoleReview ? [checkedCandidate.verification.preservationRoleReview] : []);
+      const reviewed = (proof,review) => ({...proof,preservationRoleReview:review,
+        ...(priorRoleReviews.length && {preservationRoleReviews:[...priorRoleReviews,review]})});
+      const askVerifier = execution.ask('verify', { effort:'high' });
+      const gaps = collectRoleGaps(previous, checkedCandidate, diag);
+      const roleReviewRequestBudget = gaps.length > 1 ? 4 : 2;
+      let requests = 0;
+      // Count every underlying ask, including generate()'s one allowed format
+      // retry. Single-gap recovery permits one supplemental probe and one
+      // independent source review (a retry consumes the second slot). Multi-gap
+      // batch recovery permits up to 4 bounded calls (probe, batch review,
+      // focused follow-up, and optional projection review).
+      const send = async (...args) => {
+        if (requests >= roleReviewRequestBudget) {
+          throw Object.assign(new Error('ROLE_REVIEW_BUDGET_EXHAUSTED'), { code:'ROLE_REVIEW_BUDGET_EXHAUSTED' });
+        }
+        requests++;
+        return askVerifier(...args);
+      };
+      if (gaps.length > 1) {
+        const reusable = {}, reusedSourceIds = {};
+        for (const item of gaps) {
+          const prior = item.rule.startsWith('commands.')
+            ? reusableRoleCommands(previous, checkedCandidate, item) : reusableRoleReads(previous, checkedCandidate, item);
+          reusable[item.rule] = prior;
+          reusedSourceIds[item.rule] = Object.fromEntries(prior.map(entry => {
+            const texts = entry.sources.map(id => previous.verification.sources.find(source => source.id === id)?.text).filter(Boolean);
+            return [entry.role, sources.flatMap((source,i) => source.kind !== 'question' && texts.includes(source.text) ? [`s${i+1}`] : [])];
+          }));
+        }
+        const batch = gaps.map(item=>({...item,reusedSourceIds:reusedSourceIds[item.rule]}));
+        const reverified = await supplementPreservationExpectations({ask:send,dir,candidate:checkedCandidate,sources,
+          gap:{...diag,batch}});
+        const proof = reverified.verification;
+        if (!proof.aligned || proof.strictAligned === false || proof.denialDifferences?.length) {
+          const mismatch=proof.disagreements?.[0];
+          saveDiagnostic({...diag,reason:'EXPECTATION_CONFLICT',...(mismatch && {scenario:mismatch.scenario,
+            step:mismatch.step,expected:mismatch.expected,actual:mismatch.actual})});
+          handle.finish({status:'failed',summary:'A supplemental role probe disagrees with the candidate.'});
+          return {healed:false,totalPeerFixes:nextPeerFixes};
+        }
+        for (const item of gaps) {
+          const scope=proof.preservationSupplements.findLast(entry=>entry.rule===item.rule && entry.roles.includes(item.role));
+          const scoped={...proof,scenarios:proof.scenarios.filter(scene=>scope?.scenarios.includes(scene.id))};
+          const positive=scoped.scenarios.some(scene=>proof.passedIds.includes(scene.id) && scene.steps.some(step=>
+            (step.command ? `commands.${step.command}` : `queries.${step.query}`)===item.rule &&
+            isDeepStrictEqual(step.actor?.roles,[item.role]) && step.expect?.status==='ok' &&
+            (step.command || step.expect.rows?.length)));
+          if (!positive || item.rule.startsWith('commands.') &&
+              (!(reusable[item.rule] ?? []).length || !hasCommandOutcome(scoped,reverified,item,item.role))) {
+            saveDiagnostic({...item,reason:'ROLE_EVIDENCE_REVIEW_REQUIRED',
+              recovery:!positive ? 'ROLE_OUTCOME_UNVERIFIED' : !(reusable[item.rule] ?? []).length
+                ? 'HISTORICAL_COMMAND_UNAVAILABLE' : 'COMMAND_OUTCOME_UNVERIFIED'});
+            handle.finish({status:'blocked',summary:'An independent role outcome or its historical command is unavailable.'});
+            return {healed:false,totalPeerFixes:nextPeerFixes};
+          }
+        }
+        const migrationFacts=gaps.some(item=>item.rule.startsWith('queries.'))
+          ? await orchestration.roleMigrationEvidence?.(reverified) : undefined;
+        let sourceReview={method:'independent-batch-source-review',reusable,...await reviewRoleBatch({
+          ask:send,candidate:reverified,previous,sources,gaps,reusable,reusedSourceIds,migrationFacts,refine:true})};
+        orchestration.checkRoleMigrationEvidence?.();
+        let reviewedCandidate=reverified, reviewedProof=proof;
+        if (sourceReview.status==='unresolved' && sourceReview.field) {
+          const proposal=await projectRoleQuery({candidate:reverified,previous,sources,sourceReview,ask:send,migrationFacts});
+          orchestration.checkRoleMigrationEvidence?.();
+          if (proposal.status==='proposed') {
+            const nextFacts=await orchestration.roleMigrationEvidence?.(proposal.candidate);
+            orchestration.checkRoleMigrationEvidence?.();
+            const nextGaps=gaps.map(item=>item.rule===sourceReview.rule ? {...item,
+              fields:proposal.candidate.contract.queries.find(query=>`queries.${query.id}`===item.rule).fields} : item);
+            const checkedReview=await reviewRoleBatch({ask:async()=>JSON.stringify({reviews:proposal.reviews}),
+              candidate:proposal.candidate,previous,sources,gaps:nextGaps,reusable,reusedSourceIds,migrationFacts:nextFacts});
+            proposal.projection.originalSourceReview=structuredClone(sourceReview);
+            proposal.projection.recheckedSourceReview=checkedReview;
+            save(dir,'preservation-role-projection.json',proposal.projection);
+            if (checkedReview.status==='supported') {
+              reviewedCandidate=proposal.candidate; reviewedProof=proposal.candidate.verification;
+              sourceReview={method:'independent-batch-source-review',reusable,...checkedReview,
+                projection:proposal.projection};
+            } else sourceReview={...sourceReview,projectionAttempt:{status:'unresolved',reason:checkedReview.reason}};
+          } else {
+            save(dir,'preservation-role-projection.json',proposal);
+            sourceReview={...sourceReview,projectionAttempt:proposal};
+          }
+        }
+        save(dir,'preservation-role-source-review.json',sourceReview);
+        if (sourceReview.status!=='supported') {
+          const supported=(sourceReview.outcomes ?? []).filter(item=>item.status==='supported');
+          if (supported.length) {
+            const priorCount=checkedCandidate.verification.preservationSupplements?.length ?? 0;
+            const partialProof=reviewed({...proof,
+              preservationSupplements:proof.preservationSupplements.map((entry,i)=>
+                i<priorCount || supported.some(item=>item.rule===entry.rule && entry.roles.includes(item.role))
+                  ? entry : {...entry,roles:[]})}, {...sourceReview,status:'partial'});
+            const partial={...reverified,verification:partialProof};
+            save(dir,'preservation-role-partial.json',{verification:partialProof,
+              supported:supported.map(({rule,role})=>({rule,role}))});
+            const item=gaps.find(gap=>gap.rule===sourceReview.rule) ?? diag;
+            saveDiagnostic({...item,reason:sourceReview.status==='conflict' ? 'ROLE_EVIDENCE_CONFLICT' : 'ROLE_EVIDENCE_REVIEW_REQUIRED',
+              recovery:sourceReview.reason,sourceReviewFile:'preservation-role-source-review.json',
+              retainedRoleEvidenceFile:'preservation-role-partial.json'});
+            handle.finish({status:'blocked',summary:'Reviewed operations were retained; another role scope remains unresolved.'});
+            return {healed:false,totalPeerFixes:nextPeerFixes,checked:partial};
+          }
+          const item=gaps.find(gap=>gap.rule===sourceReview.rule) ?? diag;
+          saveDiagnostic({...item,reason:sourceReview.status==='conflict' ? 'ROLE_EVIDENCE_CONFLICT' : 'ROLE_EVIDENCE_REVIEW_REQUIRED',
+            recovery:sourceReview.reason,sourceReviewFile:'preservation-role-source-review.json'});
+          handle.finish({status:'blocked',summary:'Independent source review did not establish every requested role scope.'});
+          return {healed:false,totalPeerFixes:nextPeerFixes,checked:reverified};
+        }
+        roleChecked={...reviewedCandidate,verification:reviewed(reviewedProof,sourceReview)};
+        const preserved=await orchestration.preserve(roleChecked);
+        const verified={...roleChecked,verification:reviewed(preserved.verification,sourceReview)};
+        const final={...verified,externDir:finalizeCandidate(dir,initial,verified),preservation:preserved};
+        handle.finish({status:'completed',summary:'Independent role evidence and preserved scenarios passed re-verification.'});
+        return {healed:true,totalPeerFixes:nextPeerFixes,checked:verified,final,
+          preservation:{status:'fulfilled',value:preserved}};
+      }
+      const prior = diag.rule.startsWith('commands.')
+        ? reusableRoleCommands(previous, checkedCandidate, diag) : reusableRoleReads(previous, checkedCandidate, diag);
+      const reusedSourceIds = Object.fromEntries(prior.map(item => {
+        const texts = item.sources.map(id => previous.verification.sources.find(source => source.id === id)?.text).filter(Boolean);
+        return [item.role, sources.flatMap((source, i) =>
+          source.kind !== 'question' && texts.includes(source.text) ? [`s${i + 1}`] : [])];
+      }));
+      const reverified = await supplementPreservationExpectations({
+        ask:send, dir, candidate:checkedCandidate, sources, gap:{ ...diag, reusedSourceIds },
+      });
+      const proof = reverified.verification;
+      if (!proof.aligned || proof.strictAligned === false || proof.denialDifferences?.length) {
+        const mismatch = proof.disagreements?.find(item =>
+          (item.query && `queries.${item.query}` === diag.rule || item.command && `commands.${item.command}` === diag.rule) &&
+          item.actor?.roles?.some(role => diag.roles.includes(role))) ?? proof.disagreements?.[0];
+        if (mismatch) {
+          const role = mismatch.actor?.roles?.find(item => diag.roles.includes(item));
+          saveDiagnostic({ ...diag,
+            reason:mismatch.expected?.code === 'ROLE' && mismatch.actual?.status === 'ok'
+              ? 'ROLE_EVIDENCE_CONFLICT' : 'EXPECTATION_CONFLICT',
+            ...(role && { role }), scenario:mismatch.scenario, step:mismatch.step,
+            expected:mismatch.expected, actual:mismatch.actual });
+        } else if (proof.denialDifferences?.length) {
+          const difference = proof.denialDifferences[0];
+          saveDiagnostic({ ...diag, reason:'DENIAL_LAYER_CONFLICT',
+            scenario:difference.scenario, step:difference.step, expected:difference.expected, actual:difference.actual });
+        }
+        handle.finish({ status:'failed', summary:'Independent role evidence conflicts with the candidate; no contract was rewritten.' });
+        return { healed:false, totalPeerFixes:nextPeerFixes };
+      }
+      const isCommand = diag.rule.startsWith('commands.');
+      // For commands, record the independent source review before checking the
+      // rest of the graph: a separate missing role must not hide this evidence.
+      let preserved;
+      let deferredPreservation;
+      if (!isCommand) {
+        try { preserved = await orchestration.preserve(reverified); }
+        catch (error) {
+          // If this very role still lacks an observed positive, there is no
+          // reason to spend the source-review request. A later gap is deferred
+          // so that this operation can retain its reviewed evidence.
+          if (error?.diagnostic?.reason === 'UNVERIFIED_ROLE' && error.diagnostic.rule === diag.rule) throw error;
+          deferredPreservation = error;
+        }
+      }
+      if (isCommand && (!prior.length || diag.roles.some(role => !hasCommandOutcome(proof, reverified, diag, role)))) {
+        saveDiagnostic({ ...diag, reason:'ROLE_EVIDENCE_REVIEW_REQUIRED',
+          recovery:!prior.length ? 'HISTORICAL_COMMAND_UNAVAILABLE' : 'COMMAND_OUTCOME_UNVERIFIED',
+          evidenceFile:'preservation-role-evidence.json', comparisonFile:'preservation-comparison.json' });
+        handle.finish({ status:'blocked', summary:'The old command or a new-role before-and-after observation is unavailable.' });
+        return { healed:false, totalPeerFixes:nextPeerFixes, checked:reverified,
+          ...(preserved && { preservation:{ status:'fulfilled', value:preserved } }) };
+      }
+      const reusable = isCommand ? reusableRoleCommands(previous, reverified, diag) : reusableRoleReads(previous, reverified, diag);
+      // Even an unchanged old read does not prove that the latest user words
+      // did not revoke it. Review those words without showing the prior query
+      // or the supplemental expectations to the reviewer.
+      const migrationFacts=!isCommand ? await orchestration.roleMigrationEvidence?.(reverified) : undefined;
+      const sourceReview = { method:'independent-source-review',
+        ...(reusable.length && (isCommand ? { reusedCommands:reusable } : { reusedReads:reusable })),
+        ...await reviewRoleOperation({ask:send,candidate:reverified,previous,sources,gap:diag,reusable,reusedSourceIds,migrationFacts,refine:true}) };
+      orchestration.checkRoleMigrationEvidence?.();
+      save(dir, 'preservation-role-source-review.json', sourceReview);
+      if (sourceReview.status !== 'supported') {
+        saveDiagnostic({ ...diag,
+          reason:sourceReview.status === 'conflict' ? 'ROLE_EVIDENCE_CONFLICT' : 'ROLE_EVIDENCE_REVIEW_REQUIRED',
+          ...(sourceReview.role && { role:sourceReview.role }), ...(sourceReview.field && { field:sourceReview.field }),
+          ...(sourceReview.reason && { recovery:sourceReview.reason }),
+          evidenceFile:'preservation-role-evidence.json', comparisonFile:'preservation-comparison.json',
+          sourceReviewFile:'preservation-role-source-review.json' });
+        handle.finish({ status:'blocked', summary:'Role probes passed but independent source review did not establish the requested scope.' });
+        return { healed:false, totalPeerFixes:nextPeerFixes, checked:reverified,
+          ...(preserved && { preservation:{ status:'fulfilled', value:preserved } }) };
+      }
+      roleChecked = { ...reverified, verification:reviewed(proof,sourceReview) };
+      if (deferredPreservation) throw deferredPreservation;
+      preserved ??= await orchestration.preserve(roleChecked);
+      const verified = { ...reverified, verification:reviewed(preserved?.verification ?? reverified.verification,sourceReview) };
+      const final = { ...verified, externDir:finalizeCandidate(dir, initial, verified), preservation:preserved };
+      handle.finish({ status:'completed', summary:'Independent role evidence and preserved scenarios passed re-verification.' });
+      return { healed:true, totalPeerFixes:nextPeerFixes, checked:verified, final,
+        preservation:{ status:'fulfilled', value:preserved } };
+    } catch (error) {
+      if (error?.code==='STALE_BASE' || error?.code==='REQUEST_STOPPED') throw error;
+      if (error?.code === 'BUSINESS_REGRESSION') {
+        preservation.reason = error;
+        saveDiagnostic(error.diagnostic);
+      } else saveDiagnostic({ ...diag, recovery:error?.code ?? 'ROLE_EVIDENCE_RECOVERY_FAILED' });
+      handle.finish({ status:'failed', summary:`Role evidence remains unresolved: ${error?.code ?? 'RECOVERY_FAILED'}.` });
+      return { healed:false, totalPeerFixes:nextPeerFixes, ...(roleChecked && { checked:roleChecked, roleEvidenceAdvanced:true }) };
+    }
+  }
   if (preservation.reason?.code !== 'BUSINESS_REGRESSION' || !revise || totalPeerFixes >= maxFixRounds) {
     return { healed: false, totalPeerFixes };
   }

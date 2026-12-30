@@ -46,7 +46,7 @@ export function needsUi(previous, candidate, requested = false) {
   });
 }
 
-function snapshot({ contract, extern = {}, html, presentation, stabilityReceipt, selection, verification, labels, design:brief }) {
+function snapshot({ contract, extern = {}, html, presentation, stabilityReceipt, selection, verification, labels, aiDefaults, design:brief }) {
   if (contract.gaps.length) fail('GAPS');
   compileContract(contract);
   const design = productDesign(contract, brief);
@@ -54,6 +54,7 @@ function snapshot({ contract, extern = {}, html, presentation, stabilityReceipt,
     contract, extern, html,
     ...(presentation && { presentation }),
     ...(stabilityReceipt && { stabilityReceipt }),
+    ...(Array.isArray(aiDefaults) && { aiDefaults }),
     selection, verification,
     ...(labels && { labels }),
     ...(design && { design }),

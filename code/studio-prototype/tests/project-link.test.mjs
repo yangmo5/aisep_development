@@ -60,6 +60,9 @@ test('readViewLink supports all developer workspace views and strips valid view 
   assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=delivery'), {
     projectId: 'p_20261223_b7f6c5', view: 'delivery', runId: null, requestId: null,
   })
+  assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=policy'), {
+    projectId: 'p_20261223_b7f6c5', view: 'policy', runId: null, requestId: null,
+  })
   assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=collaboration&request=req-2'), {
     projectId: 'p_20261223_b7f6c5', view: 'collaboration', runId: null, requestId: 'req-2',
   })

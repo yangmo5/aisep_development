@@ -73,7 +73,8 @@ test('buildVisualModel derives permissionMatrix, stateMachines, dual axes, diffs
   assert.equal(editorPublish.rulePath, 'commands.publish');
 
   const memberCreate = model.permissionMatrix.cells.find(c => c.roleId === 'member' && c.columnId === 'create');
-  assert.equal(memberCreate.decisionAxis, 'ai_default');
+  // A model-supplied reference alone cannot establish the origin of a rule.
+  assert.equal(memberCreate.decisionAxis, 'wording');
 
   const memberOwn = model.permissionMatrix.cells.find(c => c.roleId === 'member' && c.columnId === 'own');
   assert.equal(memberOwn.access, 'owner');
@@ -205,14 +206,14 @@ test('HTTP /api/kernel/:projectId/perspective and /revoke-default work with read
   assert.equal(badRevoke.status, 409);
   assert.equal((await badRevoke.json()).error, 'DEFAULT_NOT_FOUND');
 
-  // Revoke cap_10 -> marks inactive in visualModel.aiDefaults
+  // A model reply without a generated and adopted preview cannot disable it.
   const okRevoke = await fetch(`${app.baseUrl}/api/kernel/${pid}/revoke-default`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ defaultId: 'cap_10' }),
   });
   assert.equal(okRevoke.status, 200);
   const wbAfter = await fetch(`${app.baseUrl}/api/projects/${pid}/requirement-space/workbench`).then(r => r.json());
-  assert.equal(wbAfter.kernel.visualModel.aiDefaults[0].active, false);
+  assert.equal(wbAfter.kernel.visualModel.aiDefaults[0].active, true);
 });
 
 test('perspective always includes declared zero-cap outsider role even when absent from trial actors', async t => {

@@ -127,12 +127,33 @@ const tab = (page, name) => page.getByRole('tab', { name, exact: true })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const node = (page, id) => page.locator(`[data-graph-node="${id}"]`)
 
+async function setPerspective(page, role) {
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator(`[data-role-choice="${role}"]`).click()
+  await settings.locator('.sm-close').click()
+}
+
+async function setLanguage(page, language) {
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator('[data-section="appearance"]').click()
+  await button(settings, language).click()
+  await settings.locator('.sm-close').click()
+}
+
 async function narrow(page) {
   await page.setViewportSize({ width: 1280, height: 800 })
+  // Each keyboard step reads the current grid width; do not sample it midway
+  // through the resize transition when exercising a sequence of steps.
+  await page.addStyleTag({ content: '.shell { transition: none !important; }' })
   const resizer = page.getByRole('separator', { name: '调整对话宽度' })
-  for (let step = 0; step < 12; step++) await resizer.press('ArrowRight')
+  for (let step = 0; step < 30; step++) {
+    if (await page.locator('.k-stage').evaluate((element) => element.clientWidth) <= 480) break
+    await resizer.press('ArrowRight')
+  }
   const width = await page.locator('.k-stage').evaluate((element) => element.clientWidth)
-  assert.ok(width <= 480)
+  assert.ok(width <= 480, `Expected a 480px stage, got ${width}px`)
   assert.ok(await page.locator('.kw-view:not([hidden])').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   return width
 }
@@ -227,7 +248,7 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
 
   await page.goto(project.href)
   await node(page, check).waitFor()
-  assert.equal(await tab(page, '运行').getAttribute('aria-selected'), 'true')
+  assert.equal(await tab(page, '执行').getAttribute('aria-selected'), 'true')
   assert.equal(await page.locator('.collab-canvas [data-edge="dependency"]').count(), 4)
   assert.equal(await page.locator('.collab-canvas [data-edge="call"]').count(), 1)
   assert.deepEqual(f.posts, [])
@@ -272,7 +293,7 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
   assert.equal(await activity.locator('li').count(), 1)
   await button(page, '查看全部动态').click()
   await activity.getByText('本轮开始', { exact: true }).waitFor()
-  await page.locator('.collab-disclosure > summary').filter({ hasText: '执行成员' }).click()
+  await page.locator('.collab-disclosure > summary').filter({ hasText: '执行类型' }).click()
   await page.locator('.collab-members').getByRole('heading', { name: 'Kernel 程序' }).waitFor()
   assert.equal(await page.locator('.collab-members').getByRole('heading', { name: '工具', exact: true }).count(), 0)
   await page.locator('.collab-disclosure > summary').filter({ hasText: '任务看板' }).click()
@@ -316,22 +337,27 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
   assert.equal(await node(page, render).getAttribute('data-status'), 'superseded')
   await page.locator('.collab-run-meta').getByText('默认安排', { exact: true }).waitFor()
 
-  // No pane, locale, or history navigation requests the run a second time once idle.
+  // Once the final run has been refreshed, pane and locale changes must reuse
+  // that idle result rather than issuing another collaboration request.
+  const pendingRefresh = page.waitForResponse((response) =>
+    new URL(response.url()).searchParams.has('orchestration') && response.ok())
+  await button(page, '刷新协作记录').click()
+  await pendingRefresh
+  await page.locator(`[data-graph-node="${install}"][data-status="blocked"]`).waitFor()
   const stableReads = f.reads.length
   const editor = page.locator('.composer textarea')
   await editor.fill('未发送的对话草稿')
   await tab(page, '原型').click()
   const quantity = page.frameLocator('iframe[data-kernel-frame]').getByLabel('数量')
   await quantity.fill('7')
-  await tab(page, '运行').click()
-  await button(page, '简体中文').click()
-  await button(page, 'English').click()
-  await tab(page, 'Runs').waitFor()
+  await tab(page, '执行').click()
+  await setLanguage(page, 'English')
+  await tab(page, 'Execution').waitFor()
   await page.getByRole('complementary', { name: 'Task details' }).waitFor()
   assert.equal(await node(page, render).getAttribute('aria-pressed'), 'true')
   await tab(page, 'Prototype').click()
-  await button(page, 'User').click()
-  assert.equal(await tab(page, 'Runs').count(), 0)
+  await setPerspective(page, 'user')
+  assert.equal(await tab(page, 'Execution').count(), 0)
   assert.equal(await quantity.inputValue(), '7')
   assert.equal(await editor.inputValue(), '未发送的对话草稿')
   assert.equal(f.reads.length, stableReads)
@@ -339,9 +365,9 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
   // Go to the archived project using the normal project selector, then open its
   // collaboration tab manually. The linked perspective does not persist.
   await page.locator('.sidebar .projects button').filter({ hasText: '工作台历史归档' }).click()
-  await button(page, 'Developer').click()
+  await setPerspective(page, 'developer')
   assert.equal(await tab(page, 'Prototype').getAttribute('aria-selected'), 'true')
-  await tab(page, 'Runs').click()
+  await tab(page, 'Execution').click()
   await page.getByRole('heading', { name: 'Archived stages' }).waitFor()
   assert.equal(await page.locator('svg [data-edge]').count(), 0)
   assert.equal(await editor.inputValue(), '')
@@ -385,10 +411,15 @@ test('a selected request opens its own run or archive and never substitutes a ne
   await node(page, deliveryNode).waitFor()
   assert.equal(await history.inputValue(), 'run:' + deliveryRun.id)
   async function openRound(n) {
-    await tab(page, '理解与规则').click()
+    const archivedRequest = button(page, '查看同轮原话')
+    if (await archivedRequest.isVisible()) await archivedRequest.click()
+    else {
+      await tab(page, '规格').click()
+      await page.getByRole('button', { name: /^查看本轮理解/u }).click()
+    }
     const selected = page.getByRole('combobox', { name: '查看需求轮次' })
     await selected.selectOption({ label: await selected.getByRole('option', { name: new RegExp(`^第 ${n} 轮`) }).textContent() })
-    await tab(page, '运行').click()
+    await tab(page, '执行').click()
   }
 
   await openRound(1)
@@ -399,13 +430,13 @@ test('a selected request opens its own run or archive and never substitutes a ne
   assert.equal(await history.inputValue(), 'run:' + oldRun.id)
   await page.locator('.collab-run-details summary').click()
   await button(page, '查看同轮原话').click()
-  await tab(page, '运行').click()
+  await tab(page, '执行').click()
   await node(page, olderNode).waitFor()
   assert.equal(await history.inputValue(), 'run:' + oldRun.id)
   await f.screenshot('06-run-by-request-1440')
   await history.selectOption('run:' + deliveryRun.id)
   await tab(page, '原型').click()
-  await tab(page, '运行').click()
+  await tab(page, '执行').click()
   await node(page, deliveryNode).waitFor()
   assert.equal(await history.inputValue(), 'run:' + deliveryRun.id)
 
@@ -513,8 +544,7 @@ test('the actual Studio turn and confirmed local export both appear through the 
     assert.equal(response.status, 200)
     assert.equal((await response.json()).turn.status, 'answered')
     await page.locator('.collab-run .collab-status[data-status="completed"]').waitFor()
-    const graphTab = page.getByRole('button', { name: '依赖图与明细', exact: true })
-    if (await graphTab.getAttribute('aria-pressed') !== 'true') await graphTab.click()
+    // The dependency graph is now the execution view's primary content.
     await page.locator(`[data-graph-node="${taskId}"][data-status="completed"]`).waitFor()
     await page.getByRole('complementary', { name: '节点详情' }).getByText('31 tokens', { exact: true }).waitFor()
 
@@ -547,12 +577,11 @@ test('the actual Studio turn and confirmed local export both appear through the 
     const requestRun = runs.find((run) => run.requestId === 'real-studio-question')
     await history.selectOption('run:' + requestRun.id)
     if (requestRun.ledger?.some((e) => !e.synthesized)) {
-      await page.getByRole('region', { name: '协调者路由决策', exact: true }).waitFor()
-      await button(page, '依赖图与明细').click()
+      await page.locator('.collab-run-details summary').filter({ hasText: '本轮安排与依据' }).waitFor()
     }
     await node(page, taskId).waitFor()
     await page.locator('.collab-run-meta').getByText('模型建议', { exact: true }).waitFor()
-    await page.locator('.collab-run-details summary').click()
+    await page.locator('.collab-run-details summary').filter({ hasText: '本轮安排与依据' }).click()
     await page.getByText('当前资料已足够直接给出结果', { exact: true }).waitFor()
     t.diagnostic('One injected model response, local Kernel export, and no browser writes')
   })
@@ -579,7 +608,7 @@ test('Chrome inspects a larger archived live graph at 480px and in the expanded 
     await page.goto(project.href + '&run=' + live.id)
     await history.waitFor()
     assert.equal(await history.inputValue(), 'run:' + live.id)
-    assert.equal(await tab(page, '运行').getAttribute('aria-selected'), 'true')
+    assert.equal(await tab(page, '执行').getAttribute('aria-selected'), 'true')
     const primary = page.getByRole('region', { name: '任务依赖图' })
     await primary.waitFor()
     await f.screenshot('12-run-link-first-view-1440')

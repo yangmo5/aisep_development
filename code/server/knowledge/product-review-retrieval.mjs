@@ -43,7 +43,7 @@ for (const doc of catalog) {
 const clauseBreak = /[，,。；;！!？?\n]|\.\s+|但(?:是|要)?|\bbut\b|\s+(?=without\b)/iu;
 const exclusion = /^无(?!权|论)|无[须需]|排除|禁止|不(?:判|计|限|会|做|涉及|需要|含|保留|提供|支持|使用|加|设|要|用|允许|能|得)|\b(?:without|exclude|do not|don't|never|nobody|not|cannot|can't|no(?! overlapping\b))\b/iu;
 const outside = /\bout of scope\b|\bleave .+ to\b|范围之外|范围外|另行处理/u;
-const readLimit = /(?:无权|禁止|不能|不得|不可|不允许)(?:查?看|读|访问)|\b(?:cannot|can't|not|never|no one (?:can|may)) (?:see|read|view|access)\b/iu;
+const readLimit = /(?:无权|禁止|不能|不得|不可|不允许)(?:查?看|见|读|访问)|\b(?:(?:cannot|can't|not|never|no one (?:can|may)) (?:see|read|view|access)|not visible to|hidden from)\b/iu;
 function partition(text) {
   const active = [], denied = [];
   for (const part of fold(text).split(clauseBreak)) {
@@ -196,7 +196,7 @@ const checks = [
   {
     id: 'open-decisions',
     title: ['仍需确认的业务选择', 'Business decisions still open'],
-    text: '把排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。相同业务决定只问一次。',
+    text: '把明确排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。涉及权限、资金、审批、数据归属或不可逆行为的重大未决分歧，不能仅因原话未提及就默认或标为已排除。相同业务决定只问一次。',
   },
 ];
 
@@ -285,7 +285,9 @@ function adaptationChecks(projectLocalRules) {
     .filter(r => r && (r.verdict === 'missing' || r.verdict === 'conflict') && typeof r.adaptedGuidance === 'string' && r.adaptedGuidance.trim())
     .slice(0, 4)
     .map(r => ({
-      text: `${r.title ? `${r.title}：` : ''}${r.adaptedGuidance}`,
+      // Older adaptations are free text derived from a previous candidate.
+      // Preserve their trace, but do not turn their conclusions into project policy.
+      text: '本项目的历史适配记录提示待补强，需核查是否适用于当前原话、实答和版本；旧检查或建议不能代替用户决定。',
       title: [r.title || '项目适配检查', r.title || 'Project adaptation check'],
       detail: {
         id: r.id || r.originPracticeId || 'project-adaptation',

@@ -1,0 +1,752 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "user"
+    ],
+    "entities": [
+      {
+        "id": "TapeSplice",
+        "fields": [
+          {
+            "id": "lenA",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 99
+          },
+          {
+            "id": "lenB",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 99
+          },
+          {
+            "id": "overlap",
+            "type": "integer",
+            "required": true,
+            "min": 0,
+            "max": 20
+          },
+          {
+            "id": "net",
+            "type": "integer",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "calculate",
+        "sources": [
+          "s1"
+        ],
+        "roles": [
+          "user"
+        ],
+        "input": [
+          {
+            "id": "lenA",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 99
+          },
+          {
+            "id": "lenB",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 99
+          },
+          {
+            "id": "overlap",
+            "type": "integer",
+            "required": true,
+            "min": 0,
+            "max": 20
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "lte",
+            [
+              "input",
+              "overlap"
+            ],
+            [
+              "input",
+              "lenA"
+            ]
+          ],
+          [
+            "lte",
+            [
+              "input",
+              "overlap"
+            ],
+            [
+              "input",
+              "lenB"
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "TapeSplice",
+            "set": {
+              "lenA": [
+                "input",
+                "lenA"
+              ],
+              "lenB": [
+                "input",
+                "lenB"
+              ],
+              "overlap": [
+                "input",
+                "overlap"
+              ],
+              "net": [
+                "sub",
+                [
+                  "add",
+                  [
+                    "input",
+                    "lenA"
+                  ],
+                  [
+                    "input",
+                    "lenB"
+                  ]
+                ],
+                [
+                  "input",
+                  "overlap"
+                ]
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "TapeSplice.lenA",
+          "TapeSplice.lenB",
+          "TapeSplice.overlap",
+          "TapeSplice.net"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "net"
+            ],
+            [
+              "sub",
+              [
+                "add",
+                [
+                  "row",
+                  "lenA"
+                ],
+                [
+                  "row",
+                  "lenB"
+                ]
+              ],
+              [
+                "row",
+                "overlap"
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myHistory",
+        "sources": [
+          "s1"
+        ],
+        "roles": [
+          "user"
+        ],
+        "entity": "TapeSplice",
+        "where": [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "lenA",
+          "lenB",
+          "overlap",
+          "net"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "netFormula",
+        "sources": [
+          "s1"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "TapeSplice",
+            [
+              "ne",
+              [
+                "row",
+                "net"
+              ],
+              [
+                "sub",
+                [
+                  "add",
+                  [
+                    "row",
+                    "lenA"
+                  ],
+                  [
+                    "row",
+                    "lenB"
+                  ]
+                ],
+                [
+                  "row",
+                  "overlap"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "overlapWithinSegments",
+        "sources": [
+          "s1"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "TapeSplice",
+            [
+              "or",
+              [
+                "gt",
+                [
+                  "row",
+                  "overlap"
+                ],
+                [
+                  "row",
+                  "lenA"
+                ]
+              ],
+              [
+                "gt",
+                [
+                  "row",
+                  "overlap"
+                ],
+                [
+                  "row",
+                  "lenB"
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "primaryFlow",
+        "sources": [
+          "s1"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 10,
+              "lenB": 8,
+              "overlap": 9
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "calculate"
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 10,
+              "lenB": 8,
+              "overlap": 8
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 10,
+                  "lenB": 8,
+                  "overlap": 8,
+                  "net": 10
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "inputValidation",
+        "sources": [
+          "s1"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 0,
+              "lenB": 5,
+              "overlap": 0
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "calculate"
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 10,
+              "lenB": 5,
+              "overlap": 21
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "calculate"
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 1,
+              "lenB": 1,
+              "overlap": 0
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 1,
+                  "lenB": 1,
+                  "overlap": 0,
+                  "net": 2
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "personalHistoryIsolation",
+        "sources": [
+          "s1"
+        ],
+        "initial": {
+          "TapeSplice": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "alice",
+              "lenA": 10,
+              "lenB": 8,
+              "overlap": 8,
+              "net": 10
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:01Z",
+              "_createdBy": "bob",
+              "lenA": 5,
+              "lenB": 4,
+              "overlap": 2,
+              "net": 7
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 10,
+                  "lenB": 8,
+                  "overlap": 8,
+                  "net": 10
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "bob",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "lenA": 5,
+                  "lenB": 4,
+                  "overlap": 2,
+                  "net": 7
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "bob",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 3,
+              "lenB": 3,
+              "overlap": 3
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "bob",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "lenA": 5,
+                  "lenB": 4,
+                  "overlap": 2,
+                  "net": 7
+                },
+                {
+                  "_id": 3,
+                  "lenA": 3,
+                  "lenB": 3,
+                  "overlap": 3,
+                  "net": 3
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 10,
+                  "lenB": 8,
+                  "overlap": 8,
+                  "net": 10
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "做一个我个人用的纸带拼接试算工具。输入两段纸带长度（各为 1 到 99 的整数）和重叠长度（0 到 20 的整数），重叠不能超过任一段。净长度等于两段长度之和减去重叠长度。点击计算后保存结果，刷新后能看到自己的历史，非法输入拒绝并保留输入。首屏用可拖动滑尺设定重叠，显示滑尺当前数值，保存后的净长度和历史必须来自实际保存结果。"
+      }
+    ]
+  },
+  "html": "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>纸带拼接</title><style>\nbody{font:16px sans-serif;margin:24px}.work{display:grid;grid-template-columns:1fr;gap:24px}label{display:block;margin:12px 0}button{padding:8px}article{padding:8px;border-bottom:1px solid #bbb}\n</style></head><body><h1 id=\"focus\">纵向纸带拼接工作台</h1><main class=\"work\"><section data-aisep-command=\"calculate\">\n<label>第一段 <input name=\"lenA\" data-aisep-input=\"lenA\" type=\"number\" value=\"10\"></label>\n<label>第二段 <input name=\"lenB\" data-aisep-input=\"lenB\" type=\"number\" value=\"8\"></label>\n<label>重叠 <input name=\"overlap\" data-aisep-input=\"overlap\" type=\"range\" min=\"0\" max=\"20\" value=\"3\"><output id=\"current\">3</output></label>\n<button type=\"button\" id=\"calculate\">保存计算</button><p role=\"status\" id=\"feedback\"></p></section>\n<section><h2>实际历史</h2><div id=\"history\"></div></section></main><script>\nconst one=s=>document.querySelector(s);const range=one('[name=overlap]');\nrange.addEventListener('input',()=>one('#current').textContent=range.value);\nasync function refresh(){const caps=await aisep.caps();one('#calculate').disabled=!caps.commands.some(c=>c.id==='calculate');\nconst result=await aisep.query('myHistory',{});const history=one('#history');history.replaceChildren();\nfor(const row of result.rows){const article=document.createElement('article');article.dataset.aisepEntity='TapeSplice';article.dataset.aisepId=row._id;\nfor(const key of ['lenA','lenB','overlap','net']){const span=document.createElement('span');span.dataset.aisepField=key;span.textContent=String(row[key]);article.append(span,document.createTextNode(' '));}history.append(article);}}\none('#calculate').addEventListener('click',async()=>{const values={lenA:Number(one('[name=lenA]').value),lenB:Number(one('[name=lenB]').value),overlap:Number(range.value)};\ntry{await aisep.command('calculate',values);await refresh();one('#feedback').textContent='已保存并读取';}catch(error){one('#feedback').textContent='被拒绝：'+error.code;}});\nrefresh();</script></body></html>",
+  "verification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "做一个我个人用的纸带拼接试算工具。输入两段纸带长度（各为 1 到 99 的整数）和重叠长度（0 到 20 的整数），重叠不能超过任一段。净长度等于两段长度之和减去重叠长度。点击计算后保存结果，刷新后能看到自己的历史，非法输入拒绝并保留输入。首屏用可拖动滑尺设定重叠，显示滑尺当前数值，保存后的净长度和历史必须来自实际保存结果。"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "actualAndRejected",
+        "sources": [
+          "s1"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 10,
+              "lenB": 8,
+              "overlap": 3
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 10,
+                  "lenB": 8,
+                  "overlap": 3,
+                  "net": 15
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "bob",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "command": "calculate",
+            "input": {
+              "lenA": 1,
+              "lenB": 8,
+              "overlap": 3
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "calculate"
+            }
+          },
+          {
+            "actor": {
+              "id": "alice",
+              "roles": [
+                "user"
+              ]
+            },
+            "query": "myHistory",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "lenA": 10,
+                  "lenB": 8,
+                  "overlap": 3,
+                  "net": 15
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "actualAndRejected"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "calculate",
+        "role": "user",
+        "success": 1,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "queries",
+        "id": "myHistory",
+        "role": "user",
+        "visible": 2,
+        "empty": 1,
+        "denied": 0
+      }
+    ],
+    "membership": {
+      "status": "unmeasured",
+      "reason": "NO_NON_MEMBER_BOUNDARY",
+      "declaredRoles": 1,
+      "nonMemberRoles": [],
+      "usesActorAttr": false,
+      "checks": {
+        "list": false,
+        "detail": false,
+        "write": false
+      }
+    }
+  }
+}

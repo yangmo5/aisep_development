@@ -331,7 +331,8 @@ test('8-entity 3-subsystem blueprint achieves 0 pill collisions, 0 card overlaps
     const col = buildSimulatedGridLayout(model, { colW, collapsedIds: allSubs })
     assert.equal(col.relations.length, 4)
     assert.ok(col.relations.some((r) => r.label === '关联 · 4'))
-    assert.ok(col.relations.some((r) => r.label === '跨表写 · 3'))
+    assert.ok(col.relations.some((r) => r.label === '业务关系 · 3' &&
+      r.aggregatedItems.some((item) => item.isWrite) && r.aggregatedItems.some((item) => !item.isWrite)))
     assert.ok(col.relations.some((r) => r.label === '关联 · 2'))
     assert.ok(col.relations.some((r) => r.label === '规则校验 · 2'))
     assert.equal(col.audit.pillPillCollisions, 0, `collapsed pill-pill collisions at colW=${colW}`)

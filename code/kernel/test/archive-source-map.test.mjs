@@ -93,6 +93,17 @@ test('a grouped reply maps only to the answers of the recorded questions, keepin
   assert.deepEqual(JSON.parse(archivePlanForCurrentSources(raw,map,now)).scenarios[0].sources,['s3','s5','s7']);
 });
 
+test('question provenance is accepted only at the recorded question positions',()=>{
+  const tagged=now.map((source,i)=>i===1 || i===3 ? {...source,kind:'question'} : source);
+  const map=archiveSourceMap(tagged,then,pairs);
+  assert.deepEqual([...map],[['s1',[0]],['s2',[1]],['s3',[3]],['s4',[2,4]],['s5',[5]],['s6',[6]]]);
+  const raw=JSON.stringify({scenarios:[{sources:['s4']}]});
+  assert.deepEqual(JSON.parse(archivePlanForCurrentSources(raw,map,tagged)).scenarios[0].sources,['s3','s5']);
+  assert.equal(archiveSourceMap(tagged,then),null);
+  assert.equal(archiveSourceMap(tagged.map((item,i)=>i===2?{...item,kind:'question'}:item),then,pairs),null);
+  assert.equal(archiveSourceMap(tagged.map((item,i)=>i===1?{...item,kind:'answer'}:item),then,pairs),null);
+});
+
 test('matching the same bag of words cannot validate changed question order, answers, or later feedback',()=>{
   const swap=(list,a,b)=>{const copy=structuredClone(list);[copy[a].text,copy[b].text]=[copy[b].text,copy[a].text];return copy;};
   for (const [actual,old,context] of [

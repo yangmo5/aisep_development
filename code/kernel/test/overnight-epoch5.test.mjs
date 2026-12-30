@@ -13,6 +13,7 @@ import { openKernel } from '../runtime/runtime.mjs';
 import { startTrial } from '../gen/change.mjs';
 import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
+import { simulatedEvidence } from './harness-evidence-fixture.mjs';
 
 function makeTrackBSpec() {
   const contract = {
@@ -138,6 +139,7 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
 
     const registry = createHarnessRegistry({ deepseekDetected: false });
     const uiPath = join(dest, 'ui', 'index.html');
+    const simulation = simulatedEvidence(dest);
     const dagRun = await registry.execute('deepseek-harness', {
       releaseDir: dest,
       executionMode: 'workflow-dag',
@@ -152,6 +154,7 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
             summary: 'Enhanced commercial UI shell',
             model: 'deepseek-v4-flash',
             usage: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 4000, cacheWriteTokens: 100 },
+            artifacts: simulation.produce(req),
           };
         }
         if (req.stage === 'implementation') {
@@ -160,10 +163,12 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
             summary: `Verified ${req.taskId}`,
             model: 'deepseek-v4-flash',
             usage: { inputTokens: 500, outputTokens: 150, cacheReadTokens: 1000, cacheWriteTokens: 0 },
+            artifacts: simulation.produce(req),
           };
         }
-        return { status: 'completed', summary: `Deterministic ${req.taskId}` };
+        return { status: 'completed', summary: `Simulated ${req.taskId}`, artifacts: simulation.produce(req) };
       },
+      taskVerifier: simulation.verify,
     });
 
     assert.equal(dagRun.ok, true, `workflow-dag failed: ${JSON.stringify({ passed: dagRun.passed, acceptance: dagRun.acceptance, taskExecutions: dagRun.taskExecutions })}`);
@@ -201,6 +206,7 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
     // Negative check for TB-3: unverified edit when task fails MUST NOT reseal manifest
     const failDest = join(scratch, 'V1-fail');
     exportApplication(spec, failDest, { includeHandoff: true, strategy: HANDOFF_STRATEGIES.KERNEL_BACKED });
+    const failSimulation = simulatedEvidence(failDest);
     const failRun = await registry.execute('deepseek-harness', {
       releaseDir: failDest,
       executionMode: 'workflow-dag',
@@ -212,8 +218,9 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
           writeFileSync(p, readFileSync(p, 'utf8') + '\n<!-- unverified -->');
           return { status: 'failed', summary: 'Simulated Track B build failure' };
         }
-        return { status: 'completed', summary: 'ok' };
+        return { status: 'completed', summary: 'simulated', artifacts: failSimulation.produce(req) };
       },
+      taskVerifier: failSimulation.verify,
     });
     assert.equal(failRun.ok, false);
     assert.equal(inspectRelease(failDest).integrity, 'changed');
@@ -230,7 +237,7 @@ test('Epoch5-TB-2 & TB-3: workflow-dag aggregates per-wave token usage and re-se
   }
 });
 
-test('Epoch5-TB-1: Studio export ledger reads handoff.workflow and maps status/skillId/wave accurately', async () => {
+test('Epoch5-TB-1: Studio export ledger records dispatched workflow events as they occur', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'aisep-epoch5-tb1-'));
   try {
     const projectDir = join(scratch, 'proj');
@@ -250,11 +257,10 @@ test('Epoch5-TB-1: Studio export ledger reads handoff.workflow and maps status/s
     });
 
     const mockRegistry = {
-      async execute(harnessId, payload) {
+      async execute(harnessId, payload, options) {
         assert.equal(harnessId, 'deepseek-harness');
         assert.equal(payload.executionMode, 'workflow-dag');
         const compiled = JSON.parse(readFileSync(join(payload.releaseDir, 'handoff', 'compiled-workflow.json'), 'utf8'));
-        // Intentionally omit ok/skill/wave on taskExecutions to verify kernel-trial fallback mapping
         const taskExecutions = compiled.bindings.map((b) => ({
           taskId: b.task.id,
           component: b.task.component,
@@ -263,6 +269,10 @@ test('Epoch5-TB-1: Studio export ledger reads handoff.workflow and maps status/s
           status: 'completed',
           durationMs: 12,
         }));
+        for (const task of taskExecutions) {
+          options.onEvent({ type: 'task/dispatch', taskId: task.taskId, skillId: task.skillId });
+          options.onEvent({ type: 'task/end', taskId: task.taskId, status: task.status });
+        }
         return {
           ok: true,
           track: 'B',
@@ -274,7 +284,7 @@ test('Epoch5-TB-1: Studio export ledger reads handoff.workflow and maps status/s
           acceptance: {
             passed: true,
             durationMs: 42,
-            report: { qualityContracts: { passedCount: 3, total: 3, telemetry: { httpP95Ms: 8 } } },
+            report: { passed: true, qualityContracts: { passedCount: 3, total: 3, telemetry: { httpP95Ms: 8 } } },
           },
         };
       },

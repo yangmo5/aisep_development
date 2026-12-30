@@ -8,7 +8,9 @@ function validSources(sources) {
   for (const source of sources) {
     if (!source || typeof source !== 'object' ||
         typeof source.id !== 'string' || source.id.length === 0 ||
-        typeof source.text !== 'string' || !source.text.trim() || Object.keys(source).length !== 2 ||
+        typeof source.text !== 'string' || !source.text.trim() ||
+        Object.keys(source).some(key => !['id','text','kind'].includes(key)) ||
+        (Object.hasOwn(source,'kind') && source.kind !== 'question') ||
         ids.has(source.id) || texts.has(source.text)) return false;
     ids.add(source.id);
     texts.add(source.text);
@@ -21,6 +23,9 @@ function validSources(sources) {
 // the replay driver can justify interleaving them. Later turns stay one-to-one.
 export function archiveSourceMap(current, archived, pairs) {
   if (!validSources(current) || !validSources(archived)) return null;
+  if (archived.some(source => Object.hasOwn(source,'kind'))) return null;
+  if (current.some((source,index) => source.kind &&
+    (!Array.isArray(pairs) || !pairs.some((pair,i) => index === 1+2*i && source.text === pair.question)))) return null;
   const groups = current.map((_,index)=>[index]);
   if (pairs !== undefined) {
     if (!Array.isArray(pairs) || !pairs.length || pairs.length > 4) return null;

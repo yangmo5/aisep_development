@@ -20,10 +20,10 @@ export const PLATFORM_INVARIANTS = Object.freeze({
     agents: Object.freeze(['contract', 'expectation']),
     rule: '列表与按编号读取共用同一条列表查询（运行时原生支持按顶层 id 查单条，严禁另建仅按 id 查单条的 getXxx/byId 查询）；若查询公开声明了必填 input，调用方必须放入 step.input，不可仅写顶层 id。',
   }),
-  noTrimEmptyString: Object.freeze({
-    id: 'noTrimEmptyString',
+  trimText: Object.freeze({
+    id: 'trimText',
     agents: Object.freeze(['contract', 'expectation']),
-    rule: 'rdl-k/1 不含 trim 运算：非空文本在命令中用显式长度守卫检查，验收测试空文本拒绝只用空串 ""，严禁构造纯空格串（如 "   "）断言 GUARD。',
+    rule: 'rdl-k/1 支持 ["trim",字符串表达式]，返回去除两端 Unicode 空白的新值，不改变输入或已存文本。仅在原话、实答或明确暂定条件要求去空白后非空时使用；对应验收检查空串、普通及 Unicode 空白拒绝、无写入和有效文本两端空格原样保留。可选空值须先短路，不为已有文本自动增加限制。',
   }),
   verbatimSources: Object.freeze({
     id: 'verbatimSources',

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { label as fallbackLabel, term } from '../../shared/kernel-vocabulary.js';
+import { projectAiDefaults } from './kernel-defaults.mjs';
 
 const items = value => Array.isArray(value) ? value : [];
 
@@ -95,34 +96,9 @@ function sourceOriginMap(turns) {
   return originByText;
 }
 
-function collectAiDefaults(spec, turns) {
-  const map = new Map();
-  const ingest = list => {
-    for (const entry of items(list)) {
-      if (!entry || typeof entry.id !== 'string' || !entry.id.trim()) continue;
-      map.set(entry.id, {
-        id: entry.id,
-        label: typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim() : entry.id,
-        summary: typeof entry.summary === 'string' ? entry.summary.trim() : '',
-        ruleRefs: items(entry.ruleRefs).filter(r => typeof r === 'string'),
-        reversible: entry.reversible !== false,
-        active: entry.active !== false,
-      });
-    }
-  };
-  for (const turn of items(turns)) {
-    if (turn?.status === 'blocked') continue;
-    ingest(turn?.result?.aiDefaults);
-    for (const revokedId of items(turn?.result?.revokedDefaults)) {
-      if (map.has(revokedId)) map.get(revokedId).active = false;
-    }
-  }
-  ingest(spec?.aiDefaults);
-  return [...map.values()];
-}
-
 function decisionAxisFor(rulePath, op, contract, originByText, activeDefaults) {
-  if (activeDefaults.some(d => d.active && d.ruleRefs.includes(rulePath))) return 'ai_default';
+  // A model-supplied reference is a lead, not proof of the rule's origin.
+  if (activeDefaults.some(d => d.active && d.ruleOriginVerified === true && d.ruleRefs.includes(rulePath))) return 'ai_default';
   if (items(contract?.gaps).some(gap => items(gap?.sources).some(s => items(op?.sources).includes(s)))) return 'pending';
   const sourceTexts = items(op?.sources)
     .map(id => items(contract?.sources).find(s => s.id === id)?.text?.trim())
@@ -541,12 +517,12 @@ function buildModuleGraphs({ contract, prevContract, roles, columns, cells, stat
   return { modules };
 }
 
-export function buildVisualModel({ spec, previous = null, turns = [], labels = spec?.labels, zh = true } = {}) {
+export function buildVisualModel({ spec, previous = null, turns = [], labels = spec?.labels, zh = true, aiDefaults: projectedDefaults } = {}) {
   const contract = spec?.contract;
   if (!contract) return { permissionMatrix: { roles: [], columns: [], cells: [] }, stateMachines: [], aiDefaults: [], moduleGraphs: { modules: [] } };
   const labelOf = (group, key, rawId = key) => term(labels, group, key, zh, fallbackLabel(rawId, zh));
   const originByText = sourceOriginMap(turns);
-  const aiDefaults = collectAiDefaults(spec, turns);
+  const aiDefaults = projectedDefaults ?? projectAiDefaults({ spec, turns });
 
   const prevContract = previous?.contract ?? null;
   const roleIds = [...new Set([...items(contract.roles), ...items(prevContract?.roles)])];

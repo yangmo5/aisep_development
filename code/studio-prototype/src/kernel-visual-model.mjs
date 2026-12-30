@@ -75,16 +75,16 @@ function diffForCell(beforeOp, afterOp, roleId, kind) {
 
 function resolveSources(contract, op) {
   const byId = new Map(list(contract?.sources).map((s) => [s.id, s.text]))
-  return [...new Set(list(op?.sources).map((id) => byId.get(id)).filter(Boolean))]
+  return [...new Set(list(op?.sources).map((id) => byId.get(id)).filter((value) => typeof value === 'string' && value))]
 }
 
 function collectAiDefaults(kernel, spec, entry, clean = identity) {
   const raw = spec?.aiDefaults ??
-    (spec === (kernel?.preview ?? kernel?.current) ? kernel?.visualModel?.aiDefaults : null) ??
-    entry?.turn?.result?.aiDefaults ?? []
+    (spec === (kernel?.preview ?? kernel?.current) ? kernel?.visualModel?.aiDefaults : null) ?? []
   return list(raw)
     .filter((item) => item && typeof item.id === 'string')
     .map((item) => ({
+      ...item,
       id: clean(item.id),
       label: clean(item.label || item.id),
       summary: clean(item.summary || ''),
@@ -131,8 +131,22 @@ function derivePermissionMatrix({ spec, previous, entry, aiDefaults, clean = ide
   addGroup('commands', 'command')
   addGroup('queries', 'query')
 
-  const defaultRefs = new Set(aiDefaults.filter((d) => d.active).flatMap((d) => d.ruleRefs))
-  const answerTexts = new Set(list(entry?.turn?.answers).map((a) => clean(a.text)).filter(Boolean))
+  const defaultRefs = new Set(aiDefaults.filter((d) => d.active && d.ruleOriginVerified === true).flatMap((d) => d.ruleRefs))
+  // Contract source text is only a lead. Match it to recorded user input before
+  // calling it wording or an answer, just as the server projection does.
+  const originByText = new Map()
+  for (const turn of [entry?.owner, entry?.turn]) {
+    if (!turn || turn.status === 'blocked') continue
+    const answers = list(turn.answers)
+    if (!answers.length && typeof turn.text === 'string' && turn.text.trim()) originByText.set(turn.text.trim(), 'wording')
+    for (const answer of answers) {
+      if (typeof answer?.text === 'string' && answer.text.trim()) originByText.set(answer.text.trim(), 'answer')
+    }
+    if (answers.length > 1) {
+      const joined = answers.map((answer) => answer.text).join('\n').trim()
+      if (joined) originByText.set(joined, 'answer')
+    }
+  }
   const verification = spec?.verification
   const actions = list(verification?.actions)
   const disagreements = list(verification?.disagreements)
@@ -150,14 +164,16 @@ function derivePermissionMatrix({ spec, previous, entry, aiDefaults, clean = ide
       const op = afterOp ?? beforeOp
       const access = afterOp ? accessLevel(afterOp, kind, role.id) : 'deny'
       const diff = prevContract ? diffForCell(beforeOp, afterOp, role.id, kind) : 'same'
-      const quotes = resolveSources(afterOp ? contract : prevContract, op).map(clean).filter(Boolean)
+      const activeContract = afterOp ? contract : prevContract
+      const sourceTexts = resolveSources(activeContract, op)
+      const quotes = sourceTexts.map(clean).filter(Boolean)
       const rulePath = `${group}.${id}`
 
       let decisionAxis = 'inferred'
-      if (defaultRefs.has(rulePath) || defaultRefs.has(id)) decisionAxis = 'ai_default'
-      else if (quotes.some((q) => answerTexts.has(q))) decisionAxis = 'answer'
-      else if (quotes.length > 0) decisionAxis = 'wording'
-      else if (list(contract.gaps).length > 0 && access === 'deny') decisionAxis = 'pending'
+      if (defaultRefs.has(rulePath)) decisionAxis = 'ai_default'
+      else if (list(activeContract?.gaps).some((gap) => list(gap?.sources).some((source) => list(op?.sources).includes(source)))) decisionAxis = 'pending'
+      else if (sourceTexts.some((source) => originByText.get(source.trim()) === 'answer')) decisionAxis = 'answer'
+      else if (sourceTexts.some((source) => originByText.get(source.trim()) === 'wording')) decisionAxis = 'wording'
 
       const violated = disagreements.some((d) =>
         (kind === 'command' ? d.command === id : d.query === id) &&

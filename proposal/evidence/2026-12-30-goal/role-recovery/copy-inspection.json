@@ -1,0 +1,708 @@
+{
+  "mode": "read-only SQLite backup and offline inspection; no model calls or user approval",
+  "copy": "E:/AISEP_New/tmp/goal-20261230/role-recovery/copy-913dcc87-dcc5-4788-ba1f-ddd881c789cd",
+  "copiedFiles": 73,
+  "dbs": [
+    {
+      "path": "dsl/requirement-space/trials.sqlite",
+      "integrity": "ok",
+      "sha256": "c812b76845f034e3ba2a4cc3be4020d5ff892b4844bc101fac23b1019d1b0dd0"
+    },
+    {
+      "path": "kernel/working.sqlite",
+      "integrity": "ok",
+      "sha256": "24b23a0fcc323c54fcbce31bd39c320cfd546e20232459a9744d87c1195fb324"
+    }
+  ],
+  "previousNumber": 2,
+  "previousCommand": {
+    "id": "deleteMessage",
+    "sources": [
+      "s4"
+    ],
+    "roles": [
+      "member"
+    ],
+    "input": [
+      {
+        "id": "id",
+        "type": "integer",
+        "required": true
+      }
+    ],
+    "target": {
+      "entity": "Message",
+      "by": "id"
+    },
+    "guard": [
+      "eq",
+      [
+        "row",
+        "_createdBy"
+      ],
+      [
+        "actor.id"
+      ]
+    ],
+    "effects": [
+      {
+        "op": "delete",
+        "entity": "Message"
+      }
+    ],
+    "modifies": [
+      "Message.content"
+    ],
+    "ensures": [
+      [
+        "not",
+        [
+          "exists",
+          "Message",
+          [
+            "eq",
+            [
+              "row",
+              "_id"
+            ],
+            [
+              "input",
+              "id"
+            ]
+          ]
+        ]
+      ]
+    ]
+  },
+  "candidateCommand": {
+    "id": "deleteMessage",
+    "sources": [
+      "s4",
+      "s7"
+    ],
+    "roles": [
+      "member",
+      "teacher"
+    ],
+    "input": [
+      {
+        "id": "id",
+        "type": "integer",
+        "required": true
+      }
+    ],
+    "target": {
+      "entity": "Message",
+      "by": "id"
+    },
+    "guard": [
+      "eq",
+      [
+        "row",
+        "_createdBy"
+      ],
+      [
+        "actor.id"
+      ]
+    ],
+    "effects": [
+      {
+        "op": "delete",
+        "entity": "Message"
+      }
+    ],
+    "modifies": [
+      "Message.content",
+      "Message.status"
+    ],
+    "ensures": [
+      [
+        "not",
+        [
+          "exists",
+          "Message",
+          [
+            "eq",
+            [
+              "row",
+              "_id"
+            ],
+            [
+              "input",
+              "id"
+            ]
+          ]
+        ]
+      ]
+    ]
+  },
+  "previousProof": {
+    "aligned": true,
+    "passedIds": [
+      "mainFlow",
+      "deleteOthersForbidden",
+      "outsiderDenied",
+      "boundaryAndTarget",
+      "firstPostAndRead",
+      "everyoneSeesImmediately",
+      "rejectEmptyContent",
+      "sc1",
+      "sc2",
+      "sc3",
+      "sc4"
+    ],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想做一个轻量的留言板软件。"
+      },
+      {
+        "id": "s2",
+        "text": "从空留言板开始，谁可以发布留言？",
+        "kind": "question"
+      },
+      {
+        "id": "s3",
+        "text": "任何人都能发。"
+      },
+      {
+        "id": "s4",
+        "text": "一条留言发布后，哪些人能在列表中读到它？",
+        "kind": "question"
+      },
+      {
+        "id": "s5",
+        "text": "所有人立即可见。"
+      },
+      {
+        "id": "s6",
+        "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"
+      }
+    ],
+    "deleteScenarios": [
+      {
+        "id": "mainFlow",
+        "sources": [
+          "s3",
+          "s5",
+          "s6"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "欢迎"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "content": "欢迎",
+                  "_createdBy": "a"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "你好"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "content": "欢迎",
+                  "_createdBy": "a"
+                },
+                {
+                  "_id": 2,
+                  "content": "你好",
+                  "_createdBy": "b"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "content": "你好",
+                  "_createdBy": "b"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "deleteOthersForbidden",
+        "sources": [
+          "s6"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "甲的留言"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "乙的留言"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "deleteMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "content": "甲的留言",
+                  "_createdBy": "a"
+                },
+                {
+                  "_id": 2,
+                  "content": "乙的留言",
+                  "_createdBy": "b"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "content": "乙的留言",
+                  "_createdBy": "b"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "outsiderDenied",
+        "sources": [
+          "s6"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "班级留言"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "c",
+              "roles": [
+                "outsider"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "外部留言"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "postMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "c",
+              "roles": [
+                "outsider"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "listMessages"
+            }
+          },
+          {
+            "actor": {
+              "id": "c",
+              "roles": [
+                "outsider"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "deleteMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "content": "班级留言",
+                  "_createdBy": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "boundaryAndTarget",
+        "sources": [
+          "s1",
+          "s3",
+          "s6"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {},
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "postMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": null
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "postMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "postMessage",
+            "input": {
+              "content": "第一条"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": "1"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "deleteMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "deleteMessage",
+            "input": {
+              "id": 2
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "deleteMessage"
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMessages",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "content": "第一条",
+                  "_createdBy": "a"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "candidateProof": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想做一个轻量的留言板软件。"
+      },
+      {
+        "id": "s2",
+        "text": "从空留言板开始，谁可以发布留言？",
+        "kind": "question"
+      },
+      {
+        "id": "s3",
+        "text": "任何人都能发。"
+      },
+      {
+        "id": "s4",
+        "text": "一条留言发布后，哪些人能在列表中读到它？",
+        "kind": "question"
+      },
+      {
+        "id": "s5",
+        "text": "所有人立即可见。"
+      },
+      {
+        "id": "s6",
+        "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"
+      },
+      {
+        "id": "s7",
+        "text": "学生和老师都可以发，都得老师审过全班才能看到。作者自己能看到待审的。"
+      },
+      {
+        "id": "s8",
+        "text": "新审核规则对现有的 3 条留言怎么处理？",
+        "kind": "question"
+      },
+      {
+        "id": "s9",
+        "text": "只影响新留言，现有 3 条保持当前可见状态"
+      },
+      {
+        "id": "s10",
+        "text": "学生和老师在系统里如何区分？",
+        "kind": "question"
+      },
+      {
+        "id": "s11",
+        "text": "新增“老师”角色，现有“班级成员”视为学生"
+      },
+      {
+        "id": "s12",
+        "text": "老师自己发布的留言由谁审核？",
+        "kind": "question"
+      },
+      {
+        "id": "s13",
+        "text": "也需要审核，老师可以审核自己的留言"
+      }
+    ],
+    "scenarioIds": [
+      "scenario_1",
+      "scenario_2",
+      "scenario_3",
+      "scenario_4"
+    ]
+  },
+  "focus": {
+    "rule": "commands.deleteMessage",
+    "roles": [
+      "teacher"
+    ],
+    "sourceIds": [
+      "s7",
+      "s9",
+      "s11",
+      "s13"
+    ],
+    "currentSourceIds": [
+      "s7",
+      "s9",
+      "s11",
+      "s13"
+    ]
+  }
+}

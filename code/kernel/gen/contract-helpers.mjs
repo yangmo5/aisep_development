@@ -13,6 +13,7 @@ import { normalizeAiDefaults } from './product-review.mjs';
 import { applyRuleEdits, splitTurn } from './route-turn.mjs';
 import { mergeDesigns } from './cold-start-decomposer.mjs';
 import { buildImpactGraph, compileContractDelta, mergeDeltaLabels } from '../dsl/index.mjs';
+import { deriveScopeEvidence } from './scope-evidence.mjs';
 
 export const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 export const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
@@ -62,7 +63,7 @@ export async function checked({ ask, stage, failurePrefix = stage, prompt, retry
           }
         : data;
       const retryOpts = wasTruncated
-        ? { ...(extraOptions ?? {}), effort: 'low' }
+        ? { ...(extraOptions ?? {}), effort: extraOptions?.lockEffort === true && extraOptions.effort ? extraOptions.effort : 'low' }
         : extraOptions;
       const retryInstruction = wasTruncated
         ? `${retryPrompt}\n【紧凑输出要求】请直接输出单行紧凑 JSON（无需换行缩进），保持最小必要测试场景（每实体 1-2 个关键场景），禁止冗长描述，确保一次性完整输出 contract（含 entities/commands/queries/invariants/gaps/sources/scenarios）、labels 与 design。`
@@ -143,7 +144,7 @@ export function targetDiagnostic(contract, scenario, report, index) {
 
 // Diagnose the first divergence in each independent scenario. Later outcomes can
 // depend on a failed write. Preserve all assertions and never infer the right answer.
-export function replayFailure(report, contract, changes) {
+export function replayFailure(report, contract, changes, previousContract) {
   const conflicts = [];
   let first;
   for (const [i, scenario] of report.scenarios.entries()) {
@@ -154,8 +155,14 @@ export function replayFailure(report, contract, changes) {
     first ??= { scenario: key, step, ...scenario.steps[step] };
     const origin = changes && !Object.hasOwn(changes, key) ? 'previous' : 'submitted';
     const path = changes ? `scenarios.${key}.steps[${step}]` : `scenarios[${i}].steps[${step}]`;
+    const query = contract.queries.find(item => item.id === probe.query);
+    const previousFields = new Set(previousContract?.entities.find(item => item.id === query?.entity)?.fields.map(field => field.id) ?? []);
+    const missingFields = changes && query && Array.isArray(probe.expect?.rows) && probe.expect.rows.length
+      ? query.fields.filter(field => !field.startsWith('_') && !previousFields.has(field) &&
+        probe.expect.rows.some(row => !Object.hasOwn(row, field))) : [];
     conflicts.push({
       key, origin, path, call: probe.command ?? probe.query,
+      ...(missingFields.length && { unassertedAddedFields:missingFields }),
       ...targetDiagnostic(contract, contract.scenarios[i], scenario, step),
       ...(conflicts.length && scenario.steps[step]),
     });
@@ -373,42 +380,39 @@ export function routeFacts(previous, rules, route) {
 }
 
 // Compute Static Impact Graph shield metadata for business evolutions so unaffected modules are explicitly frozen.
-export function computeImpactScope({ text, previous, selection, strategyDecision, strategyMeta, ledger }) {
-  if (!previous?.contract || strategyDecision.signals.isQuestionLike || strategyDecision.signals.isStyleLike) return;
+export function computeImpactScope({ text, answers, previous, selection, selectedTarget, strategyDecision, strategyMeta, ledger }) {
+  if (!previous?.contract || strategyDecision?.signals?.isQuestionLike || strategyDecision?.signals?.isStyleLike) return;
   try {
     const graph = buildImpactGraph(previous.contract, previous.presentation || null);
-    const lowerText = String(text || '').toLowerCase();
     const entities = Array.isArray(previous.contract.entities) ? previous.contract.entities : [];
-    if (entities.length < 2) return;
-    const mentioned = new Set();
-    if (selection?.entity) mentioned.add(selection.entity);
-    for (const ent of entities) {
-      const label = previous.labels?.entities?.[ent.id]?.label || '';
-      if (lowerText.includes(String(ent.id).toLowerCase()) || (label && lowerText.includes(String(label).toLowerCase()))) {
-        mentioned.add(ent.id);
-      }
-    }
-    if (mentioned.size === 0 || mentioned.size >= entities.length) return;
-    const inScopeEntities = [...mentioned];
-    const frozenEntities = entities.map(e => e.id).filter(id => !mentioned.has(id));
-    ledger?.record({
-      lane: strategyDecision.topology === 'teamwork' ? 'lane-4-structural' : 'lane-3-local-rule',
-      agent: 'coordinator',
-      kind: 'scope-freeze',
-      status: 'completed',
-      strategyDecision: strategyMeta,
-      edgeType: 'guard',
-      reusedArtifacts: frozenEntities.map(id => `frozen:${id}`),
-      summary: `Impact Graph isolated ${inScopeEntities.join(', ')}; froze ${frozenEntities.length} module(s): ${frozenEntities.join(', ')}.`,
-    });
-    return {
+    const evidence = deriveScopeEvidence({ previous, text, answers, selection, selectedTarget });
+    const inScopeEntities = evidence.entities;
+    const frozenEntities = evidence.status === 'known' ? entities.map(e => e.id).filter(id => !inScopeEntities.includes(id)) : [];
+    const scope = {
+      ...evidence,
       inScopeEntities,
       frozenEntities,
-      nodeCount: graph.nodes.size,
-      edgeCount: graph.edges.length,
-      note: '仅修改 inScopeEntities 相关规则，frozenEntities 的实体、命令、查询和场景必须保持原样不动。',
+      nodeCount: graph.artifacts.length,
+      edgeCount: graph.artifacts.reduce((count, artifact) => count + artifact.deps.length, 0),
+      note: evidence.status === 'known'
+        ? '以上是修改前可识别的目标；依赖和同页内容仅需复验，不自动获得修改权限。实际差异仍须独立核对。'
+        : '未能从原话或有效点选确定修改目标；不得从候选差异推定授权。',
     };
-  } catch { /* non-blocking static graph hint */ }
+    ledger?.record({
+      lane: strategyDecision?.topology === 'teamwork' ? 'lane-4-structural' : 'lane-3-local-rule',
+      agent: 'coordinator',
+      kind: 'analysis',
+      status: 'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'artifact',
+      summary: evidence.status === 'known' ? `Identified requested targets; ${frozenEntities.length} other entities need preservation checks.` : 'Requested scope could not be resolved from the available evidence.',
+    });
+    return scope;
+  } catch (error) {
+    ledger?.record({ lane: 'lane-3-local-rule', agent: 'coordinator', kind: 'analysis', status: 'failed',
+      summary: `Scope analysis failed: ${error?.code || 'unknown'}.` });
+    return { status: 'unknown', inScopeEntities: [], frozenEntities: [], note: '范围分析失败，未执行冻结保护。' };
+  }
 }
 
 export function createCandidateChecker({
@@ -420,6 +424,16 @@ export function createCandidateChecker({
     state.authoredAiDefaults = [];
     const turn = orchestration ? splitTurn(output) : { output };
     let raw = turn.output;
+    const hint = !previous && raw?.uiIntent;
+    const originals = [text, data.answer, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])];
+    const quote = typeof hint?.quote === 'string' ? hint.quote.trim() : '';
+    const uiIntent = hint?.mode === 'html' && quote.length >= 4 && quote.length <= 300 &&
+      originals.some(source => typeof source === 'string' && source.includes(quote))
+      ? { mode: 'html', quote } : undefined;
+    if (raw && typeof raw === 'object' && Object.hasOwn(raw, 'uiIntent')) {
+      raw = { ...raw };
+      delete raw.uiIntent;
+    }
     if (orchestration && turn.route && (!raw || !Object.keys(raw).length)) {
       throw problem('CONTRACT_REQUIRED', {
         diagnostic: {
@@ -472,11 +486,10 @@ export function createCandidateChecker({
       ledger?.record({
         lane: 'lane-4-structural',
         agent: 'coordinator',
-        kind: 'scope-freeze',
+        kind: 'analysis',
         status: 'completed',
-        edgeType: 'guard',
-        reusedArtifacts: compiledDelta.summary.frozenEntities.map(id => `frozen:${id}`),
-        summary: `Modular delta compiled: +${compiledDelta.summary.addedEntities} entities, +${compiledDelta.summary.addedCommands} cmds, froze ${compiledDelta.summary.frozenEntities.length} untouched entity(s).`,
+        edgeType: 'artifact',
+        summary: `Modular delta compiled: +${compiledDelta.summary.addedEntities} entities, +${compiledDelta.summary.addedCommands} cmds. Scope and preservation still need independent checks.`,
       });
     } else {
       value = thin ? compiler.compileDraft(raw, { previous, text, answer: data.answer }, amendment) : raw;
@@ -522,8 +535,14 @@ export function createCandidateChecker({
     const report = replay(contract, contract.scenarios, { now, externDir });
     if (!report.passed) {
       const revisedScenarios = edits ? Object.fromEntries(raw.ruleEdits.filter(({ at }) => at[0] === 'scenarios').map(({ at }) => [at[1], true]))
-        : thin ? raw.scenarios ?? {} : undefined;
-      const diagnostic = replayFailure(report, contract, revisedScenarios);
+        : thin ? raw.scenarios ?? {} : isModularDelta ? Object.fromEntries([
+          ...(Array.isArray(raw.contractDelta.addScenarios) ? raw.contractDelta.addScenarios : []),
+          ...(Array.isArray(raw.contractDelta.replaceScenarios) ? raw.contractDelta.replaceScenarios : []),
+        ].filter(item => typeof item?.id === 'string').map(item => [item.id, true])) : undefined;
+      const diagnostic = replayFailure(report, contract, revisedScenarios, previous?.contract);
+      if (diagnostic.conflicts.some(item => item.unassertedAddedFields?.length)) {
+        diagnostic.reason += ' unassertedAddedFields 是新增投影但尚无独立断言的字段；默认值不代表写入后的值。依据原话、实答及场景前置动作修订，不得照抄实测。';
+      }
       const time = thin ? undefined : authoredTimeDiagnostic(contract);
       if (time) diagnostic.time = time;
       throw problem('REPLAY_FAILED', { diagnostic });
@@ -542,7 +561,7 @@ export function createCandidateChecker({
     if (attempt !== 'alignment' && turn.route) state.route = { ...state.route, ...turn.route };
     state.refreshUi ||= wantsRefresh;
     if (edits) save(dir, 'rule-edits.json', { attempt, paths: raw.ruleEdits.map(edit => edit.at) });
-    return { contract, extern, report, externDir, ...(labels && { labels }), ...(design && { design }) };
+    return { contract, extern, report, externDir, ...(labels && { labels }), ...(design && { design }), ...(uiIntent && { uiIntent }) };
   }
   return check;
 }

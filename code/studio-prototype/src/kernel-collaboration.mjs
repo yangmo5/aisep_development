@@ -3,7 +3,7 @@ import { workStageName } from './kernel-inspector.mjs'
 const stageNames = {
   coordinate: ['安排本轮任务', 'Coordinate tasks'],
   contract: ['整理业务契约', 'Prepare contract'],
-  expectation: ['建立独立预期', 'Draft independent expectations'],
+  expectation: ['起草验收预期', 'Draft acceptance expectations'],
   ui: ['设计界面', 'Design interface'],
   verify: ['核验业务结果', 'Verify behavior'],
   render: ['生成试用页面', 'Render prototype'],
@@ -137,6 +137,7 @@ export function recordedNodes(run, time) {
       parentId: node.parentId, startedAt: started ? node.startedAt ?? event.start?.at : undefined,
       model: started ? node.model : undefined,
       effort: started ? node.effort : undefined,
+      retry: started ? node.retry : undefined,
       status: started ? 'running' : 'pending',
     }]
   })
@@ -146,6 +147,38 @@ export function recordedNodes(run, time) {
     dependsOn: list(node.dependsOn).filter((id) => ids.has(id)),
     parentId: ids.has(node.parentId) ? node.parentId : undefined,
   }))
+}
+
+// A chronological call number only disambiguates recorded calls with the same
+// stage and parent. It never asserts that one call retried another.
+export function recordedCallAttempts(nodes) {
+  const groups = new Map(), result = new Map()
+  for (const node of nodes) {
+    if (node.executor !== 'model') continue
+    const key = JSON.stringify([node.stage, node.label ?? '', node.parentId ?? null])
+    groups.set(key, [...(groups.get(key) ?? []), node])
+  }
+  for (const group of groups.values()) {
+    const ordered = [...group].sort((a, b) => timeOf(a.startedAt) - timeOf(b.startedAt))
+    const sequential = ordered.length > 1 && ordered.every((node, index) =>
+      Number.isFinite(timeOf(node.startedAt)) && (index === 0 ||
+        Number.isFinite(timeOf(ordered[index - 1].finishedAt)) &&
+        timeOf(ordered[index - 1].finishedAt) <= timeOf(node.startedAt)))
+    ordered.forEach((node, index) => result.set(node.id, {
+      ordinal: sequential ? index + 1 : null,
+      retry: Number.isSafeInteger(node.retry) && node.retry >= 0 ? node.retry : null,
+      repeated: group.length > 1,
+    }))
+  }
+  return result
+}
+
+export function recordedRetryCount(nodes, turnWork) {
+  if (Number.isSafeInteger(turnWork?.calls) && turnWork.calls >= 0 &&
+      Number.isSafeInteger(turnWork?.retries) && turnWork.retries >= 0 && turnWork.retries <= turnWork.calls) return turnWork.retries
+  const calls = nodes.filter((node) => node.executor === 'model' && node.startedAt)
+  if (!calls.length || calls.some((node) => !Number.isSafeInteger(node.retry) || node.retry < 0)) return null
+  return calls.filter((node) => node.retry > 0).length
 }
 
 export function overlappingTasks(nodes, observedAt) {

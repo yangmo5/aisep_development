@@ -442,8 +442,8 @@ test('thinking modes: validation, grill-me, plan proposal + approvedPlan injecti
   const contractCall = boostCalls.find(c => c.stage === 'contract');
   const expectCall = boostCalls.find(c => c.stage === 'expectation');
   const uiCall = boostCalls.find(c => c.stage === 'ui');
-  // Epoch 2 keeps initial boost contract drafting at 'low' effort to avoid thinking-token truncation, reserving retries + 'high' expectation
-  assert.equal(contractCall?.effort, 'low');
+  // Boost raises the routed contract preference; the meter may adapt it to budget.
+  assert.equal(contractCall?.effort, 'high');
   assert.equal(contractCall?.hasPlan, true);
   assert.equal(expectCall?.effort, 'high');
   assert.equal(uiCall?.effort, 'low');

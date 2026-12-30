@@ -39,6 +39,31 @@ export function intakeEvidence(text, evidence) {
   return [...new Set(evidence.filter(whole))];
 }
 
+// Outcome analysis is model interpretation, never a new source or an answer.
+// Accept it only when the original contains the complete quoted clause. Legacy
+// review responses may omit the optional field; absence is not evidence.
+export function validateOutcomeReview(text, outcomes) {
+  if (outcomes === undefined) return;
+  const invalid = (path, reason) => { throw problem('OUTCOME_REVIEW_INVALID', { diagnostic: { path, reason } }); };
+  if (!Array.isArray(outcomes) || outcomes.length > 16) invalid('outcomes', 'outcomes 须为不超过 16 项的数组；没有明确结果时为空数组。');
+  const result = [];
+  for (const [i, item] of outcomes.entries()) {
+    const path = `outcomes[${i}]`;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) invalid(path, '逐项填写业务结果及原话依据。');
+    if (!intakeEvidence(text, [item.quote]).length) invalid(`${path}.quote`, 'quote 必须逐字引用完整原话分句，保留条件、否定和单位；不得引用建议。');
+    if (!['event', 'cumulative', 'permission', 'other'].includes(item.kind)) invalid(`${path}.kind`, 'kind 只能为 event、cumulative、permission 或 other。');
+    if (!nonempty(item.effect) || item.effect.length > 400) invalid(`${path}.effect`, 'effect 须简述有依据的业务结果。');
+    for (const key of ['when', 'condition', 'scope']) {
+      if (item[key] != null && (typeof item[key] !== 'string' || item[key].length > 400)) invalid(`${path}.${key}`, `${key} 须为短文或省略。`);
+    }
+    result.push({ quote: item.quote, basis: 'model-interpretation', kind: item.kind, effect: item.effect.trim(),
+      ...(nonempty(item.when) && { when: item.when.trim() }),
+      ...(nonempty(item.condition) && { condition: item.condition.trim() }),
+      ...(nonempty(item.scope) && { scope: item.scope.trim() }) });
+  }
+  return result;
+}
+
 export function isCard(raw) {
   try {
     const parsed = JSON.parse(raw);
@@ -138,15 +163,18 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
     }
     if (merged.length) checks = merged;
   }
-  const open = notes.open.map((topic, index) => ({ n:index+1, text:topic }));
+  const open = notes.open.map((topic, index) => ({ n:index+1, text:topic, ...(notes.access?.includes(topic) && {kind:'access'}) }));
   const data = { text, draft, ...(open.length && { open }),
     ...(practices !== undefined && { practices }), ...(checks !== undefined && { checks }),
     ...(decisionGuidance !== undefined && { decisionGuidance }) };
   let prompt = decisionGuidance?.length
     ? productReviewPrompt + '\n逐项核对 decisionGuidance 的适用性。只有确实适用、原话尚未决定，且同一操作的两种合理做法会产生实质不同的业务结果时才提问。按影响选择并合并重复分歧，所有来源合计零到四题。'
     : productReviewPrompt;
+  if (notes.access?.length) {
+    prompt += '\nopen 中 kind="access" 是草案识别的必要权限分歧，须独立复核。若原话已决定，choices 用 given 并引用能决定该范围的完整原话；否则指向必答问题，不能以建议、可选题或暂缓代替。';
+  }
   if (compactRestraint) {
-    prompt += '\n当前为简洁需求，须严格执行 checks[0] 的追问收敛要求：decisions 严格控制在 0 到 2 题（单人个人工具除非原话存在明确矛盾，否则默认 0 题；若 decisionGuidance 指出一项未决标准规则，则围绕该分歧保留 1 题）。draft 的 open 中未提及的外围扩展项（如未提及的外部角色或访客、组织层级映射、代办代理、重复检测启发式、特殊升级阈值、定时自动过期、固定时段粒度或系统时钟提前/过期窗口、多行批量子项、终态后调整流程）须在 choices 中标为 disposition="outside" 或 "deferred"，不得转为追问。';
+    prompt += '\n当前为简洁需求，decisions 严格控制在 0 到 2 题。多人必要操作的权限和同一记录可见范围如有会改变结果的未决选择，优先于展示偏好；即使 draft 或检查建议未提及也需独立核对。个人工具、原话已决定或唯一可推导时无需为此提问。其他只影响外围扩展的设想（如组织层级映射、代办代理、重复检测启发式、特殊升级阈值、定时自动过期、固定时段粒度或系统时钟提前/过期窗口、多行批量子项、终态后调整流程）须在 choices 中标为 disposition="outside" 或 "deferred"，不得转为追问；不要因此忽略必要权限。';
   }
   const reviewOptions = {
     ...(effort && { effort }),
@@ -159,6 +187,8 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
     extraOptions: Object.keys(reviewOptions).length ? reviewOptions : undefined,
     check(value) {
       const result = readIntake(value, text);
+      const outcomes = validateOutcomeReview(text, value.outcomes);
+      if (outcomes?.length) result.evidence = intakeEvidence(text, [...result.evidence, ...outcomes.map(item => item.quote)]);
       if (compactRestraint && result.decisions.length > 2) {
         throw problem('QUESTION_INVALID', {
           diagnostic: {
@@ -168,7 +198,10 @@ export async function reviewProduct({ ask, dir, text, reviewContext, coordinatio
         });
       }
       const understanding = traceReview({ text, notes, value, decisions:result.decisions, evidence:intakeEvidence });
-      if (understanding) result.understanding = understanding;
+      if (understanding || outcomes?.length) result.understanding = {
+        ...(understanding ?? { facts:[text], inferences:[], suggestions:[], concepts:[], choices:[] }),
+        ...(outcomes?.length && { outcomes }),
+      };
       if (Array.isArray(trace)) result.knowledge = trace;
       if (Array.isArray(value.removed) && value.removed.every(nonempty)) result.removed = value.removed;
       const aiDefaults = normalizeAiDefaults(value.aiDefaults);

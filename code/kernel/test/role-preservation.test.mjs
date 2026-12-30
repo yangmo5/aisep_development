@@ -257,7 +257,8 @@ test('query-split preservation still verifies commands, denials and hidden-row i
   const opened = setupSplit({ allowViewer: true });
   assert.throws(
     () => preserveBusiness({ contract: opened.before }, { contract: opened.after, verification: opened.verification }, { originals: [change] }),
-    { code: 'BUSINESS_REGRESSION', diagnostic: { rule: 'queries.myItems', step: undefined, reason: 'UNVERIFIED_ROLE' } },
+    { code: 'BUSINESS_REGRESSION', diagnostic: { rule: 'queries.myItems', step: undefined, reason: 'UNVERIFIED_ROLE',
+      role: 'viewer', roles: ['viewer'], sourceIds: ['s1'], entity: 'item', fields: ['_id', 'qty'] } },
   );
 
   // Non-replaced command regression inside the same scenario is NOT skipped

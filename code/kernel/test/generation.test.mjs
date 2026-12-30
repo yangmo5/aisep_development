@@ -53,10 +53,17 @@ test('a changed query projection calls the UI generator and inspects the new HTM
   const previous = { contract: structuredClone(spec), html: '<html>old</html>' };
   previous.contract.queries[0].fields.pop();
   const opts = responses(t, html);
-  const result = await generateUi({ ...opts, previous, inspect: async (c, source) => {
-    assert.equal(source, html);
-    return inspect(c, source);
-  } });
+  let result;
+  try {
+    result = await generateUi({ ...opts, previous, inspect: async (c, source) => {
+      assert.equal(source, html);
+      return inspect(c, source);
+    } });
+  } catch (error) {
+    const failure = join(opts.dir, 'ui-failure-1.json');
+    if (existsSync(failure)) console.error('projection UI failure', JSON.stringify(JSON.parse(readFileSync(failure, 'utf8')).failure));
+    throw error;
+  }
   assert.equal(result.attempts, 1);
   assert.deepEqual(opts.calls.map(call => call.stage), ['ui']);
 });

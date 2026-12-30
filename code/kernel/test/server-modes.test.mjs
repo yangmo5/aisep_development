@@ -7,11 +7,12 @@ import { studioKernel } from '../../studio-prototype/local/kernel-service.mjs';
 import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
 import { preserveBusiness } from '../../server/core/kernel-preservation.mjs';
 import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
+import { previewBasis } from '../../server/core/kernel-preview.mjs';
 import { buildVisualModel } from '../../server/core/kernel-visual-model.mjs';
 import { openScoringDecision, scoringReferenceApplies, supportedScoringChoice } from '../../server/knowledge/practices.mjs';
 import { OpenAIChatClient } from '../../server/model.mjs';
 import { writeFileAtomic } from '../../server/store.mjs';
-import { startTrial } from '../gen/change.mjs';
+import { startTrial, version } from '../gen/change.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
 import { alice, bob, example, now } from './example.mjs';
@@ -160,7 +161,7 @@ test('kernel-trial preserves verbatim input without slash stripping or manual th
     },
   };
 
-  seedTrial(projectDir, baseContract);
+  const { file } = seedTrial(projectDir, baseContract);
   trial = createKernelTrial(projectDir, { modelClient, inspect: async () => ({ controls: [] }) });
 
   // Seed one real record so computeHistoryScope reports real counts.
@@ -189,6 +190,7 @@ test('kernel-trial preserves verbatim input without slash stripping or manual th
     planId: 'plan-abc',
     requestId: 'req-plan-1',
     text: '增加审批状态',
+    planBasis: { version: 1, working: previewBasis(version(file)), preview: null, reset: null },
     createdAt: now,
     proposal: planProposal,
     strategyReasons: ['已有 1 条存量记录且涉及多角色规则'],

@@ -65,13 +65,33 @@ export function extractViewDependencies(view, contract) {
   };
 }
 
+function nodeSnapshot(node, parent, slot) {
+  const { children, headerActions, rowActions, content, item, items, steps, ...properties } = node;
+  return { properties, parent: parent?.id || null, slot: slot || null,
+    ...(Array.isArray(items) && { items: items.map(({ content: _content, ...rest }) => rest) }),
+    ...(Array.isArray(steps) && { steps: steps.map(({ content: _content, ...rest }) => rest) }) };
+}
+
+function viewMetadata(view) {
+  const { root, ...metadata } = view;
+  return metadata;
+}
+
+function overrideSnapshot(override) {
+  return { target: override.target, style: override.style, semanticAnchor: override.semanticAnchor ?? null };
+}
+
 function entitiesTouchedByExpr(expr, out = new Set()) {
+  if (expr && typeof expr === 'object' && !Array.isArray(expr)) {
+    for (const value of Object.values(expr)) entitiesTouchedByExpr(value, out);
+    return out;
+  }
   if (!Array.isArray(expr)) return out;
   const [op, ...args] = expr;
   if ((op === 'count' || op === 'sum' || op === 'exists') && typeof args[0] === 'string') {
     out.add(args[0]);
   }
-  for (const a of args) entitiesTouchedByExpr(a, out);
+  for (const a of typeof op === 'string' ? args : expr) entitiesTouchedByExpr(a, out);
   return out;
 }
 
@@ -92,29 +112,16 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       : [],
   );
 
-  // If caller unlocked entities only, auto-unlock views bound to those entities
-  if (!unlockedViews.size && unlockedEntities.size) {
-    for (const vd of viewDepsList) {
-      if (vd.entities.some((e) => unlockedEntities.has(e))) unlockedViews.add(vd.viewId);
-    }
-  }
-  // If neither views nor entities specified, default to first view (callers should pass explicit scope)
-  if (!unlockedViews.size && !unlockedEntities.size && views.length) {
-    unlockedViews.add(views[0].id);
-  }
-
   const unlockedQueries = new Set(scopeConfig.queries || []);
   const unlockedCommands = new Set(scopeConfig.commands || []);
-
-  for (const vId of unlockedViews) {
-    const vd = viewDepMap.get(vId);
-    if (!vd) continue;
-    vd.entities.forEach((e) => unlockedEntities.add(e));
-    vd.queries.forEach((q) => unlockedQueries.add(q));
-    vd.commands.forEach((c) => unlockedCommands.add(c));
-  }
+  const unlockedInvariants = new Set(scopeConfig.invariants || []);
 
   const artifacts = [];
+
+  for (const role of contract?.roles || []) {
+    artifacts.push({ key: `role:${role}`, kind: 'role', id: role, label: `Role ${role}`,
+      status: (scopeConfig.roles || []).includes(role) ? 'in-scope' : 'frozen', hash: shortHash(role), deps: [] });
+  }
 
   for (const e of contract?.entities || []) {
     artifacts.push({
@@ -129,7 +136,7 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
   }
 
   for (const q of contract?.queries || []) {
-    const isUnlocked = unlockedQueries.has(q.id) || unlockedEntities.has(q.entity);
+    const isUnlocked = unlockedQueries.has(q.id);
     artifacts.push({
       key: `query:${q.id}`,
       kind: 'query',
@@ -137,7 +144,8 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       label: `Query ${q.id}`,
       status: isUnlocked ? 'in-scope' : 'frozen',
       hash: shortHash(stripSources(q)),
-      deps: [`entity:${q.entity}`],
+      deps: [...new Set([`entity:${q.entity}`, ...[...entitiesTouchedByExpr(q.where)].map(id => `entity:${id}`),
+        ...(q.roles || []).map(id => `role:${id}`)])],
     });
   }
 
@@ -149,7 +157,8 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       const [ent] = String(mod).split('.');
       if (ent) touched.add(ent);
     }
-    const isUnlocked = unlockedCommands.has(c.id) || [...touched].some((e) => unlockedEntities.has(e));
+    entitiesTouchedByExpr(c, touched);
+    const isUnlocked = unlockedCommands.has(c.id);
     artifacts.push({
       key: `command:${c.id}`,
       kind: 'command',
@@ -157,13 +166,19 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       label: `Command ${c.id}`,
       status: isUnlocked ? 'in-scope' : 'frozen',
       hash: shortHash(stripSources(c)),
-      deps: [...touched].map((e) => `entity:${e}`),
+      deps: [...[...touched].map((e) => `entity:${e}`), ...(c.roles || []).map(id => `role:${id}`)],
     });
+  }
+
+  for (const quality of contract?.qualityContracts || []) {
+    artifacts.push({ key: `quality:${quality.id}`, kind: 'quality', id: quality.id, label: `Quality ${quality.id}`,
+      status: (scopeConfig.qualityContracts || []).includes(quality.id) ? 'in-scope' : 'frozen',
+      hash: shortHash(stripSources(quality)), deps: (quality.roles || []).map(id => `role:${id}`) });
   }
 
   for (const inv of contract?.invariants || []) {
     const touched = entitiesTouchedByExpr(inv.check);
-    const isUnlocked = [...touched].some((e) => unlockedEntities.has(e));
+    const isUnlocked = unlockedInvariants.has(inv.id);
     artifacts.push({
       key: `invariant:${inv.id}`,
       kind: 'invariant',
@@ -184,8 +199,24 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       label: `View ${v.title || v.id}`,
       status: unlockedViews.has(v.id) ? 'in-scope' : 'frozen',
       hash: shortHash(v),
-      deps: [...vd.queries.map((q) => `query:${q}`), ...vd.commands.map((c) => `command:${c}`)],
+      deps: [`view-meta:${v.id}`, ...vd.queries.map((q) => `query:${q}`), ...vd.commands.map((c) => `command:${c}`)],
       nodeCount: vd.nodeIds.length,
+    });
+    artifacts.push({ key: `view-meta:${v.id}`, kind: 'view-meta', id: v.id, label: `View properties ${v.id}`,
+      status: (scopeConfig.viewProperties || []).includes(v.id) ? 'in-scope' : 'frozen',
+      hash: shortHash(viewMetadata(v)), deps: [] });
+    walkPresentationNode(v.root, (node, parent, slot) => {
+      if (!node.id) return;
+      const editable = unlockedViews.has(v.id) && ((scopeConfig.nodes || []).includes(node.id)
+        || unlockedCommands.has(node.command) || unlockedQueries.has(node.query)
+        || (node.entity && unlockedEntities.has(node.entity)));
+      artifacts.push({ key: `node:${node.id}`, kind: 'node', id: node.id, label: `Node ${node.id}`,
+        parent: parent?.id || null, slot: slot || null,
+        status: editable ? 'in-scope' : 'frozen', hash: shortHash(nodeSnapshot(node, parent, slot)),
+        deps: [
+          ...(node.query ? [`query:${node.query}`] : []), ...(node.command ? [`command:${node.command}`] : []),
+          ...(node.entity ? [`entity:${node.entity}`] : []),
+        ] });
     });
   }
 
@@ -195,6 +226,7 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       brandTitle: presentation.brandTitle || null,
       theme: presentation.theme || {},
       homeByRole: presentation.homeByRole || {},
+      subsystems: presentation.subsystems || [],
     };
     artifacts.push({
       key: 'app:shell-theme',
@@ -215,11 +247,20 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
       kind: 'override',
       id: ovr.target,
       label: `Override ${ovr.target}`,
-      status: scopeConfig.allowOverrideDeletion ? 'in-scope' : 'frozen',
-      hash: shortHash({ target: ovr.target, style: ovr.style }),
+      status: scopeConfig.allowOverrideDeletion || (scopeConfig.styleTargets || []).includes(ovr.target) ? 'in-scope' : 'frozen',
+      hash: shortHash(overrideSnapshot(ovr)),
       ownerView,
       deps: [ownerView === 'app-shell' ? 'app:shell-theme' : `view:${ownerView}`],
     });
+  }
+
+  for (const scenario of contract?.scenarios || []) {
+    artifacts.push({ key: `scenario:${scenario.id}`, kind: 'scenario', id: scenario.id,
+      label: `Scenario ${scenario.id}`, status: (scopeConfig.scenarios || []).includes(scenario.id) ? 'in-scope' : 'frozen',
+      hash: shortHash(scenario), deps: (scenario.steps || []).flatMap(step => [
+        ...(step.command ? [`command:${step.command}`] : []), ...(step.query ? [`query:${step.query}`] : []),
+      ]).concat(Object.keys(scenario.initial || {}).map(id => `entity:${id}`),
+        (scenario.qualityRefs || []).map(id => `quality:${id}`)) });
   }
 
   return {
@@ -231,6 +272,29 @@ export function buildImpactGraph(contract, presentation, scopeConfig = {}) {
     frozen: artifacts.filter((a) => a.status === 'frozen'),
     viewDeps: viewDepsList,
   };
+}
+
+function runControlScenario(contract, scenario) {
+  try {
+    const overlay = { ...contract, scenarios: [structuredClone(scenario)] };
+    const kernel = openKernel(overlay, { scenarioId: scenario.id });
+    try {
+      for (const [index, step] of scenario.steps.entries()) {
+        const before = step.command && step.expect?.status !== 'ok' ? kernel.stateDigest() : null;
+        const actual = step.command
+          ? kernel.command(step.command, step.actor, step.input || {})
+          : kernel.query(step.query, step.actor, step.input || {}, step.id !== undefined ? { id: step.id } : {});
+        if (canonicalJson(actual) !== canonicalJson(step.expect) || (before !== null && before !== kernel.stateDigest())) {
+          return { pass: false, failedStep: index + 1 };
+        }
+      }
+      return { pass: true, failedStep: null };
+    } finally {
+      kernel.close();
+    }
+  } catch (error) {
+    return { pass: false, error: error?.code || 'REPLAY_FAILED' };
+  }
 }
 
 function replayControlScenarios(beforeContract, afterContract, frozenKeys) {
@@ -245,31 +309,80 @@ function replayControlScenarios(beforeContract, afterContract, frozenKeys) {
     );
     if (!allFrozen) continue;
 
-    try {
-      const kernel = openKernel(afterContract, { scenarioId: scenario.id });
-      try {
-        let ok = true;
-        let failedStep = null;
-        for (let i = 0; i < steps.length; i++) {
-          const step = steps[i];
-          const actual = step.command
-            ? kernel.command(step.command, step.actor, step.input || {})
-            : kernel.query(step.query, step.actor, step.input || {}, step.id !== undefined ? { id: step.id } : {});
-          if (canonicalJson(actual) !== canonicalJson(step.expect)) {
-            ok = false;
-            failedStep = i + 1;
-            break;
-          }
-        }
-        results.push({ scenarioId: scenario.id, pass: ok, failedStep });
-      } finally {
-        kernel.close();
-      }
-    } catch (err) {
-      results.push({ scenarioId: scenario.id, pass: false, error: err?.code || 'REPLAY_FAILED' });
-    }
+    // Compare the same old scenario and initial state in two in-memory stores.
+    // A broken baseline is incomplete evidence, not a candidate regression.
+    const baseline = runControlScenario(beforeContract, scenario);
+    const candidate = baseline.pass ? runControlScenario(afterContract, scenario) : null;
+    results.push({ scenarioId: scenario.id, pass: baseline.pass && Boolean(candidate?.pass),
+      baselinePass: baseline.pass, candidatePass: candidate?.pass ?? null,
+      ...(baseline.pass ? candidate : { baselineError: baseline.error, failedStep: baseline.failedStep }) });
   }
   return results;
+}
+
+function commandWrites(command, entity) {
+  return {
+    effects: (command?.effects || []).filter(effect => effect?.entity === entity),
+    modifies: (command?.modifies || []).filter(field => String(field).split('.')[0] === entity),
+  };
+}
+
+function reorderedNodes(before, after, frozenOnly = false) {
+  const old = before.artifacts.filter(item => item.kind === 'node' && item.parent && item.slot);
+  const eligible = new Set(old.filter(item => !frozenOnly || item.status === 'frozen').map(item => item.key));
+  const group = item => JSON.stringify([item.parent, item.slot]);
+  const next = after.artifacts.filter(item => item.kind === 'node' && eligible.has(item.key));
+  const nextByKey = new Map(next.map(item => [item.key, item]));
+  const oldByKey = new Map(old.map(item => [item.key, item]));
+  const groups = new Map();
+  for (const item of old) {
+    if (!eligible.has(item.key) || group(item) !== group(nextByKey.get(item.key) || {})) continue;
+    const key = group(item);
+    if (!groups.has(key)) groups.set(key, { before: [], after: [] });
+    groups.get(key).before.push(item.key);
+  }
+  for (const item of next) {
+    const key = group(item);
+    if (groups.has(key) && group(oldByKey.get(item.key) || {}) === key) groups.get(key).after.push(item.key);
+  }
+  return [...groups.values()].flatMap(({ before: a, after: b }) =>
+    a.length > 1 && a.length === b.length ? a.filter((key, index) => key !== b[index]) : []);
+}
+
+function changeInventory(before, after) {
+  const old = new Map(before.artifacts.map(item => [item.key, item]));
+  const next = new Map(after.artifacts.map(item => [item.key, item]));
+  const changes = [...new Set([...old.keys(), ...next.keys()])].flatMap(key => {
+    const a = old.get(key), b = next.get(key);
+    if (a && b && a.hash === b.hash) return [];
+    return [{ key, kind: (a || b).kind, id: (a || b).id,
+      change: !a ? 'added' : !b ? 'removed' : 'modified' }];
+  });
+  for (const key of reorderedNodes(before, after)) {
+    const existing = changes.find(item => item.key === key);
+    if (existing) existing.detail = 'order';
+    else changes.push({ key, kind: 'node', id: old.get(key).id, change: 'modified', detail: 'order' });
+  }
+  return changes;
+}
+
+function retestDependencies(before, after, changes) {
+  const items = [...before.artifacts, ...after.artifacts];
+  const pending = changes.map(change => change.key);
+  for (const item of items) {
+    if (item.kind === 'command' && pending.includes(item.key)) pending.push(...item.deps);
+  }
+  const affected = new Set(pending);
+  while (pending.length) {
+    const key = pending.shift();
+    for (const item of items) {
+      if (item.deps.includes(key) && !affected.has(item.key)) {
+        affected.add(item.key);
+        pending.push(item.key);
+      }
+    }
+  }
+  return [...affected];
 }
 
 /**
@@ -286,15 +399,24 @@ export function verifyChangeStability({
   replayControls = true,
 }) {
   const graph = buildImpactGraph(beforeContract, beforePresentation, scopeConfig);
+  const candidateGraph = buildImpactGraph(afterContract, afterPresentation, scopeConfig);
+  const actualChanges = changeInventory(graph, candidateGraph);
   const beforeOverrides = Array.isArray(beforePresentation?.overrides) ? beforePresentation.overrides : [];
   const afterOverrides = Array.isArray(afterPresentation?.overrides) ? afterPresentation.overrides : [];
+  const scopeKnown = scopeConfig.status !== 'unknown' && (scopeConfig.status === 'known'
+    || ['entities', 'commands', 'queries', 'views', 'nodes', 'roles', 'invariants', 'qualityContracts', 'scenarios', 'styleTargets']
+      .some(key => scopeConfig[key]?.length) || Boolean(scopeConfig.allowShellChange || scopeConfig.allowOverrideDeletion));
 
   const frozenReport = [];
   const violations = [];
+  const unresolvedChanges = (scopeConfig.unverifiedViews || []).map(id => `view:${id}`);
+  const allowedKeys = new Set(graph.inScope.map(item => item.key));
 
   for (const item of graph.frozen) {
     let afterObj = null;
-    if (item.kind === 'entity') {
+    if (item.kind === 'role') {
+      afterObj = (afterContract?.roles || []).includes(item.id) ? item.id : null;
+    } else if (item.kind === 'entity') {
       afterObj = (afterContract?.entities || []).find((e) => e.id === item.id) || null;
     } else if (item.kind === 'query') {
       const found = (afterContract?.queries || []).find((q) => q.id === item.id);
@@ -305,25 +427,46 @@ export function verifyChangeStability({
     } else if (item.kind === 'invariant') {
       const found = (afterContract?.invariants || []).find((i) => i.id === item.id);
       afterObj = found ? stripSources(found) : null;
+    } else if (item.kind === 'quality') {
+      const found = (afterContract?.qualityContracts || []).find(rule => rule.id === item.id);
+      afterObj = found ? stripSources(found) : null;
+    } else if (item.kind === 'scenario') {
+      afterObj = (afterContract?.scenarios || []).find(s => s.id === item.id) || null;
     } else if (item.kind === 'view') {
       afterObj = (afterPresentation?.views || []).find((v) => v.id === item.id) || null;
+    } else if (item.kind === 'view-meta') {
+      const view = (afterPresentation?.views || []).find((v) => v.id === item.id);
+      afterObj = view ? viewMetadata(view) : null;
+    } else if (item.kind === 'node') {
+      for (const view of afterPresentation?.views || []) {
+        walkPresentationNode(view.root, (node, parent, slot) => {
+          if (node.id === item.id) afterObj = nodeSnapshot(node, parent, slot);
+        });
+      }
     } else if (item.kind === 'shell' && afterPresentation) {
       afterObj = {
         navigation: afterPresentation.navigation || 'single',
         brandTitle: afterPresentation.brandTitle || null,
         theme: afterPresentation.theme || {},
         homeByRole: afterPresentation.homeByRole || {},
+        subsystems: afterPresentation.subsystems || [],
       };
     } else if (item.kind === 'override') {
       const found = afterOverrides.find((o) => o.target === item.id);
-      afterObj = found ? { target: found.target, style: found.style } : null;
+      afterObj = found ? overrideSnapshot(found) : null;
     }
 
     const afterHash = afterObj === null ? 'MISSING' : shortHash(afterObj);
     const intact = afterHash === item.hash;
     frozenReport.push({ ...item, beforeHash: item.hash, afterHash, intact });
 
-    if (!intact) {
+    const dependentChange = (item.kind === 'view' && (scopeConfig.unverifiedViews || []).includes(item.id))
+      || (item.kind === 'view-meta' && (scopeConfig.views || []).includes(item.id))
+      || (['command', 'query', 'invariant', 'scenario', 'node'].includes(item.kind)
+        && item.deps.some(key => allowedKeys.has(key)));
+    if (!intact && (!scopeKnown || dependentChange)) {
+      if (!unresolvedChanges.includes(item.key)) unresolvedChanges.push(item.key);
+    } else if (!intact) {
       violations.push({
         code: 'SCOPE_VIOLATION',
         key: item.key,
@@ -339,15 +482,132 @@ export function verifyChangeStability({
     }
   }
 
+  for (const key of reorderedNodes(graph, candidateGraph, true)) {
+    if (!unresolvedChanges.includes(key)) unresolvedChanges.push(key);
+  }
+
+  // Permission to edit an artifact does not by itself authorize removing it.
+  for (const change of actualChanges.filter(item => item.change === 'removed' && allowedKeys.has(item.key))) {
+    const styleRemoval = change.kind === 'override'
+      && (scopeConfig.allowOverrideDeletion || (scopeConfig.styleTargets || []).includes(change.id));
+    if (!styleRemoval && !(scopeConfig.removals || []).includes(change.key) && !unresolvedChanges.includes(change.key)) {
+      unresolvedChanges.push(change.key);
+    }
+  }
+
+  for (const change of actualChanges.filter(item => item.kind === 'override' && item.change === 'modified')) {
+    const old = beforeOverrides.find(item => item.target === change.id);
+    const next = afterOverrides.find(item => item.target === change.id);
+    if (canonicalJson(old?.semanticAnchor) !== canonicalJson(next?.semanticAnchor)) {
+      (change.details ||= []).push({ path: 'semanticAnchor', change: 'modified', supported: false });
+      if (!unresolvedChanges.includes(change.key)) unresolvedChanges.push(change.key);
+    }
+  }
+
+  // An editable rule can still contain a separate access or interface change.
+  // Do not certify those details from the artifact's name alone.
+  const detailGroups = { entity: ['entities', 'fields'], query: ['queries', 'fields'], command: ['commands', 'input'], quality: ['qualityContracts', null] };
+  for (const change of actualChanges.filter(item => item.change === 'modified' && allowedKeys.has(item.key) && detailGroups[item.kind])) {
+    const [group, list] = detailGroups[change.kind];
+    const old = (beforeContract?.[group] || []).find(item => item.id === change.id);
+    const next = (afterContract?.[group] || []).find(item => item.id === change.id);
+    const details = [];
+    const oldRoles = new Set(old?.roles || []), nextRoles = new Set(next?.roles || []);
+    for (const role of new Set([...oldRoles, ...nextRoles])) {
+      if (oldRoles.has(role) === nextRoles.has(role)) continue;
+      const roleChange = nextRoles.has(role) ? 'added' : 'removed';
+      const supported = (scopeConfig.roleChanges || []).some(item => item.key === change.key && item.role === role && item.change === roleChange);
+      details.push({ path: `roles.${role}`, change: roleChange, supported });
+    }
+    const identity = item => typeof item === 'string' ? item : item?.id || item?.name || canonicalJson(item);
+    if (list) {
+      const remaining = new Set((next?.[list] || []).map(identity));
+      for (const item of old?.[list] || []) {
+        const id = identity(item);
+        if (!remaining.has(id)) details.push({ path: `${list}.${id}`, change: 'removed', supported: false });
+      }
+    }
+    if (change.kind === 'query') {
+      const inputs = new Map((next?.input || []).map(item => [identity(item), item]));
+      for (const item of old?.input || []) {
+        const id = identity(item), replacement = inputs.get(id);
+        if (replacement === undefined) details.push({ path: `input.${id}`, change: 'removed', supported: false });
+        else if (canonicalJson(item) !== canonicalJson(replacement)) {
+          details.push({ path: `input.${id}`, change: 'modified', supported: false });
+        }
+      }
+    }
+    if (details.length) {
+      change.details = details;
+      if (details.some(detail => !detail.supported) && !unresolvedChanges.includes(change.key)) unresolvedChanges.push(change.key);
+    }
+  }
+
+  // A selected command may change its own behavior. A new or modified write
+  // to a second entity still needs independent authorization.
+  for (const id of scopeConfig.commands || []) {
+    const old = (beforeContract?.commands || []).find(c => c.id === id);
+    const next = (afterContract?.commands || []).find(c => c.id === id);
+    if (!next) continue;
+    const primary = old?.target?.entity || old?.effects?.find(e => e?.entity)?.entity;
+    const entities = new Set([...old?.effects || [], ...next.effects || []].map(e => e?.entity).filter(Boolean));
+    for (const field of [...old?.modifies || [], ...next.modifies || []]) entities.add(String(field).split('.')[0]);
+    const derived = scopeConfig.status === 'unknown' || Array.isArray(scopeConfig.basis);
+    const allows = (entity, op) => scopeConfig.status !== 'unknown'
+      && (scopeConfig.writeOperations || []).some(item => item.entity === entity && item.op === op);
+    const noteWrite = (entity, supported) => {
+      const change = actualChanges.find(item => item.key === `command:${id}`);
+      if (change) (change.details ||= []).push({ path: `writes.${entity}`, change: 'modified', supported });
+      if (!supported && !unresolvedChanges.includes(`command:${id}`)) unresolvedChanges.push(`command:${id}`);
+    };
+    if (derived && primary) {
+      const oldOps = new Set(commandWrites(old, primary).effects.map(effect => effect.op));
+      const introduced = commandWrites(next, primary).effects.filter(effect => !oldOps.has(effect.op));
+      if (introduced.length) noteWrite(primary, introduced.every(effect => allows(primary, effect.op)));
+    }
+    for (const entity of entities) {
+      if (entity === primary) continue;
+      const beforeWrite = commandWrites(old, entity), afterWrite = commandWrites(next, entity);
+      if (canonicalJson(beforeWrite) !== canonicalJson(afterWrite)) {
+        if (derived) {
+          const changedEffects = [...beforeWrite.effects.filter(effect => !afterWrite.effects.some(nextEffect => canonicalJson(effect) === canonicalJson(nextEffect))),
+            ...afterWrite.effects.filter(effect => !beforeWrite.effects.some(oldEffect => canonicalJson(effect) === canonicalJson(oldEffect)))];
+          const supported = (scopeConfig.entities || []).includes(entity) && changedEffects.length > 0
+            && changedEffects.every(effect => allows(entity, effect.op));
+          noteWrite(entity, supported);
+          continue;
+        }
+        if ((scopeConfig.entities || []).includes(entity)) continue;
+        if (!old && !(scopeConfig.entities || []).length) {
+          if (!unresolvedChanges.includes(`command:${id}`)) unresolvedChanges.push(`command:${id}`);
+        } else {
+          violations.push({ code: 'CROSS_ENTITY_WRITE', key: `command:${id}`, kind: 'command', id,
+            label: `Command ${id}`, reason: `Write to ${entity} changed without a separate target.` });
+        }
+      }
+    }
+  }
+
   // 2. Style-Memory survival audit
   const afterNodeIds = afterPresentation ? collectPresentationNodeIds(afterPresentation) : new Set();
   const overrideAudit = beforeOverrides.map((ovr) => {
     const baseNode = String(ovr.target || '').split('::')[0];
     const exactHit = afterNodeIds.has(baseNode);
     const hasAnchor = Boolean(ovr.semanticAnchor && (ovr.semanticAnchor.query || ovr.semanticAnchor.command || ovr.semanticAnchor.field));
-    if (exactHit) return { target: ovr.target, status: 'SURVIVED_EXACT' };
-    if (hasAnchor) return { target: ovr.target, status: 'SURVIVED_ANCHOR' };
-    if (!scopeConfig.allowOverrideDeletion) {
+    const exists = afterOverrides.some(item => item.target === ovr.target);
+    const artifactKey = baseNode === 'app' ? 'app:shell-theme' : baseNode.startsWith('view.') ? `view:${baseNode.slice(5)}` : `node:${baseNode}`;
+    const oldTarget = graph.artifacts.find(item => item.key === artifactKey);
+    const nextTarget = candidateGraph.artifacts.find(item => item.key === artifactKey);
+    if (exists && exactHit && (!String(ovr.target).includes('::') || (oldTarget && oldTarget.hash === nextTarget?.hash))) {
+      return { target: ovr.target, status: 'SURVIVED_EXACT' };
+    }
+    if (exists && exactHit) return { target: ovr.target, status: 'TARGET_UNVERIFIED' };
+    if (exists && hasAnchor) return { target: ovr.target, status: 'ANCHOR_UNVERIFIED' };
+    if (!scopeKnown) {
+      if (!unresolvedChanges.includes(`override:${ovr.target}`)) unresolvedChanges.push(`override:${ovr.target}`);
+      return { target: ovr.target, status: 'ORPHANED_UNRESOLVED' };
+    }
+    if (!scopeConfig.allowOverrideDeletion && !(scopeConfig.styleTargets || []).includes(ovr.target)) {
       violations.push({
         code: 'OVERRIDE_ORPHANED',
         key: `override:${ovr.target}`,
@@ -359,7 +619,7 @@ export function verifyChangeStability({
         reason: `Saved style override "${ovr.target}" lost its target node "${baseNode}".`,
       });
     }
-    return { target: ovr.target, status: 'ORPHANED_BLOCKED' };
+    return { target: ovr.target, status: scopeConfig.allowOverrideDeletion || (scopeConfig.styleTargets || []).includes(ovr.target) ? 'REMOVED_IN_SCOPE' : 'ORPHANED_BLOCKED' };
   });
 
   // 3. Beta_P static validation on candidate Presentation
@@ -381,11 +641,11 @@ export function verifyChangeStability({
 
   // 4. Control scenario non-regression replay
   const frozenKeys = new Set(graph.frozen.map((x) => x.key));
-  const scenarioReplays = (replayControls && beforeContract && afterContract && afterContract.version === 'rdl-k/1')
+  const scenarioReplays = (scopeKnown && replayControls && beforeContract && afterContract && afterContract.version === 'rdl-k/1')
     ? replayControlScenarios(beforeContract, afterContract, frozenKeys)
     : [];
   for (const rep of scenarioReplays) {
-    if (!rep.pass) {
+    if (rep.baselinePass && !rep.candidatePass) {
       violations.push({
         code: 'CONTROL_REGRESSION',
         key: `scenario:${rep.scenarioId}`,
@@ -414,18 +674,34 @@ export function verifyChangeStability({
     },
     {
       id: 'style-memory-survival',
-      pass: overrideAudit.every((x) => x.status !== 'ORPHANED_BLOCKED'),
+      pass: overrideAudit.every((x) => ['SURVIVED_EXACT', 'REMOVED_IN_SCOPE'].includes(x.status)),
     },
     ...(scenarioReplays.length
       ? [{ id: 'control-scenarios-replay', pass: scenarioReplays.every((r) => r.pass) }]
       : []),
   ];
 
-  const passed = violations.length === 0;
+  const candidateByKey = new Map(candidateGraph.artifacts.map(item => [item.key, item]));
+  const declaredBindings = new Set(['entities', 'commands', 'queries'].flatMap(group =>
+    (scopeConfig[group] || []).map(id => `${{ entities: 'entity', commands: 'command', queries: 'query' }[group]}:${id}`)));
+  for (const change of actualChanges.filter(item => item.change === 'added')) {
+    const candidate = candidateByKey.get(change.key);
+    const allowed = { role: 'roles', entity: 'entities', command: 'commands', query: 'queries', invariant: 'invariants', quality: 'qualityContracts', scenario: 'scenarios', view: 'views', 'view-meta': 'viewProperties', override: 'styleTargets' }[change.kind];
+    const relatedNode = change.kind === 'node' && candidate?.status === 'in-scope'
+      && candidate.deps.length > 0 && candidate.deps.every(key => declaredBindings.has(key));
+    if (!relatedNode && (!allowed || !(scopeConfig[allowed] || []).includes(change.id))) unresolvedChanges.push(change.key);
+  }
+  const unknown = !scopeKnown || unresolvedChanges.length > 0 || scenarioReplays.some(result => !result.baselinePass)
+    || overrideAudit.some(result => ['ANCHOR_UNVERIFIED', 'TARGET_UNVERIFIED'].includes(result.status));
+  const passed = violations.length === 0 && !unknown;
   return {
     passed,
-    verdict: passed ? 'PASS' : 'BLOCKED_SCOPE_VIOLATION',
+    verdict: violations.length ? 'BLOCKED_SCOPE_VIOLATION' : unknown ? 'UNKNOWN_SCOPE' : 'PASS',
     graph,
+    actualChanges,
+    retest: retestDependencies(graph, candidateGraph, actualChanges),
+    ...(unresolvedChanges.length && { unresolvedChanges }),
+    ...(unknown && { scopeDiagnostic: scopeConfig.styleTargetDiagnostic || 'Change scope or control evidence remains unresolved; do not treat this receipt as protection passed.' }),
     frozenReport,
     violations,
     overrideAudit,

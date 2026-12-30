@@ -6,6 +6,7 @@ import {
   Check,
   DotsThree,
   Eyes,
+  ArrowSquareOut,
   Selection,
   X,
 } from '@phosphor-icons/react'
@@ -153,7 +154,7 @@ export function TrialIdentity({ kernel, actor, bridge, t }) {
     </div>
   )
 }
-export function TrialActions({ kernel, bridge, picking, more, frameState, capturing, onCapture, t }) {
+export function TrialActions({ kernel, bridge, picking, more, frameState, capturing, onCapture, onOpenTrialWindow, t }) {
   const [open, setOpen] = useState(false)
   const menu = usePopup(more, open, setOpen)
   useEffect(() => {
@@ -199,7 +200,7 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
           <span>{capturing ? t('截图中…', 'Capturing…') : t('截图', 'Screenshot')}</span>
         </button>
       )}
-      {!kernel.preview && (
+      {(!kernel.preview || onOpenTrialWindow) && (
         <div className="pop end k-more" {...menu.container}>
           <IconButton
             {...menu.button}
@@ -209,7 +210,14 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
           />
           {menu.open && (
             <div id={menu.id} className="dropdown">
-              {kernel.canPreview && (
+              {onOpenTrialWindow && (
+                <button type="button" onClick={() => { menu.dismiss(); onOpenTrialWindow() }}
+                  title={t('打开时沿用当前试用身份；窗口内草稿独立，试用记录共用。', 'Opens as the current trial identity. Drafts are separate; trial records are shared.')}>
+                  <ArrowSquareOut size={18} />
+                  {t('在新窗口试用原型', 'Try prototype in new window')}
+                </button>
+              )}
+              {!kernel.preview && kernel.canPreview && (
                 <button
                   type="button"
                   onClick={() => {
@@ -221,7 +229,7 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
                   {t('重新预览', 'Preview again')}
                 </button>
               )}
-              {!kernel.current?.presentation && (
+              {!kernel.preview && !kernel.current?.presentation && (
                 <button
                   type="button"
                   data-testid="upgrade-native-dsl"
@@ -234,7 +242,7 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
                   {t('升级为新版交互原型', 'Upgrade prototype layout')}
                 </button>
               )}
-              <button
+              {!kernel.preview && <button
                 type="button"
                 onClick={() => {
                   menu.dismiss()
@@ -243,7 +251,7 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
               >
                 <ArrowCounterClockwise size={17} />
                 {t('重置试用数据', 'Reset trial data')}
-              </button>
+              </button>}
             </div>
           )}
         </div>

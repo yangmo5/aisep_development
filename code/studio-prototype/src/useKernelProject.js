@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, base, createRemote, finishSubmission, readProject, root, workingRequest } from './kernel-client.mjs'
+import { api, base, conversationScope, createRemote, finishSubmission, readProject, requestStatusPath, root, workingRequest } from './kernel-client.mjs'
 
 // An in-flight POST belongs to the project, not the open panel. Opening a tab,
 // changing perspective and remounting a project must never repeat that POST.
-const sending = new Set()
+const sending = new Map()
 const acting = new Set()
 const activeControllers = new Map()
 const staleTrial = ['STALE_BASE', 'STALE_PREVIEW', 'NO_PREVIEW', 'PREVIEW_ACTIVE']
@@ -26,6 +26,19 @@ export function useKernelProject(p, patch) {
   const loadKey = [remote, p.sync, sync].join('/')
   const loading = !!remote && loaded !== loadKey
   const refresh = () => setSync(crypto.randomUUID())
+  const updateFlight = (requestId, fields) => patch(p.id, (item) => {
+    if (item.inFlight?.requestId !== requestId || Object.entries(fields).every(([key, value]) => item.inFlight[key] === value)) return item
+    return { ...item, inFlight: { ...item.inFlight, ...fields } }
+  })
+  const settleFlight = (pending, turn, error) => {
+    const entry = activeControllers.get(p.id)
+    if (entry?.requestId === pending.requestId) {
+      activeControllers.delete(p.id)
+      entry.controller.abort()
+    }
+    if (sending.get(p.id) === pending.requestId) sending.delete(p.id)
+    patch(p.id, (item) => finishSubmission(item, pending, turn, error))
+  }
   const apply = (view) => {
     setData((prev) => ({ ...prev, kernel: view.kernel }))
     patch(p.id, { previewing: !!view.kernel.preview })
@@ -60,7 +73,31 @@ export function useKernelProject(p, patch) {
       alive = true
     async function poll() {
       try {
-        if (remote) {
+        if (remote && flight.requestScope) {
+          const status = await api(requestStatusPath(path, flight))
+          if (!alive) return
+          if (Array.isArray(status.steps)) setSteps(status.steps)
+          if (status.status === 'running' && flightRef.current?.stopRequested) {
+            try {
+              await api(`${path}/conversation`, { method:'POST', body:{ method:'stop', requestId:flight.requestId, requestScope:flight.requestScope } })
+            } catch { /* Recheck the same request after the connection returns. */ }
+          }
+          if (status.status === 'committed' || status.status === 'failed') {
+            const { turns } = await api(`${path}/conversation`)
+            const turn = turns.find((r) => r.requestId === flight.requestId)
+            if (!alive) return
+            if (turn || status.status === 'failed') {
+              settleFlight(flight, turn, turn ? null : status.error || 'INTERRUPTED')
+              return
+            }
+          } else if (status.status === 'stopped') {
+            settleFlight(flight, null, 'REQUEST_STOPPED')
+            return
+          }
+          if (status.status !== 'unknown' || !sending.has(p.id)) updateFlight(flight.requestId, {
+            serverStatus:status.status, localClosed:status.localClosed === true,
+          })
+        } else if (remote) {
           const progress = await api(
             `${path}/conversation?progress=${encodeURIComponent(flight.requestId)}`,
           )
@@ -79,7 +116,9 @@ export function useKernelProject(p, patch) {
         }
       } catch (e) {
         if (!alive) return
-        if (!sending.has(p.id)) {
+        if (flight.requestScope) {
+          updateFlight(flight.requestId, { serverStatus:'unknown' })
+        } else if (!sending.has(p.id)) {
           patch(p.id, (x) => finishSubmission(x, flight, null, e.code || 'INTERRUPTED'))
           return
         }
@@ -91,22 +130,54 @@ export function useKernelProject(p, patch) {
       alive = false
       clearTimeout(timer)
     }
-  }, [p.id, remote, flight?.requestId, patch])
+  }, [p.id, remote, flight?.requestId, flight?.requestScope?.session, patch])
 
   const busy = !!flight || loading || translating || !!problem || !!trialAction
 
-  function abortRequest() {
+  async function abortRequest() {
     const activeFlight = flightRef.current
     if (!activeFlight) return
-    const controller = activeControllers.get(p.id)
-    if (controller) {
-      activeControllers.delete(p.id)
-      controller.abort()
+    const entry = activeControllers.get(p.id)
+    if (activeFlight.actionKind) {
+      updateFlight(activeFlight.requestId, { waitPaused:true })
+      return
     }
-    sending.delete(p.id)
+    if (!activeFlight.actionKind && entry?.requestId === activeFlight.requestId && !entry.posted) {
+      activeControllers.delete(p.id)
+      entry.controller.abort()
+      if (sending.get(p.id) === activeFlight.requestId) sending.delete(p.id)
+      patch(p.id, (item) => finishSubmission(item, activeFlight, null, 'REQUEST_STOPPED'))
+      return
+    }
+    if (activeFlight.requestScope && remote) {
+      updateFlight(activeFlight.requestId, { stopRequested:true, serverStatus:'stop_requested' })
+      try {
+        const result = await api(`${path}/conversation`, { method:'POST', body:{ method:'stop',
+          requestId:activeFlight.requestId, requestScope:activeFlight.requestScope } })
+        if (result.status === 'stopped') settleFlight(activeFlight, null, 'REQUEST_STOPPED')
+        else if (result.status === 'committed') {
+          const { turns } = await api(`${path}/conversation`)
+          const turn = turns.find(item => item.requestId === activeFlight.requestId)
+          if (turn) settleFlight(activeFlight, turn, null)
+          else updateFlight(activeFlight.requestId, { serverStatus:'unknown' })
+        } else updateFlight(activeFlight.requestId, { serverStatus:result.status, localClosed:result.localClosed === true })
+      } catch {
+        updateFlight(activeFlight.requestId, { serverStatus:'unknown' })
+      }
+      return
+    }
+    if (entry?.posted) {
+      updateFlight(activeFlight.requestId, { stopRequested:true, serverStatus:'unknown' })
+      return
+    }
+    if (entry?.requestId === activeFlight.requestId) {
+      activeControllers.delete(p.id)
+      entry.controller.abort()
+    }
+    if (sending.get(p.id) === activeFlight.requestId) sending.delete(p.id)
     acting.delete(p.id)
     setTrialAction(null)
-    patch(p.id, (x) => finishSubmission(x, activeFlight, null, 'CANCELLED'))
+    patch(p.id, (x) => finishSubmission(x, activeFlight, null, 'REQUEST_STOPPED'))
   }
 
   async function runFlight({ owner, text, detached = false, binding, extraFlight = {}, execute }) {
@@ -121,21 +192,25 @@ export function useKernelProject(p, patch) {
       ...extraFlight,
     }
     const controller = new AbortController()
-    activeControllers.set(p.id, controller)
-    sending.add(p.id)
+    const entry = { requestId, controller, posted:false }
+    activeControllers.set(p.id, entry)
+    sending.set(p.id, requestId)
     setTrialError(null)
     patch(p.id, (item) => ({
       ...item,
       inFlight: pending,
       error: null,
+      requestNotice: null,
       drafts: detached && text !== undefined
         ? { ...item.drafts, [owner]: { ...item.drafts[owner], text: undefined } }
         : item.drafts,
     }))
     let posted = false
     try {
-      const outcome = await execute({ requestId, signal: controller.signal, markPosted: () => { posted = true } })
-      if (controller.signal.aborted) return null
+      const outcome = await execute({ requestId, signal: controller.signal,
+        updatePending: fields => updateFlight(requestId, fields),
+        markPosted: () => { posted = true; entry.posted = true } })
+      if (controller.signal.aborted || sending.get(p.id) !== requestId) return null
       if (outcome?.kernel) apply(outcome)
       const turn = outcome?.turn ?? null
       patch(p.id, (x) => ({
@@ -154,8 +229,8 @@ export function useKernelProject(p, patch) {
       }
       return null
     } finally {
-      if (activeControllers.get(p.id) === controller) activeControllers.delete(p.id)
-      sending.delete(p.id)
+      if (activeControllers.get(p.id) === entry) activeControllers.delete(p.id)
+      if (sending.get(p.id) === requestId) sending.delete(p.id)
     }
   }
 
@@ -164,6 +239,7 @@ export function useKernelProject(p, patch) {
     const working = data.kernel?.working
     const { pendingAttachments, ...restBody } = body
     const submission = workingRequest({ ...restBody, ...(working && { working }) }, data.kernel)
+    const initialScope = data.kernel?.session ? conversationScope(data.kernel, owner) : undefined
     const outcome = await runFlight({
       owner,
       text: restBody.answers ? undefined : restBody.text,
@@ -171,6 +247,8 @@ export function useKernelProject(p, patch) {
       binding: restBody.reference?.binding,
       extraFlight: {
         previewRequestId: submission.previewRequestId,
+        ...(restBody.contextReference?.id && { contextReferenceId:restBody.contextReference.id }),
+        ...(initialScope && { requestScope:initialScope }),
         ...(restBody.answers && {
           answers: restBody.answers,
           intakeRequestId: restBody.intakeRequestId,
@@ -179,10 +257,13 @@ export function useKernelProject(p, patch) {
           questionnaireHash: restBody.questionnaireHash,
         }),
       },
-      execute: async ({ requestId, signal, markPosted }) => {
+      execute: async ({ requestId, signal, markPosted, updatePending }) => {
+        const checkCancelled = () => { if (signal.aborted) throw new DOMException('Aborted', 'AbortError') }
         let id = remote
+        let kernel = data.kernel
         if (!id) {
-          const project = await createRemote(p, restBody.text)
+          const project = await createRemote(p, restBody.text, signal)
+          checkCancelled()
           id = project.id
           patch(p.id, {
             remoteId: id,
@@ -192,6 +273,10 @@ export function useKernelProject(p, patch) {
             updatedAt: project.updatedAt,
           })
         }
+        if (!kernel?.session) kernel = (await api(base(id) + '/workbench', { signal })).kernel
+        checkCancelled()
+        const requestScope = conversationScope(kernel, owner)
+        updatePending({ requestScope })
         let uploadedRefs = []
         if (Array.isArray(pendingAttachments) && pendingAttachments.length > 0) {
           for (const item of pendingAttachments) {
@@ -204,9 +289,11 @@ export function useKernelProject(p, patch) {
                 dataUrl: item.dataUrl,
               },
             })
+            checkCancelled()
             if (up?.attachment?.id) uploadedRefs.push({ id: up.attachment.id, name: up.attachment.name })
           }
         }
+        checkCancelled()
         markPosted()
         const result = await api(base(id) + '/conversation', {
           method: 'POST',
@@ -214,7 +301,7 @@ export function useKernelProject(p, patch) {
           body: {
             ...submission,
             ...(uploadedRefs.length > 0 && { attachments: uploadedRefs }),
-            requestId,
+            requestId, session:requestScope.session, actor:owner, requestScope,
           },
         })
         api(root).then(({ projects }) => {

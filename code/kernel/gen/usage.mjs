@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { MODEL_RESPONSE_FAILURE_CATEGORIES, createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../server/model.mjs';
+import { resolveModelEffort } from '../../server/model-registry.mjs';
 import { systemFields } from '../runtime/expression.mjs';
 
 export const limits = Object.freeze({ calls: 20, tokens: 400000 });
@@ -116,7 +117,7 @@ export function createMeter(dir, simulatedClient) {
       record({ ...meta, event: 'stop', stop: code });
       throw failure(code);
     }
-    let turns, request, reservation, call, autoLowView;
+    let turns, request, reservation, call, autoLowView, effortFacts;
     // Keep admission atomic even if serialization or the synchronous effort hook reenters the meter.
     starting = true;
     try {
@@ -138,7 +139,8 @@ export function createMeter(dir, simulatedClient) {
       turns = [{ role: 'system', content: instruction }, { role: 'user', content: userContent }];
       // Reserve the input allowance and the whole requested completion until settlement.
       // Charge fixed visual token estimate per image rather than raw base64 bytes.
-      const inputTokens = Buffer.byteLength(instruction) + Buffer.byteLength(userText) + images.length * 1024 + 256;
+      const inputBytes = Buffer.byteLength(instruction) + Buffer.byteLength(userText);
+      const inputTokens = inputBytes + images.length * 1024 + 256;
       const reservedTokens = [...active].reduce((sum, other) => sum + other.tokens, 0);
       const remaining = limits.tokens - observedTokens() - reservedTokens - inputTokens;
       if (remaining < 1) stop('TOKEN_LIMIT');
@@ -167,18 +169,53 @@ export function createMeter(dir, simulatedClient) {
       if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' ||
           client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro') {
         const lockEffort = options.lockEffort === true && Boolean(fixed);
+        const routeReason = ['explicit-boost', 'clarified', 'structural', 'prior-failure', 'risk'].includes(options.effortDecision?.reason)
+          && options.effortDecision?.source === 'strategy' ? options.effortDecision.reason : undefined;
+        const strategySource = routeReason && ['model', 'heuristic'].includes(options.effortDecision?.strategySource)
+          ? options.effortDecision.strategySource : undefined;
+        const strategyReasons = routeReason && Array.isArray(options.effortDecision?.strategyReasons)
+          ? options.effortDecision.strategyReasons.filter(reason => typeof reason === 'string' && reason.trim() &&
+              !/[<>\p{Cc}]/u.test(reason) && !isPrivate(reason)).slice(0, 4).map(reason => [...reason.trim()].slice(0, 200).join(''))
+          : [];
+        const taskDecision = options.effortDecision?.source === 'task' && options.effortDecision?.reason === 'task-choice'
+          ? options.effortDecision : undefined;
+        const effortSource = lockEffort ? 'locked' : routeReason === 'explicit-boost' ? 'explicit'
+          : routeReason ? 'strategy' : taskDecision ? 'task'
+          : fixed && options.lockEffort === false ? 'adaptive' : fixed ? 'caller' : 'automatic';
         const isJsonSyntaxRetry = retry > 0 && typeof data?.failure === 'string' && /SyntaxError|JSON/iu.test(data.failure);
+        const truncated = retry > 0 && data?.failure?.code === 'OUTPUT_TRUNCATED';
+        const retryReason = retry > 0 ? (truncated ? 'output-truncated' : isJsonSyntaxRetry ? 'json-syntax'
+          : data?.failure ? 'semantic-failure' : 'retry') : undefined;
         const fastFlashFirstPass = client.model === 'deepseek-flash' && !retry && !retryAutoClipped && stage !== 'ui' &&
-          (!fixed || fixed === 'low' || (productWriting && fixed !== 'max'));
+          !fixed;
         const flashRetryEscalate = client.model === 'deepseek-flash' && retry > 0 && stage !== 'ui' &&
-          !lockEffort && !isJsonSyntaxRetry &&
-          data?.failure?.code !== 'OUTPUT_TRUNCATED' && fixed !== 'max';
-        request.reasoningEffort = fastFlashFirstPass
-          ? 'low'
-          : flashRetryEscalate
-            ? 'high'
-            : (retryAutoClipped ? 'high' : fixed ?? (productWriting ? 'high' : (light || simple ? 'low' : 'high')));
-        onEffort?.(request.reasoningEffort, stage);
+          !lockEffort && !isJsonSyntaxRetry && !truncated &&
+          (!fixed || fixed === 'low' && options.lockEffort === false);
+        // A routed high is an automatic preference, unlike a locked caller choice.
+        // If the remaining completion allowance is tight, leave room for the output.
+        const budgetLimited = routeReason && routeReason !== 'explicit-boost' && !lockEffort && fixed === 'high' && maxTokens < 16384;
+        const outputBudgetRisk = routeReason === 'clarified' && !lockEffort && fixed === 'high' && stage === 'contract' &&
+          inputTokens >= 24000 && maxTokens <= 32768;
+        const effortReason = lockEffort ? 'locked-choice' : budgetLimited ? 'budget-limited'
+          : outputBudgetRisk ? 'output-budget-risk'
+          : flashRetryEscalate ? (retryReason === 'semantic-failure' ? 'semantic-retry' : 'retry')
+          : truncated && fixed === 'low' ? 'output-truncated'
+          : fixed ? (routeReason ? 'route-choice' : taskDecision ? 'task-choice' : 'caller-choice')
+          : retryAutoClipped ? 'clipped-light-view' : fastFlashFirstPass ? 'fast-first-pass'
+          : light ? (clipped ? 'output-truncated' : 'small-scope') : simple ? 'simple-shape'
+          : retry ? 'retry' : 'default';
+        request.reasoningEffort = lockEffort ? fixed : budgetLimited || outputBudgetRisk ? 'low' : flashRetryEscalate ? 'high'
+          : fixed ?? (retryAutoClipped ? 'high' : fastFlashFirstPass ? 'low'
+            : productWriting ? 'high' : (light || simple ? 'low' : 'high'));
+        const resolved = resolveModelEffort(client.model, request.reasoningEffort);
+        effortFacts = { requestedEffort:fixed ?? null, effectiveEffort:resolved.apiLevel ?? resolved.canonical,
+          effortSource, effortReason, ...(routeReason && { routeEffortReason:routeReason }),
+          ...(strategySource && { routeStrategySource:strategySource }),
+          ...(strategyReasons.length && { routeStrategyReasons:strategyReasons }),
+          ...(['off','low','medium','high','max'].includes(taskDecision?.overriddenEffort) &&
+            { overriddenEffort:taskDecision.overriddenEffort }),
+          ...(retryReason && { retryReason }), inputBytes, estimatedInputAllowance:inputTokens, estimatedBudgetRemaining:remaining };
+        onEffort?.(effortFacts.effectiveEffort ?? request.reasoningEffort, stage);
       }
       // Keep the deadline policy independent of the experimental effort switch.
       if (!customDeadline && (!light || clipped || resumed) && longStages.has(stage)) request.requestTimeoutMs = 300000;
@@ -192,7 +229,7 @@ export function createMeter(dir, simulatedClient) {
       starting = false;
     }
     const model = typeof client.model === 'string' && !isPrivate(client.model) ? client.model : undefined;
-    notifyCall(options.onCallStart, { model, effort: request.reasoningEffort });
+    notifyCall(options.onCallStart, { model, effort: effortFacts?.effectiveEffort ?? request.reasoningEffort });
     const start = performance.now();
     let result, error, transport, status, responseFailure;
     const observed = { tokens: null };
@@ -240,7 +277,7 @@ export function createMeter(dir, simulatedClient) {
         }
       }
       const finish = ['stop', 'length', 'content_filter', 'tool_calls'].includes(result?.finishReason) ? result.finishReason : undefined;
-      record({ ...meta, event: 'call', call, model, ms, maxTokens: request.maxTokens, reasoningEffort: request.reasoningEffort,
+      record({ ...meta, event: 'call', call, model, ms, maxTokens: request.maxTokens, reasoningEffort: request.reasoningEffort, ...effortFacts,
         promptTokens, completionTokens, reasoningTokens, tokens, ...(tokens === null && totalTokens !== null && { reportedTokens: totalTokens }),
         finish, error, transport, responseFailure, status, output });
       if (error) stop(error);

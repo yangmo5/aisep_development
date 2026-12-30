@@ -329,6 +329,10 @@ export function validatePresentation(contract, presentation) {
                   detail: `Table ${node.id} column "${col.field}" is not projected by query "${q.id}".`,
                 });
               }
+              if (col?.kind === 'minute-of-day' && entityMap.get(q.entity)?.fields?.find((f) => f.id === col.field)?.type !== 'integer') {
+                errors.push({ code: 'INVALID_TIME_BINDING', path: `${np}.columns.${col.field}`,
+                  detail: 'minute-of-day display requires a projected integer entity field.' });
+              }
             }
           }
           if (node.type === 'table' && Array.isArray(node.rowActions)) {
@@ -384,6 +388,10 @@ export function validatePresentation(contract, presentation) {
                 path: `${np}.fields.${f.name}`,
                 detail: `Form ${node.id} field "${f.name}" is not declared in command "${cmd.id}".input.`,
               });
+            }
+            if (f?.widget === 'minute-of-day' && (cmd.input || []).find((input) => input.id === f.name)?.type !== 'integer') {
+              errors.push({ code: 'INVALID_TIME_BINDING', path: `${np}.fields.${f.name}`,
+                detail: 'minute-of-day input requires an integer command input.' });
             }
           }
         }
@@ -727,6 +735,11 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
     const primaryQuery = entityQueries.find((q) => !q.input?.length) || entityQueries[0] || null;
     const createCmds = commands.filter((c) => !c.target && c.effects?.some((e) => e.op === 'insert' && e.entity === entity.id));
     const rowCmds = commands.filter((c) => c.target?.entity === entity.id);
+    const simpleTextFeed = entityQueries.length === 1 && createCmds.length === 1 && !rowCmds.length
+      && (entity.fields || []).length === 1 && entity.fields[0].type === 'text'
+      && (primaryQuery?.fields || []).includes(entity.fields[0].id)
+      && (primaryQuery?.fields || []).includes('_id')
+      && (primaryQuery?.fields || []).every(field => field === '_id' || field === entity.fields[0].id);
     const enumField = (entity.fields || []).find((f) => f.type === 'enum' && Array.isArray(f.values) && f.values.length >= 2);
     const viewRoles = [...new Set([
       ...entityQueries.flatMap((q) => q.roles || []),
@@ -817,6 +830,7 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
                     id: `lbl_${safeId}`,
                     type: 'text',
                     text: fLabel,
+                    query: primaryQuery.id,
                     role: 'muted',
                     align: 'center',
                   },
@@ -826,7 +840,7 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
                     query: primaryQuery.id,
                     field: f.id,
                     role: 'display',
-                    emptyValue: '0',
+                    emptyValue: '—',
                     mono: true,
                     align: 'center',
                   },
@@ -843,23 +857,22 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
             query: primaryQuery.id,
             field: primaryInt.id,
             role: 'display',
-            emptyValue: '0',
+            emptyValue: '—',
             mono: true,
             align: 'center',
           });
         }
 
-        const metricNodes = intFields.slice(0, 4).map((f, idx) => ({
+        const metricNodes = intFields.slice(2).map((f, idx) => ({
           id: `m_${entity.id}_${f.id}`.replace(/[^a-zA-Z0-9_-]/gu, '_'),
           type: 'metric',
           label: displayLabel(labels, 'fields', `${entity.id}.${f.id}`, f.id),
           query: primaryQuery.id,
           aggregate: 'last',
           field: f.id,
-          emptyValue: 0,
           tone: idx === 0 ? 'info' : idx === 1 ? 'success' : 'neutral',
         }));
-        heroChildren.push({
+        if (metricNodes.length) heroChildren.push({
           id: `metrics_${entity.id}`,
           type: 'grid',
           cols: Math.min(4, metricNodes.length),
@@ -882,23 +895,6 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
               tone: 'neutral',
             },
           ],
-        });
-      }
-
-      if (enumField && primaryQuery && projectedFields.has(enumField.id)) {
-        const tones = toneMapForEnum(enumField.values);
-        heroChildren.push({
-          id: `wf_${entity.id}_${enumField.id}`,
-          type: 'workflow',
-          label: displayLabel(labels, 'fields', `${entity.id}.${enumField.id}`, enumField.id),
-          entity: entity.id,
-          query: primaryQuery.id,
-          field: enumField.id,
-          states: enumField.values.map((val) => ({
-            id: val,
-            label: displayLabel(labels, 'values', `${entity.id}.${enumField.id}.${val}`, displayLabel(labels, 'values', val, val)),
-            tone: tones[val] || 'neutral',
-          })),
         });
       }
 
@@ -965,9 +961,8 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
           }
           return col;
         });
-        const isPrimary = primaryQuery && q.id === primaryQuery.id;
         const remainingRowCmds = rowCmds.filter((cmd) => !directCmdIds.has(cmd.id));
-        const rowActions = (isPrimary && q.fields.includes('_id'))
+        const rowActions = q.fields.includes('_id')
           ? remainingRowCmds.map((cmd, idx) => ({
               id: `btn_${q.id}_${cmd.id}`,
               type: 'button',
@@ -1011,7 +1006,8 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
       continue;
     }
 
-    // 1. Metric strip for primary query + enum state counts (when available)
+    // Keep a single count available, after the work area; an enum alone does not define a workflow.
+    let metricSummary = null;
     if (primaryQuery) {
       const metricNodes = [
         {
@@ -1023,45 +1019,13 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
           tone: 'neutral',
         },
       ];
-      if (enumField && primaryQuery.fields.includes(enumField.id)) {
-        const tones = toneMapForEnum(enumField.values);
-        for (const val of enumField.values.slice(0, 3)) {
-          metricNodes.push({
-            id: `m_${entity.id}_${enumField.id}_${val}`.replace(/[^a-zA-Z0-9_-]/gu, '_'),
-            type: 'metric',
-            label: displayLabel(labels, 'values', `${entity.id}.${enumField.id}.${val}`, displayLabel(labels, 'values', val, val)),
-            query: primaryQuery.id,
-            aggregate: 'count',
-            filter: { field: enumField.id, op: 'eq', value: val },
-            tone: tones[val] || 'info',
-          });
-        }
-      }
-      rootChildren.push({
+      metricSummary = {
         id: `metrics_${entity.id}`,
         type: 'grid',
         cols: Math.min(4, metricNodes.length),
         gap: 'sm',
         children: metricNodes,
-      });
-    }
-
-    // 2. Workflow strip when entity has a status-like enum field
-    if (enumField && primaryQuery && primaryQuery.fields.includes(enumField.id)) {
-      const tones = toneMapForEnum(enumField.values);
-      rootChildren.push({
-        id: `wf_${entity.id}_${enumField.id}`,
-        type: 'workflow',
-        label: displayLabel(labels, 'fields', `${entity.id}.${enumField.id}`, enumField.id),
-        entity: entity.id,
-        query: primaryQuery.id,
-        field: enumField.id,
-        states: enumField.values.map((val) => ({
-          id: val,
-          label: displayLabel(labels, 'values', `${entity.id}.${enumField.id}.${val}`, displayLabel(labels, 'values', val, val)),
-          tone: tones[val] || 'neutral',
-        })),
-      });
+      };
     }
 
     // 3. Creation forms (first creation command inline card, additional ones as header drawers)
@@ -1104,9 +1068,23 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
       }
     });
 
+    // Creation remains reachable even when the primary query is not visible to this role.
+    rootChildren.push(...headerActions);
+
     // 4. Primary data table with row actions bound strictly to cmd.ids
     for (const q of entityQueries) {
       const qTitle = displayLabel(labels, 'queries', q.id, entityTitle);
+      if (simpleTextFeed && q.id === primaryQuery.id) {
+        const field = entity.fields[0];
+        rootChildren.push({
+          id: `card_${q.id}`, type: 'card', title: qTitle, surface: 'plain', visibleTo: q.roles,
+          children: [{
+            id: `list_${q.id}`, type: 'repeat', query: q.id,
+            item: { id: `text_${q.id}_${field.id}`, type: 'text', field: field.id },
+          }],
+        });
+        continue;
+      }
       const visibleFields = (q.fields || []).filter((f) => f !== '_rev');
       const columns = visibleFields.map((fieldName) => {
         const spec = (entity.fields || []).find((f) => f.id === fieldName);
@@ -1121,8 +1099,7 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
         return col;
       });
 
-      const isPrimary = primaryQuery && q.id === primaryQuery.id;
-      const rowActions = (isPrimary && q.fields.includes('_id'))
+      const rowActions = q.fields.includes('_id')
         ? rowCmds.map((cmd, idx) => ({
             id: `btn_${q.id}_${cmd.id}`,
             type: 'button',
@@ -1139,7 +1116,6 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
         title: qTitle,
         surface: 'plain',
         visibleTo: q.roles,
-        ...(isPrimary && headerActions.length ? { headerActions } : {}),
         children: [
           {
             id: `tbl_${q.id}`,
@@ -1151,6 +1127,8 @@ export function deriveFallbackPresentation(contract, labels = {}, design = {}, u
         ],
       });
     }
+
+    if (metricSummary && !simpleTextFeed) rootChildren.push(metricSummary);
 
     const groupId = validSubsystems.length >= 2 ? (entityToGroup.get(entity.id) || validSubsystems[0].id.trim()) : undefined;
     views.push({

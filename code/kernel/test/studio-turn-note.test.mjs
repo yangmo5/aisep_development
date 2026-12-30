@@ -84,7 +84,10 @@ test('a reply alongside a page edit retains the reviewable preview and its instr
   const turn = await trial.submit({ requestId:'change', text:'改一下页标题。原来的记录是谁能看？' });
   assert.equal(turn.status, 'note');
   assert.equal(turn.result.presentationOnly, true);
-  assert.equal(turn.result.message, note + '\n\n改动已生成，可在右侧试用并决定是否采用。');
+  assert.ok(turn.result.message.startsWith(note));
+  assert.match(turn.result.message, /页面结构与文字.*Quantities → Saved quantities/u);
+  assert.match(turn.result.message, /改动已生成，可在右侧试用并决定是否采用。/u);
+  assert.equal(turn.result.stabilityReceipt.verdict, 'UNKNOWN_SCOPE');
   assert.equal(trial.view().kernel.preview.presentationOnly, true);
   assert.equal(trial.view().kernel.current.number, 1);
 });
@@ -109,7 +112,10 @@ test('a page retry after reopening keeps the partial answer without asking for i
   const turn = await resumed.submit({ ...resumeInput, requestId:'retry', resumeView:true });
   assert.equal(turn.result.resumedView, true);
   assert.equal(turn.result.trialWork.calls, 1);
-  assert.equal(turn.result.message, note + '\n\n改动已生成，可在右侧试用并决定是否采用。');
+  assert.ok(turn.result.message.startsWith(note));
+  assert.match(turn.result.message, /页面结构与文字.*Quantities → Saved quantities/u);
+  assert.match(turn.result.message, /改动已生成，可在右侧试用并决定是否采用。/u);
+  assert.equal(turn.result.stabilityReceipt.verdict, 'UNKNOWN_SCOPE');
   assert.equal(resumed.view().kernel.preview.presentationOnly, true);
   const retry = readKernelRuns(root).find(run => run.requestId === 'retry');
   const [render] = retry.nodes.filter(node => node.stage === 'render');

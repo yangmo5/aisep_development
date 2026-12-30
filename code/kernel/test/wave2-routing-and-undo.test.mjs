@@ -78,7 +78,7 @@ function sampleContractV2() {
 test('assessTurnStrategy: classifies direct / focused / boost_goal / teamwork & picked-element fast-lane', () => {
   const prev = { contract: sampleContractV1() };
 
-  // 1. Picked-element pure style edit -> direct fast-lane
+  // 1. Selection is a reference, not a semantic assessment.
   const picked = assessTurnStrategy({
     text: '把这个数字改成蓝色并加粗',
     previous: prev,
@@ -87,7 +87,7 @@ test('assessTurnStrategy: classifies direct / focused / boost_goal / teamwork & 
   });
   assert.equal(picked.topology, 'direct');
   assert.equal(picked.shape, 'single-hop');
-  assert.equal(picked.signals.isPickedStyleFastLane, true);
+  assert.equal(picked.signals.isPickedStyleFastLane, false);
   assert.equal(picked.triggerGrillMe, false);
   assert.equal(picked.triggerPlanGate, false);
   assert.equal(picked.triggerBoost, false);
@@ -110,7 +110,7 @@ test('assessTurnStrategy: classifies direct / focused / boost_goal / teamwork & 
   assert.equal(multi.triggerBoost, true);
 });
 
-test('generateCandidate: picked-element pure style edit takes 0 rule-authoring calls (1-hop shortcut)', async () => {
+test('generateCandidate: semantic turn output can identify a picked-element style edit in one call', async () => {
   const tmp = makeTmpDir('aisep-1hop-');
   const contract = sampleContractV1();
   const presentation = deriveFallbackPresentation(contract, {});
@@ -118,7 +118,7 @@ test('generateCandidate: picked-element pure style edit takes 0 rule-authoring c
   let modelCalls = 0;
   const ask = async () => {
     modelCalls++;
-    return '{}';
+    return JSON.stringify({ turn: { view: { nativePatch: { styleOverrides: [{ target: 'sec_1::title', style: { color: 'blue' } }] } } } });
   };
   try {
     const out = await generateCandidate({
@@ -130,12 +130,11 @@ test('generateCandidate: picked-element pure style edit takes 0 rule-authoring c
       orchestration: {},
       enablePlanGate: true,
     });
-    assert.equal(modelCalls, 0, 'picked-element pure style edit must skip heavy rule-authoring model');
+    assert.equal(modelCalls, 1);
     assert.equal(out.presentationOnly, true);
-    assert.equal(out.directStyleApply, true);
+    assert.equal(out.cosmetic, true);
     assert.equal(out.strategyDecision.topology, 'direct');
-    const entries = Array.isArray(out.ledger) ? out.ledger : out.ledger?.snapshot?.() || [];
-    assert.ok(entries.some((e) => e.lane === 'lane-1-presentation'));
+    assert.equal(out.route.view.nativePatch.styleOverrides[0].target, 'sec_1::title');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

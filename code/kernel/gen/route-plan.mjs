@@ -65,7 +65,16 @@ export function turnExecution({ orchestration, ask, checkCurrent, ledger, lane, 
           recordUsage(id, facts);
           outerOnCallEnd?.(facts);
         };
-        return ask(stage,instruction,data,retry,{ ...options, ...(retry && {effort:undefined}), ...context, onCallEnd, ...(parentId && {parentId}) });
+        // Preserve the verifier's choice and a high render task over a default
+        // low native-page hint. Locked subtasks, style-off and retries keep theirs.
+        const taskPreferred = id === 'verify' || id === 'render' && stage === 'ui' &&
+          ['high', 'max'].includes(options?.effort) && context?.effort === 'low';
+        const taskEffort = !taskPreferred || retry || context?.lockEffort === true ? undefined : options?.effort;
+        const taskDecision = taskEffort && context?.effort && taskEffort !== context.effort
+          ? { source:'task', reason:'task-choice', overriddenEffort:context.effort } : undefined;
+        return ask(stage,instruction,data,retry,{ ...options, ...(retry && {effort:undefined}), ...context,
+          ...(taskEffort && {effort:taskEffort}), ...(taskDecision && {effortDecision:taskDecision}),
+          onCallEnd, ...(parentId && {parentId}) });
       };
     },
   };

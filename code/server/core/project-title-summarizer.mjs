@@ -35,6 +35,32 @@ export function canAutoUpdateTitle(project) {
   return AUTO_TITLE_SOURCES.includes(project.titleSource);
 }
 
+// Older projects did not record which request supplied the automatic title.
+// Recover only when its timestamp identifies a later, unadopted turn. Do not
+// inspect title words or replace a name chosen by the user.
+export function projectTitleForWorkingVersion(project, turns, current) {
+  if (!project || !['ai', 'provider', 'prototype'].includes(project.titleSource) ||
+      project.titleBasisRequestId || !current?.request || !Array.isArray(turns)) return project;
+  const updated = Date.parse(project.titleUpdatedAt);
+  if (!Number.isFinite(updated)) return project;
+  const sourceIndex = turns.findLastIndex((turn) => {
+    const finished = Date.parse(turn?.finishedAt);
+    return Number.isFinite(finished) && finished <= updated && updated - finished <= 30_000;
+  });
+  const currentIndex = turns.findIndex((turn) => turn?.requestId === current.request);
+  if (sourceIndex <= currentIndex || currentIndex < 0) return project;
+  const source = turns[sourceIndex];
+  if (!['clarification', 'note', 'blocked'].includes(source?.status) ||
+      current.appearances?.includes(source.requestId)) return project;
+  const initial = turns.find((turn) => turn?.initial && turn.status === 'prototype');
+  const intake = initial?.intakeRequestId && turns.find((turn) => turn.requestId === initial.intakeRequestId);
+  const heading = typeof intake?.result?.productDraft === 'string'
+    ? intake.result.productDraft.match(/^#\s*(?:业务理解|Business understanding)\s*[:：]\s*(.+)$/imu)?.[1]
+    : '';
+  const recovered = sanitizeSummarizedTitle(heading || '') || sanitizeSummarizedTitle(initial?.result?.title || '');
+  return recovered ? { ...project, title: recovered } : project;
+}
+
 function truncateUtf8(value, maxBytes) {
   const input = String(value || '');
   if (Buffer.byteLength(input, 'utf8') <= maxBytes) return input;

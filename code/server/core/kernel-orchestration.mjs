@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
+import { safeDeliveryReason, sanitizeDeliveryEvidence } from './kernel-delivery-evidence.mjs';
 
 const directory = projectDir => resolve(projectDir, 'kernel', 'orchestration');
 const now = () => new Date().toISOString();
@@ -22,7 +23,7 @@ const edgeTypes = new Set(['artifact', 'gate', 'ambiguity', 'replan', 'dependenc
 const safeArtifactPath = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$/u;
 const methods = new Set(['explore', 'contract', 'migration']);
 const stages = new Set([
-  'received', 'intake', 'feedback', 'draft', 'productDraft', 'productReview', 'advice', 'clarify', 'question',
+  'received', 'intake', 'feedback', 'draft', 'productDraft', 'productReview', 'advice', 'clarify', 'question', 'triage',
   'contract', 'semanticMap', 'expectation', 'ui', 'verify', 'render', 'inspectView', 'resumeView',
   'preview', 'install', 'preserve', 'assemble', 'package', 'checkPackage', 'deliver', 'coordinate',
   'reviseView', 'reviseChecks', 'reviseRules', 'module-b-plan', 'module-c-task', 'acceptance-gate',
@@ -31,7 +32,7 @@ const authoringStages = new Set(['intake', 'productDraft', 'contract']);
 const artifacts = new Set([
   'contract.json', 'ui/index.html', 'tests/expectations.json', 'replay.json', 'ui-check.json', 'preservation.json',
   'comparison.json', 'ui-before-alignment/ui/index.html', 'release-manifest.json', 'version.json', 'checks/migration-preview.json',
-  'compiled-workflow.json', 'quality-contracts.json',
+  'compiled-workflow.json', 'quality-contracts.json', 'checks/native-acceptance.json',
 ]);
 const codes = new Set([
   'MODEL_ERROR', 'MODEL_NOT_CONFIGURED', 'CONCURRENT_CALL', 'CALL_LIMIT', 'TOKEN_LIMIT', 'USAGE_UNKNOWN',
@@ -47,6 +48,15 @@ const codes = new Set([
   'DELIVERY_INPUT', 'DELIVERY_DESTINATION', 'DELIVERY_PACKAGE_MISMATCH', 'DELIVERY_INSTALLATION_INPUT',
   'DELIVERY_INSTALLATION_OCCUPIED', 'DELIVERY_SOURCE_RELEASE', 'DELIVERY_SOURCE_DATABASE',
   'DELIVERY_REHEARSAL_FAILED', 'DELIVERY_REHEARSAL_EVIDENCE', 'ACCEPTANCE_FAILED', 'QUALITY_CONTRACT_FAILED',
+  'DELIVERY_NATIVE_ACCEPTANCE_FAILED', 'DELIVERY_NATIVE_ACCEPTANCE_EVIDENCE', 'DELIVERY_NATIVE_EXPECTATIONS_MISSING',
+  'DELIVERY_NATIVE_EXPECTATION_DUPLICATED', 'DELIVERY_NATIVE_EXPECTATIONS_UNTRUSTED', 'DELIVERY_NATIVE_EXPECTATIONS_UNRESOLVED', 'DELIVERY_NATIVE_EXTERN_UNAVAILABLE',
+  'DELIVERY_NATIVE_EXECUTOR_UNAVAILABLE', 'TASK_ARTIFACT_MISSING',
+  'TASK_EXECUTOR_UNAVAILABLE', 'TASK_VERIFIER_UNAVAILABLE', 'TASK_DEPENDENCY_FAILED', 'TASK_GATE_FAILED',
+  'HARNESS_NOT_AVAILABLE',
+  'TASK_DEPENDENCY_EVIDENCE_CHANGED', 'TASK_ARTIFACT_EMPTY', 'TASK_ARTIFACT_UNCHANGED', 'TASK_EVIDENCE_CHANGED',
+  'TASK_ARTIFACT_STALE', 'TASK_ACCEPTANCE_STALE', 'TASK_ACCEPTANCE_MISSING', 'TASK_ACCEPTANCE_FAILED',
+  'TASK_VERIFIER_FAILED', 'TASK_EVIDENCE_SNAPSHOT_FAILED', 'TASK_EXECUTION_FAILED', 'TASK_ARTIFACT_CHANGED',
+  'TASK_ARTIFACT_OUTSIDE_BOUNDARY', 'TASK_NOT_DISPATCHABLE', 'ACCEPTANCE_CHECKER_UNTRUSTED', 'HANDOFF_FAILED',
 ]);
 const reasons = new Set([
   'DIRECT_RESULT', 'LOCAL_CHANGE', 'INDEPENDENT_CHECK', 'OPEN_DECISION', 'DELIVERY_CONFIRMED',
@@ -112,6 +122,9 @@ function sanitizeStrategyDecision(raw) {
   if (!shape && !activeStrategies.length && !reasons.length) return undefined;
   return {
     ...(shape && { shape }),
+    ...(['model', 'heuristic', 'kernel'].includes(raw.source) && { source: raw.source }),
+    ...(['direct', 'clarify', 'plan', 'rule', 'structure'].includes(raw.semanticRoute) && { semanticRoute: raw.semanticRoute }),
+    ...(workflowShapes.has(raw.previousShape) && { previousShape: raw.previousShape }),
     activeStrategies,
     reasons,
   };
@@ -478,7 +491,7 @@ export function readKernelRuns(projectDir) {
       // distinguish an interrupted attempt without inventing a final event.
       run.status = 'failed';
       run.nodes = run.nodes.map(node => running(node.status)
-        ? { ...node, status: 'failed', code: 'RUN_INTERRUPTED' }
+        ? { ...node, status: run.kind === 'delivery' ? 'unknown' : 'failed', code: 'RUN_INTERRUPTED' }
         : node);
       if (Array.isArray(run.ledger)) {
         run.ledger = run.ledger.map(entry => running(entry.status)
@@ -549,7 +562,7 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
     }
     record('decision', { ...decision, message });
   }
-  function start({ id: taskId, stage, label, executor, dependsOn = [], parentId, artifact, model, effort, status } = {}) {
+  function start({ id: taskId, stage, label, executor, dependsOn = [], parentId, artifact, model, effort, retry, status } = {}) {
     const id = `${run.id}.${++nextNode}`;
     if (!running(run.status)) return id;
     const at = now(), began = status === undefined || status === 'running';
@@ -561,6 +574,7 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
     const unknownEdge = dependencies.length !== requested.size || (parentId !== undefined && !nodes.has(parentId));
     const cleanLabel = sanitizeSummary(label);
     const node = { id, stage: stages.has(stage) ? stage : 'coordinate',
+      ...(kind === 'delivery' && identifier(taskId) && { taskId }),
       ...(cleanLabel && { label: cleanLabel }),
       executor: executors.has(executor) ? executor : 'kernel',
       dependsOn: dependencies,
@@ -568,14 +582,15 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
       ...(began && { startedAt: at }),
       ...(began && artifacts.has(artifact) && { artifact }),
       ...(executor === 'model' && publicModel(model) && { model }),
-      ...(executor === 'model' && ['low', 'high'].includes(effort) && { effort }) };
+      ...(executor === 'model' && ['off', 'low', 'high', 'max'].includes(effort) && { effort }),
+      ...(began && kind === 'turn' && executor === 'model' && Number.isSafeInteger(retry) && retry >= 0 && { retry }) };
     nodes.set(id, node);
     run.nodes.push(node);
     record(began ? 'node-start' : 'node-pending', { nodeId: id,
       ...(unknownEdge && { code:'NODE_REFERENCE_UNKNOWN' }) }, at);
     return id;
   }
-  function end(id, { status, code, artifact, tokens, ms } = {}) {
+  function end(id, { status, code, artifact, tokens, ms, reason } = {}) {
     const node = nodes.get(id);
     if (!running(run.status) || !node || node.status === 'superseded' || !finalStatuses.has(status)) return;
     const at = now(), diagnosis = safeCode(code, status === 'failed' ? 'RUN_FAILED' : undefined);
@@ -586,8 +601,16 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
       return;
     }
     if (!running(node.status)) return;
+    const deliveryReason = kind === 'delivery' ? safeDeliveryReason(reason) : undefined;
+    if (deliveryReason?.dependencies) {
+      const observed = new Set(run.nodes.map(item => item.taskId).filter(Boolean));
+      deliveryReason.dependencies = deliveryReason.dependencies.filter(item => observed.has(item));
+      if (!deliveryReason.dependencies.length) delete deliveryReason.dependencies;
+    }
+    if (deliveryReason?.taskId && !run.nodes.some(item => item.taskId === deliveryReason.taskId)) delete deliveryReason.taskId;
     Object.assign(node, { status, finishedAt: at,
       ...(diagnosis && { code: diagnosis }),
+      ...(deliveryReason && { reason: deliveryReason }),
       ...(artifacts.has(artifact) && { artifact }),
       ...(node.executor === 'model' && (tokens === null || Number.isSafeInteger(tokens) && tokens >= 0) && { tokens }),
       ...(node.executor === 'model' && Number.isSafeInteger(ms) && ms >= 0 && { ms }) });
@@ -605,6 +628,12 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
     const at = now(), diagnosis = safeCode(code, status === 'failed' ? 'RUN_FAILED' : undefined);
     for (const node of run.nodes) {
       if (!running(node.status)) continue;
+      if (kind === 'delivery') {
+        // No completion event was observed; do not invent its time or outcome.
+        node.status = 'unknown';
+        node.code = 'RUN_INTERRUPTED';
+        continue;
+      }
       node.status = node.status === 'pending' ? 'blocked' : 'failed';
       node.code = diagnosis ?? 'RUN_INTERRUPTED';
       node.finishedAt = at;
@@ -658,12 +687,34 @@ export function beginKernelRun(projectDir, { requestId, kind, mode, baseRevision
       run.ledger.push(entry);
     }
     save();
+    return hasExplicitSeq ? entry.seq : nextSeq;
   }
   function setLedger(events) {
     if (!running(run.status) || !Array.isArray(events)) return;
     for (const event of events) ledger(event);
   }
+  function deliveryEvent(event) {
+    if (kind !== 'delivery' || !running(run.status) || !event ||
+        !['task/dispatch', 'task/wait', 'task/end', 'task/blocked', 'acceptance/start', 'acceptance/end',
+          'acceptance/invalidated'].includes(event.type)) return;
+    const reason = safeDeliveryReason(event.reason);
+    if (reason?.dependencies) {
+      const observed = new Set(run.nodes.map(item => item.taskId).filter(Boolean));
+      reason.dependencies = reason.dependencies.filter(item => observed.has(item));
+      if (!reason.dependencies.length) delete reason.dependencies;
+    }
+    if (reason?.taskId && !run.nodes.some(item => item.taskId === reason.taskId)) delete reason.taskId;
+    const code = typeof event.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(event.code) ? event.code : undefined;
+    record(event.type, { ...(identifier(event.taskId) && { taskId: event.taskId }),
+      ...(reason && { reason }), ...(code && { code }), ...(typeof event.passed === 'boolean' && { passed: event.passed }),
+      ...(['completed', 'failed', 'blocked'].includes(event.status) && { status: event.status }) });
+  }
+  function setDeliveryEvidence(evidence) {
+    if (kind !== 'delivery' || !running(run.status)) return;
+    const clean = sanitizeDeliveryEvidence(evidence);
+    if (clean) { run.deliveryEvidence = clean; save(); }
+  }
   save();
-  return { api: { start, end, decide, acceptContract, setLane, setStrategy, ledger, setLedger,
+  return { api: { start, end, decide, acceptContract, setLane, setStrategy, ledger, setLedger, deliveryEvent, setDeliveryEvidence,
     blackboard: ledger, setBlackboard: setLedger }, finish };
 }

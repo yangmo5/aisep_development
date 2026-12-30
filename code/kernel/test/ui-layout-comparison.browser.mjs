@@ -61,14 +61,25 @@ const findings = comparison => comparison.viewports.flatMap(viewport => viewport
 function countProbes(t) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const launch = chromium.launch;
-  let pages = 0;
+  let pages = 0, layoutPages = 0, provenancePages = 0, otherPages = 0;
   const probe = t.mock.method(chromium, 'launch', async options => {
     const browser = await launch.call(chromium, options);
     const newPage = browser.newPage.bind(browser);
-    browser.newPage = (...args) => { pages++; return newPage(...args); };
+    browser.newPage = async (...args) => {
+      pages++;
+      const page = await newPage(...args);
+      const goto = page.goto.bind(page);
+      page.goto = (url, ...rest) => {
+        if (url === 'https://preview.invalid/') layoutPages++;
+        else if (/^https:\/\/free-ui-[01]\.invalid\/$/u.test(String(url))) provenancePages++;
+        else otherPages++;
+        return goto(url, ...rest);
+      };
+      return page;
+    };
     return browser;
   });
-  return () => ({ launches: probe.mock.callCount(), pages });
+  return () => ({ launches: probe.mock.callCount(), pages, layoutPages, provenancePages, otherPages });
 }
 
 test('Chrome reports a bound action moving off the first screen only at the affected size', async t => {
@@ -85,11 +96,11 @@ test('Chrome reports a bound action moving off the first screen only at the affe
     viewport.findings.some(finding => finding.code === 'input-action-same-row')));
   assert.match(visualReview.limitations.join('\n'), /480×720.*create.*首屏/u);
   assert.doesNotMatch(JSON.stringify({ comparison, visualReview }), /synthetic-row-content-only|_createdBy|回归|通过/u);
-  assert.deepEqual(probes(), { launches: 1, pages: 2 });
+  assert.deepEqual(probes(), { launches: 2, pages: 4, layoutPages: 2, provenancePages: 2, otherPages: 0 });
 });
 
 test('archived optional-field revision keeps the amount and submit action together', async t => {
-  const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/candidates', import.meta.url);
+  const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/candidates/', import.meta.url);
   const snapshot = name => ({
     html: readFileSync(new URL(`${name}/ui/index.html`, archive), 'utf8'),
     contract: JSON.parse(readFileSync(new URL(`${name}/contract.json`, archive), 'utf8')),
@@ -151,11 +162,11 @@ test('identical HTML and a first draft use only the candidate inspection page', 
   const first = await draw(t, page(), { previous: null });
   assert.equal(identical.comparison, undefined);
   assert.equal(first.comparison, undefined);
-  assert.deepEqual(probes(), { launches: 2, pages: 2 });
+  assert.deepEqual(probes(), { launches: 4, pages: 6, layoutPages: 2, provenancePages: 4, otherPages: 0 });
 });
 
 test('isolated Studio shows the latest preview comparison in its developer measurement disclosure', { timeout: 45000 }, async t => {
-  const studio = new URL('../../studio-prototype', import.meta.url);
+  const studio = new URL('../../studio-prototype/', import.meta.url);
   const { build } = createRequire(new URL('package.json', studio))('esbuild');
   const { outputFiles } = await build({ absWorkingDir: fileURLToPath(studio), entryPoints: ['src/main.jsx'],
     bundle: true, platform: 'browser', write: false, outdir: 'assets', loader: { '.woff2': 'dataurl' } });
@@ -230,9 +241,17 @@ test('isolated Studio shows the latest preview comparison in its developer measu
     assert.equal(inputs.length, 4);
     assert.match(result.visualReview.limitations.join('\n'), /create.*按钮由首屏内移到首屏下方/u);
 
-    await view.getByRole('button', { name: '开发者版', exact: true }).click();
-    await view.getByRole('tab', { name: '理解', exact: true }).click();
-    const title = view.getByText('桌面尺寸实测', { exact: true });
+    await view.getByTestId('open-profile-settings').click();
+    const settings = view.getByRole('dialog');
+    await settings.locator('[data-role-choice="developer"]').click();
+    await settings.locator('.sm-close').click();
+    await view.getByRole('tab', { name: '规格', exact: true }).click();
+    await view.getByRole('button', { name: /^查看本轮理解/u }).click();
+    await view.getByRole('region', { name:'需求理解', exact:true }).getByRole('button', { name:'变更对照', exact:true }).click();
+    const comparison = view.getByRole('region', { name:'变更对照', exact:true });
+    const versions = comparison.getByRole('combobox', { name:'查看的版本' });
+    await versions.selectOption({ label:'V1 · 页面预览' });
+    const title = comparison.getByText('同版页面观测', { exact: true });
     const disclosure = title.locator('xpath=ancestor::details[1]');
     const fact = disclosure.getByText(/改稿对照 · .*create.*按钮由首屏内移到首屏下方/u);
     await title.waitFor();

@@ -55,7 +55,14 @@ export function productReviewContext(text, { concepts = [], promotedPractices = 
   const practices = selected.map(({ practice, decisionBasis }) => {
     const { version, hash, curated } = practice;
     return {
-      ...reference(practice),
+      ...(curated ? {
+        id: practice.id,
+        scope: practice.scope,
+        guidance: '共享候选资料仅供核对适用性，不能确立项目业务规则或代替用户实答。',
+        exceptions: '业务决定和生效范围以当前原话与实答为准。',
+        sourceNote: 'curated-shared-library',
+        evidenceKind: 'conditional-reference',
+      } : reference(practice)),
       version,
       hash,
       ...(curated ? { curated: true } : {}),

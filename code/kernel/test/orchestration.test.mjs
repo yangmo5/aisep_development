@@ -197,7 +197,10 @@ test('Module B + C compiles enterprise multi-subsystem spec into parallel DAG wi
     if (allQaDone) satisfiedGates.add('acceptance_verified');
     const ready = getNextDispatchableTasks(wf, { acceptedTasks: accepted, satisfiedGates });
     assert.ok(ready.length > 0, `Stalled before completion at step ${steps}`);
-    for (const b of ready) accepted.add(b.task.id);
+    for (const b of ready) {
+      accepted.add(b.task.id);
+      for (const gate of b.task.producesGates ?? []) satisfiedGates.add(gate);
+    }
   }
   assert.equal(accepted.size, wf.bindings.length);
 

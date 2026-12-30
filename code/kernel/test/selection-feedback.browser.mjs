@@ -102,9 +102,12 @@ test('selection mode highlights the current record without moving layout or runn
   assert.equal(await frame.locator('#light').getAttribute('data-aisep-pick-highlight'), '');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.pickMessages.length === 1);
-  assert.deepEqual(await page.evaluate(() => window.pickMessages[0]), {
-    type: 'aisep:picked', entity: 'Food', id: 1,
-  });
+  const picked = await page.evaluate(() => window.pickMessages[0]);
+  assert.equal(picked.type, 'aisep:picked');
+  assert.equal(picked.entity, 'Food');
+  assert.equal(picked.id, 1);
+  assert.ok(picked.uiElement && typeof picked.uiElement === 'object');
+  assert.match(picked.uiElement.pickToken, /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[0-9a-f]{32})$/iu);
   assert.equal(await frame.locator('#light').getAttribute('data-aisep-pick-highlight'), null);
   assert.equal(await frame.locator('body').evaluate(() => window.businessWrites), 0);
   assert.equal(await frame.locator('#light').evaluate(element => element.hasAttribute('tabindex')), false);

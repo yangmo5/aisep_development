@@ -41,12 +41,32 @@ test('a scoped read grant cannot replace a different prior visibility assertion'
     assert.throws(() => preserveBusiness(before, widened, scope), error => {
       assert.equal(error.code, 'BUSINESS_REGRESSION');
       assert.equal(error.diagnostic.reason, 'UNVERIFIED_READ_SCOPE');
+      assert.deepEqual(Object.keys(error.diagnostic).sort(), ['reason', 'rule', 'step']);
       return true;
     });
     const kept = preserveBusiness(before, legitimate, scope);
     assert.ok(kept.verification.scenarios.some(case_ => case_.id === 'directedSameRole'));
     assert.ok(kept.preservation.replaced.length > 0);
   }
+});
+
+test('a prior read cannot supply row values across an intervening write', async t => {
+  const before = await verified(t, { initial: true });
+  const scenario = before.verification.scenarios[0];
+  const [first] = scenario.steps;
+  scenario.steps.splice(3, 0, { ...first,
+    input: { ...first.input, body: 'another private item' },
+    expect: { status: 'ok', id: 3 },
+  });
+  before.contract.scenarios = [];
+  assert.equal(replay(testContract(before.contract, before.verification)).passed, true);
+  const legitimate = await verified(t);
+  assert.throws(() => preserveBusiness(before, legitimate, {
+    originals: [feedback.revision], trialReaders: new Set([feedback.primary, feedback.peer]),
+  }), error => {
+    assert.deepEqual(error.diagnostic, { rule:'directedSameRole', step:5, reason:'UNVERIFIED_READ_SCOPE' });
+    return true;
+  });
 });
 
 test('an independent grant for one named reader cannot authorize another same-role reader', async t => {

@@ -105,14 +105,75 @@ function proof(settings, currentText) {
     sources:[data.sources.findLast(s=>s.text===currentText)?.id ?? data.sources[0].id]}))});
 }
 
-function installExpense(projectDir) {
+// This control is authored from the archived V1 scenario and the stated
+// change. It deliberately does not call cases(), copy candidate expectations,
+// or replace the archived actors/inputs with an amount-equivalent record.
+function archivedExpenseControl(settings, data, currentText) {
+  const source=data.sources.findLast(source=>source.text===currentText);
+  assert.ok(source,`missing source for archived control: ${currentText}`);
+  const limit=settings.limit ?? 200;
+  const byManager=settings.byManager===true;
+  const publicReads=settings.publicReads===true;
+  const c1={id:'c1',roles:['colleague']};
+  const m1={id:'m1',roles:['manager']};
+  const m2={id:'m2',roles:['manager']};
+  const firstApproved=201<=limit;
+  const managerStatus=100<=limit ? 'approved' : 'pending';
+  const withMemo=row=>settings.memo ? {...row,memo:null} : row;
+  const first=withMemo({_id:1,reason:'培训',amount:201,status:firstApproved?'approved':'pending'});
+  const manager=withMemo({_id:2,reason:'负责人报销',amount:100,status:managerStatus});
+  const pendingRows=[
+    ...(!firstApproved ? [{...first,_createdBy:'c1'}] : []),
+    ...(byManager && managerStatus==='pending' ? [{...manager,_createdBy:'m1'}] : []),
+  ];
+  const approvedFirst=withMemo({...first,status:'approved'});
+  const visibleToC1=publicReads && byManager ? [approvedFirst,manager] : [approvedFirst];
+  const settled=denied(publicReads && byManager ? 'GUARD' : 'TARGET','approveClaim');
+  return { id:'archived_over_limit_first_approval', sources:[source.id], steps:[
+    {actor:c1,command:'submitClaim',input:{reason:'培训',amount:201},expect:ok(1)},
+    {actor:m1,command:'submitClaim',input:{reason:'负责人报销',amount:100},
+      expect:byManager ? ok(2) : denied('ROLE','submitClaim')},
+    {actor:m1,query:'pendingApprovals',expect:rows(...pendingRows)},
+    {actor:m1,command:'approveClaim',input:{claimId:1},
+      expect:firstApproved ? settled : ok(1)},
+    {actor:c1,query:'myClaims',expect:rows(...visibleToC1.map(row=>({...row})))},
+    {actor:m1,query:'pendingApprovals',expect:rows(...(
+      byManager && managerStatus==='pending' ? [{...manager,_createdBy:'m1'}] : []))},
+    {actor:m2,command:'approveClaim',input:{claimId:1},expect:settled},
+  ] };
+}
+
+function archivedVisibilityControl(settings, data, currentText) {
+  const source=data.sources.findLast(source=>source.text===currentText);
+  assert.ok(source,`missing source for archived control: ${currentText}`);
+  const limit=settings.limit ?? 200;
+  const publicReads=settings.publicReads===true;
+  const memo=settings.memo===true;
+  const c1={id:'c1',roles:['colleague']};
+  const c2={id:'c2',roles:['colleague']};
+  const m1={id:'m1',roles:['manager']};
+  const withMemo=row=>memo ? {...row,memo:null} : row;
+  const first=withMemo({_id:1,reason:'同事一',amount:50,status:'approved'});
+  const second=withMemo({_id:2,reason:'同事二',amount:300,status:300<=limit?'approved':'pending'});
+  const visible=publicReads ? [first,second] : undefined;
+  return { id:'archived_own_and_pending_visibility', sources:[source.id], steps:[
+    {actor:c1,command:'submitClaim',input:{reason:'同事一',amount:50},expect:ok(1)},
+    {actor:c2,command:'submitClaim',input:{reason:'同事二',amount:300},expect:ok(2)},
+    {actor:c1,query:'myClaims',expect:rows(...(visible ?? [first]))},
+    {actor:c2,query:'myClaims',expect:rows(...(visible ?? [second]))},
+    {actor:m1,query:'pendingApprovals',expect:rows(...(
+      300<=limit ? [] : [{...second,_createdBy:'c2'}]))},
+  ] };
+}
+
+function installExpense(projectDir, baselineContract=original) {
   const root=join(projectDir,'kernel'), file=join(root,'working.sqlite');
   mkdirSync(root,{recursive:true});
-  openKernel(original,{filename:file}).close();
-  const baseline={sources:original.sources,scenarios:original.scenarios,now,aligned:true,
-    passedIds:original.scenarios.map(s=>s.id),disagreements:[]};
-  assert.equal(replay(original,original.scenarios,{now}).passed,true);
-  startTrial(file,{contract:original,html:originalHtml,verification:baseline});
+  openKernel(baselineContract,{filename:file}).close();
+  const baseline={sources:baselineContract.sources,scenarios:baselineContract.scenarios,now,aligned:true,
+    passedIds:baselineContract.scenarios.map(s=>s.id),disagreements:[]};
+  assert.equal(replay(baselineContract,baselineContract.scenarios,{now}).passed,true);
+  startTrial(file,{contract:baselineContract,html:originalHtml,verification:baseline});
   return file;
 }
 
@@ -131,10 +192,10 @@ function fixedExpenseModel() {
   return {modelClient,calls,queue};
 }
 
-function setup(t) {
+function setup(t, baselineContract=original) {
   let trial;
   t.after(()=>trial?.close());
-  const projectDir=dirname(tempFile(t)), file=installExpense(projectDir);
+  const projectDir=dirname(tempFile(t)), file=installExpense(projectDir,baselineContract);
   const {modelClient,calls,queue}=fixedExpenseModel();
   const options={modelClient,inspect:async()=>({controls:[]})};
   trial=createKernelTrial(projectDir,options);
@@ -196,11 +257,20 @@ async function setupExpenseHttp(t) {
 const style={feedback:'appearance'};
 const card={decisions:[{text:'负责人自己的单由谁处理？',options:[words.answer,'允许自审'],reason:'由另一人处理可分开提交与审批。'}]};
 const thresholdHtml = threshold => withNote(layout).replaceAll('200 元',`${threshold} 元`);
-function queueBusiness(p, settings, text, html, answer) {
+function queueBusiness(p, settings, text, html, answer, controls={}) {
   const contract=candidate(settings,text,answer);
   const report=replay(contract,contract.scenarios,{now});
   assert.deepEqual(report.scenarios.filter(s=>!s.passed).map(s=>({id:s.id,failed:s.steps.filter(step=>!step.passed)})),[]);
-  p.queue.push(contract,proof(settings,answer ?? text), html);
+  p.queue.push(contract,data=>{
+    const expected=proof(settings,answer ?? text)(data);
+    if (controls.expense !== false && (settings.future || settings.byManager || settings.publicReads)) {
+      expected.scenarios.push(archivedExpenseControl(settings,data,text));
+    }
+    if (controls.visibility !== false && (settings.future || settings.publicReads)) {
+      expected.scenarios.push(archivedVisibilityControl(settings,data,text));
+    }
+    return expected;
+  }, html);
 }
 
 function queueUnverifiedChange(target, settings, text, answer) {
@@ -260,6 +330,100 @@ test('three sentences on archived expense V1 can adopt a single net appearance',
   assert.deepEqual(p.query('myClaims','colleague-2'),[]);
   assert.match(p.frame(),/#amount\{font-size:2rem\}/u);
   assert.equal(p.queue.length,0);
+});
+
+test('local preservation requests bounded independent evidence and keeps an unresolved change blocked',async t=>{
+  const p=setup(t);
+  queueBusiness(p,{future:true,limit:500},words.larger,thresholdHtml(500),undefined,
+    {expense:false,visibility:false});
+  p.queue.splice(2,0,data=>{
+    assert.ok(data.previousControls?.length);
+    assert.doesNotMatch(JSON.stringify(data),/"(?:actual|expected|expect|guard|effects)"/u);
+    return {unresolved:'The independent reviewer cannot establish this result.'};
+  });
+  await assert.rejects(p.change('unresolved-local',words.larger),error=>{
+    assert.equal(error.code,'BUSINESS_REGRESSION');
+    assert.equal(error.diagnostic?.recovery,'PRESERVATION_OUTCOME_UNRESOLVED');
+    return true;
+  });
+  assert.equal(p.calls.filter(call=>call.data.previousControls).length,1);
+  assert.equal(p.view().current.number,1);
+  assert.equal(p.view().preview,undefined);
+});
+
+test('candidate self-check without the archived control still blocks the threshold change',async t=>{
+  const p=setup(t), settings={future:true,limit:500};
+  p.queue.push(candidate(settings,words.larger),proof(settings,words.larger),thresholdHtml(500));
+  await assert.rejects(p.change('candidate-only',words.larger),error=>{
+    assert.equal(error.code,'BUSINESS_REGRESSION');
+    assert.equal(error.diagnostic?.reason,'OUTCOME_EVIDENCE_MISSING');
+    assert.equal(error.diagnostic?.rule,'over_limit_first_approval');
+    assert.equal(error.diagnostic?.step,3);
+    return true;
+  });
+  assert.equal(p.view().preview,undefined);
+  assert.equal(p.view().current.number,1);
+});
+
+test('an amount-equivalent but differently keyed control cannot replace 培训/201 evidence',async t=>{
+  const p=setup(t), settings={future:true,limit:500};
+  p.queue.push(candidate(settings,words.larger),data=>{
+    const control=archivedExpenseControl(settings,data,words.larger);
+    for (const step of control.steps) {
+      if (step.input?.amount===201) step.input.amount=202;
+      if (step.expect?.rows) step.expect.rows=step.expect.rows.map(row=>
+        row.amount===201 ? {...row,amount:202} : row);
+    }
+    return {scenarios:[control]};
+  },thresholdHtml(500));
+  await assert.rejects(p.change('wrong-record',words.larger),error=>{
+    assert.equal(error.code,'BUSINESS_REGRESSION');
+    assert.ok(['over_limit_first_approval','invariants.withinLimitApproved'].includes(error.diagnostic?.rule));
+    assert.ok(['OUTCOME_EVIDENCE_MISSING','RULE_REMOVED'].includes(error.diagnostic?.reason));
+    return true;
+  });
+  assert.equal(p.view().preview,undefined);
+});
+
+test('local preservation can replay a source-supported focal query before making a preview',async t=>{
+  const baseline=structuredClone(original);
+  const control=baseline.scenarios.find(scene=>scene.id==='own_and_pending_visibility');
+  baseline.scenarios=[{...control,steps:control.steps.slice(0,4)}];
+  const p=setup(t,baseline);
+  queueBusiness(p,{future:true,limit:500},words.larger,originalHtml,undefined,
+    {expense:false,visibility:false});
+  p.queue.splice(2,0,data=>({changes:[{rowId:2,field:'status',value:'approved',
+    source:data.sources.findLast(item=>item.text===words.larger).id,quote:words.larger}]}));
+  const turn=await p.change('local-supported',words.larger);
+  assert.ok(turn.result.preservation.replaced.some(item=>item.scenario===control.id && item.step===4));
+  assert.equal(p.view().preview.request,'local-supported');
+  assert.equal(p.view().current.number,1);
+  assert.equal(p.calls.filter(call=>call.data.previousControls).length,1);
+});
+
+test('stopping a local preservation review cannot install its late result',async t=>{
+  const baseline=structuredClone(original);
+  const control=baseline.scenarios.find(scene=>scene.id==='own_and_pending_visibility');
+  baseline.scenarios=[{...control,steps:control.steps.slice(0,4)}];
+  const p=setup(t,baseline),started=Promise.withResolvers(),release=Promise.withResolvers();
+  t.after(()=>release.resolve());
+  queueBusiness(p,{future:true,limit:500},words.larger,originalHtml,undefined,
+    {expense:false,visibility:false});
+  p.queue.splice(2,0,async data=>{
+    started.resolve(); await release.promise;
+    return {changes:[{rowId:2,field:'status',value:'approved',
+      source:data.sources.findLast(item=>item.text===words.larger).id,quote:words.larger}]};
+  });
+  const {session,working}=p.view();
+  const requestScope={session,working,actor:'colleague-1',previewRequestId:null};
+  const pending=p.service().submit({requestId:'stop-local-review',text:words.larger,
+    session,actor:requestScope.actor,requestScope});
+  await Promise.race([started.promise,pending.then(()=>{throw Error('Expected pending independent review');})]);
+  p.service().stopRequest('stop-local-review',requestScope);
+  await assert.rejects(pending,{code:'REQUEST_STOPPED'});
+  release.resolve();
+  assert.equal(p.view().current.number,1);
+  assert.equal(p.view().preview,undefined);
 });
 
 test('the eight-round expense replay preserves the archived contract boundaries and historical records',async t=>{
@@ -575,8 +739,12 @@ test('HTTP keeps an unverified change as a durable delivery block until exact re
   assert.deepEqual(await pendingIds(),[future.requestId]);
   assertHttpError(await p.exportWork(),'UNIMPLEMENTED_CHANGE');
 
+  // The retry includes the exact archived c1/m1/m2 + 培训/201 control. A
+  // different set of records or an amount-equivalent claim cannot establish
+  // the old call's changed result.
   queueBusiness(p,settings,future.text,page);
-  assert.equal((await p.change('expense-live-future-retry',future.text)).status,200);
+  const retried = await p.change('expense-live-future-retry',future.text);
+  assert.equal(retried.status,200,JSON.stringify(retried.data));
   assert.deepEqual(await pendingIds(),[future.requestId]);
   assert.equal((await p.action('discard')).status,200);
   assertHttpError(await p.exportWork(),'UNIMPLEMENTED_CHANGE');
@@ -588,6 +756,14 @@ test('HTTP keeps an unverified change as a durable delivery block until exact re
   const exported=await p.exportWork();
   assert.equal(exported.status,200,JSON.stringify(exported.data));
   assert.equal(exported.data.number,2);
+  assert.equal(exported.data.deliveryEvidence.acceptance.basis,'traceable_expectations');
+  assert.equal(exported.data.deliveryEvidence.acceptance.independence,'unknown');
+  assert.equal(exported.data.deliveryEvidence.acceptance.executions,1);
+  assert.equal(exported.data.deliveryEvidence.acceptance.expectationScenarios,2);
+  assert.equal(exported.data.deliveryEvidence.acceptance.sameSourceScenarios,7);
+  // Both independently authored controls are traceable; no changed scenario
+  // is accepted solely through an untraceable legacy expectation.
+  assert.equal(exported.data.deliveryEvidence.acceptance.legacyUntraceableScenarios ?? 0,0);
   assert.equal(p.queue.length,0);
 });
 

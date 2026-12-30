@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, CheckCircle, Cube, Monitor, SquaresFour } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, CheckCircle, Cube, GearSix, Monitor } from '@phosphor-icons/react'
 import { IconButton } from './ui.jsx'
 import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
 import { workspaceGroups } from './kernel-navigation.mjs'
 import { api, base } from './kernel-client.mjs'
 import { deliveryPackages } from './kernel-library.mjs'
+import { findAvailableRelease } from './kernel-developer-evidence.mjs'
 
 export function findVerifiedRelease(releases, revision, current, working) {
   if (!current || !Array.isArray(releases) || !releases.length) return null
@@ -28,12 +29,13 @@ export function findVerifiedRelease(releases, revision, current, working) {
 
 const detailLabels = {
   dsl: ['可执行契约', 'Executable contract'],
+  understanding: ['需求理解', 'Requirement understanding'],
   changes: ['变更对照', 'Compare changes'],
   knowledge: ['知识库', 'Knowledge library'],
 }
 
 export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge }) {
-  const [zh, en] = detailLabels[target] ?? workspaceGroups[0].label
+  const [zh, en] = detailLabels[target] ?? detailLabels.dsl
   return (
     <div className="kw-rule-return">
       <button type="button" ref={backButton} className="kw-detail-link" onClick={back}>
@@ -46,7 +48,7 @@ export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge
   )
 }
 
-export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expanded, expand,
+export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, choose, expanded, expand,
   kernel, review, locked, trial, clarifying, liveApp, projectId, deliveryRevision = 0,
   rightMode = 'prototype', onChangeRightMode }) {
   const [releaseState, setReleaseState] = useState({ verified: null, running: null })
@@ -59,7 +61,7 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
     api(`${base(projectId)}/kernel?view=sources`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return
-        const verified = findVerifiedRelease(res?.releases, res?.revision, kernel.current, kernel.working)
+        const verified = findAvailableRelease(res?.releases, res?.revision, kernel.current, kernel.working)
         const runningMap = res?.runningReleases || {}
         const matchedRunning = (verified && runningMap[verified.id]?.url ? runningMap[verified.id] : null)
           || Object.values(runningMap).find((r) => r?.url)
@@ -121,7 +123,7 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
           style={exportedBadgeStyle}
           title={activeLiveApp.url}
         >
-          {t('打开应用', 'Open app')} ↗
+          {t('打开本机应用', 'Open local app')} ↗
         </a>
       )}
       {kernel?.current && verifiedRelease ? (
@@ -133,10 +135,10 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
               data-testid="exported-view-delivery"
               style={exportedBadgeStyle}
               onClick={() => choose('delivery')}
-              title={t(`V${currentNum} 已通过验收导出，点击查看交付记录`, `V${currentNum} exported and verified. View delivery.`)}
+              title={t(`V${currentNum} 已生成，查看交付包与检查记录`, `V${currentNum} generated. View the package and check records.`)}
             >
               <CheckCircle size={15} weight="duotone" />
-              {t(`已导出 V${currentNum} · 查看交付`, `Exported V${currentNum} · Delivery`)}
+              {t(`已生成 V${currentNum} · 查看交付`, `Generated V${currentNum} · Delivery`)}
             </button>
           )}
           <button
@@ -145,15 +147,15 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
             data-testid="reexport-app"
             data-export-state="exported"
             style={!developer && !activeLiveApp?.url ? exportedBadgeStyle : { padding: '0 8px', gap: 4, height: 32, fontSize: 12.5, marginInlineStart: 2 }}
-            title={locked || t(`V${currentNum} 已导出并通过验收，点击查看交付或重新导出`, `V${currentNum} is exported and verified. Click to view delivery or re-export.`)}
+            title={locked || t(`V${currentNum} 已生成，点击审阅或重新生成`, `V${currentNum} generated. Review or generate again.`)}
             disabled={!!locked}
             aria-haspopup="dialog"
             onClick={review}
           >
             {!developer && !activeLiveApp?.url ? <CheckCircle size={14} weight="duotone" /> : <Cube size={14} weight="duotone" />}
             {activeLiveApp?.url || developer
-              ? t('重新导出', 'Re-export')
-              : t(`已导出 V${currentNum}`, `Exported V${currentNum}`)}
+              ? t('重新生成', 'Generate again')
+              : t(`已生成 V${currentNum}`, `Generated V${currentNum}`)}
           </button>
         </>
       ) : kernel?.current ? (
@@ -167,41 +169,11 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
   )
   const inTrial = kernel?.current && activeGroup === 'prototype' && (developer || rightMode === 'prototype')
   const version = kernel?.current && `V${kernel.current.number}`
-  const hasModeSwitch = Boolean(kernel?.current && onChangeRightMode)
   if (!developer) return (
     <header className="bar stage-bar k-toolbar">
-      <div className={`bar-title${hasModeSwitch ? ' has-mode-switch' : ''}`} style={{ gap: 6 }}>
-        {hasModeSwitch ? (
-          <div className="kbp-header-seg" role="tablist" aria-label={t('切换工作区视角', 'Switch workspace canvas')}>
-            <button
-              type="button"
-              role="tab"
-              data-testid="right-tab-prototype"
-              aria-selected={rightMode === 'prototype'}
-              className={rightMode === 'prototype' ? 'active' : ''}
-              onClick={() => onChangeRightMode('prototype')}
-            >
-              <Monitor size={15} weight="duotone" />
-              <span>{t('试用原型', 'Prototype')}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="right-tab-blueprint"
-              aria-selected={rightMode === 'blueprint'}
-              className={rightMode === 'blueprint' ? 'active' : ''}
-              onClick={() => onChangeRightMode('blueprint')}
-            >
-              <SquaresFour size={15} weight="duotone" />
-              <span>{t('项目蓝图', 'Blueprint')}</span>
-            </button>
-          </div>
-        ) : (
-          <>
-            <Monitor size={19} weight="duotone" />
-            <b>{t('试用原型', 'Prototype')}</b>
-          </>
-        )}
+      <div className="bar-title" style={{ gap: 6 }}>
+        <Monitor size={19} weight="duotone" />
+        <b>{rightMode === 'blueprint' ? t('项目理解', 'Project understanding') : t('试用原型', 'Prototype')}</b>
       </div>
       {version && <span className="k-rev">{kernel.preview ? t('预览中', 'Preview') : version}</span>}
       {inTrial && <TrialIdentity {...trial} />}
@@ -233,6 +205,29 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
             </button>
           ))}
         </div>
+        <details className="kw-developer-settings"
+          data-active={['knowledge', 'policy'].includes(activeView) || undefined}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.stopPropagation()
+              event.currentTarget.open = false
+              event.currentTarget.querySelector('summary')?.focus()
+            }
+          }}>
+          <summary aria-label={t('开发者配置', 'Developer configuration')} title={t('开发者配置', 'Developer configuration')}>
+            <GearSix size={17} aria-hidden="true" />
+            <span>{t('配置', 'Configure')}</span>
+          </summary>
+          <div className="kw-developer-settings-menu">
+            <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; choose('knowledge') }}>
+              {t('知识与技能', 'Knowledge & skills')}
+            </button>
+            <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; choose('policy') }}>
+              {t('系统策略', 'System policy')}
+            </button>
+          </div>
+        </details>
       </div>
       {inTrial && (
         <div className="k-toolbar kw-trial-tools">

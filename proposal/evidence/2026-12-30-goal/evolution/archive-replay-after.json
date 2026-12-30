@@ -1,0 +1,1529 @@
+{
+  "v1": {
+    "roles": [
+      "buyer",
+      "supervisor",
+      "warehouse"
+    ],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我们小公司想做个采购和库存管理工具，采购员下单，主管批准后按订购量入库，仓库登记到货。"
+      },
+      {
+        "id": "s2",
+        "text": "仓库可以查看和新建物料，采购员下单时选择已有物料。供应商暂不单独建档，采购单填写供应商名称就好。"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "mainFlow",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "initial": {},
+        "steps": [
+          {
+            "index": 0,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "createMaterial",
+            "input": {
+              "name": "A4纸"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 1,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "createMaterial",
+            "input": {
+              "name": "A4纸"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createMaterial"
+            }
+          },
+          {
+            "index": 2,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "createMaterial",
+            "input": {
+              "name": ""
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createMaterial"
+            }
+          },
+          {
+            "index": 3,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createOrder",
+            "input": {
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 100
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 4,
+            "actor": [
+              "buyer"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "approveOrder"
+            }
+          },
+          {
+            "index": 5,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 6,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listOrders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 100,
+                  "status": "approved"
+                }
+              ]
+            }
+          },
+          {
+            "index": 7,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "listMaterials",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 100
+                }
+              ]
+            }
+          },
+          {
+            "index": 8,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "registerArrival",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 9,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "registerArrival",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "registerArrival"
+            }
+          }
+        ]
+      },
+      {
+        "id": "accumulatePerMaterial",
+        "sources": [
+          "s1"
+        ],
+        "initial": {
+          "material": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "w1",
+              "name": "A4纸",
+              "stockOnHand": 50
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "w1",
+              "name": "签字笔",
+              "stockOnHand": 30
+            }
+          ],
+          "purchaseOrder": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-02T00:00:00Z",
+              "_createdBy": "b1",
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 20,
+              "status": "pending"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "index": 0,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 1,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listMaterials",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 70
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            }
+          },
+          {
+            "index": 2,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createOrder",
+            "input": {
+              "supplierName": "得力",
+              "materialId": 1,
+              "quantity": 5
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "index": 3,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "index": 4,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listMaterials",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 75
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            }
+          },
+          {
+            "index": 5,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "registerArrival",
+            "input": {
+              "id": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "index": 6,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listOrders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 20,
+                  "status": "approved"
+                },
+                {
+                  "_id": 2,
+                  "supplierName": "得力",
+                  "materialId": 1,
+                  "quantity": 5,
+                  "status": "received"
+                }
+              ]
+            }
+          },
+          {
+            "index": 7,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listMaterials",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 75
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "guardsAndPermissions",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "initial": {
+          "material": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "w1",
+              "name": "A4纸",
+              "stockOnHand": 0
+            }
+          ]
+        },
+        "steps": [
+          {
+            "index": 0,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createOrder",
+            "input": {
+              "supplierName": "晨光",
+              "materialId": 99,
+              "quantity": 10
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "createOrder"
+            }
+          },
+          {
+            "index": 1,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createOrder",
+            "input": {
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 0
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createOrder"
+            }
+          },
+          {
+            "index": 2,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createMaterial",
+            "input": {
+              "name": "铅笔"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "createMaterial"
+            }
+          },
+          {
+            "index": 3,
+            "actor": [
+              "buyer"
+            ],
+            "call": "createOrder",
+            "input": {
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 10
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 4,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "approveOrder"
+            }
+          },
+          {
+            "index": 5,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 99
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "approveOrder"
+            }
+          },
+          {
+            "index": 6,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 7,
+            "actor": [
+              "supervisor"
+            ],
+            "call": "approveOrder",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "approveOrder"
+            }
+          },
+          {
+            "index": 8,
+            "actor": [
+              "warehouse"
+            ],
+            "call": "registerArrival",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "index": 9,
+            "actor": [
+              "buyer"
+            ],
+            "call": "listOrders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 10,
+                  "status": "received"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "contractReplay": [
+      {
+        "id": "mainFlow",
+        "passed": true,
+        "first": -1
+      },
+      {
+        "id": "accumulatePerMaterial",
+        "passed": true,
+        "first": -1
+      },
+      {
+        "id": "guardsAndPermissions",
+        "passed": true,
+        "first": -1
+      }
+    ],
+    "independentPassedIds": [
+      "scenario_1",
+      "scenario_2",
+      "scenario_3",
+      "scenario_4"
+    ],
+    "independentReplay": [
+      {
+        "id": "scenario_1",
+        "passed": true,
+        "first": -1
+      },
+      {
+        "id": "scenario_2",
+        "passed": true,
+        "first": -1
+      },
+      {
+        "id": "scenario_3",
+        "passed": true,
+        "first": -1
+      },
+      {
+        "id": "scenario_4",
+        "passed": true,
+        "first": -1
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "archivedFailure": {
+        "scenario": "mainFlow",
+        "step": 6,
+        "expected": {
+          "status": "ok",
+          "rows": [
+            {
+              "_id": 1,
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 100,
+              "status": "approved",
+              "receivedQuantity": 0,
+              "stockPosted": true
+            }
+          ]
+        },
+        "actual": {
+          "status": "ok",
+          "rows": [
+            {
+              "_id": 1,
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 100,
+              "status": "approved",
+              "receivedQuantity": 0,
+              "stockPosted": false
+            }
+          ]
+        },
+        "passed": false,
+        "conflicts": [
+          {
+            "key": "mainFlow",
+            "origin": "submitted",
+            "path": "scenarios[0].steps[6]",
+            "call": "listOrders"
+          },
+          {
+            "key": "accumulatePerMaterial",
+            "origin": "submitted",
+            "path": "scenarios[1].steps[1]",
+            "call": "listMaterials",
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 70
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 50
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            },
+            "passed": false
+          },
+          {
+            "key": "guardsAndPermissions",
+            "origin": "submitted",
+            "path": "scenarios[2].steps[8]",
+            "call": "registerArrival",
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "registerArrival"
+            },
+            "passed": false
+          }
+        ],
+        "reason": "逐项核对原话和各场景的首次分歧，保留所有未改变的约束和反例。"
+      },
+      "fields": [
+        {
+          "entity": "purchaseOrder",
+          "id": "receivedQuantity",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "min": 0
+        },
+        {
+          "entity": "purchaseOrder",
+          "id": "stockPosted",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ],
+      "added": [
+        "partialReceiptFlow",
+        "receiptGuards"
+      ],
+      "replaced": [],
+      "commands": [
+        {
+          "id": "createOrder",
+          "input": [
+            {
+              "id": "supplierName",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "materialId",
+              "type": "ref(material)",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.supplierName",
+            "purchaseOrder.materialId",
+            "purchaseOrder.quantity",
+            "purchaseOrder.status",
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.stockPosted"
+          ]
+        },
+        {
+          "id": "approveOrder",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.status",
+            "purchaseOrder.stockPosted"
+          ]
+        },
+        {
+          "id": "registerArrival",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.status",
+            "material.stockOnHand"
+          ]
+        }
+      ],
+      "replay": [
+        {
+          "id": "mainFlow",
+          "passed": false,
+          "first": 6,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 100,
+                  "status": "approved"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 100,
+                  "status": "approved",
+                  "receivedQuantity": 0,
+                  "stockPosted": false
+                }
+              ]
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "accumulatePerMaterial",
+          "passed": false,
+          "first": 1,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 70
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A4纸",
+                  "stockOnHand": 50
+                },
+                {
+                  "_id": 2,
+                  "name": "签字笔",
+                  "stockOnHand": 30
+                }
+              ]
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "guardsAndPermissions",
+          "passed": false,
+          "first": 8,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "registerArrival"
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "partialReceiptFlow",
+          "passed": true,
+          "first": -1
+        },
+        {
+          "id": "receiptGuards",
+          "passed": true,
+          "first": -1
+        }
+      ],
+      "priorInitial": [
+        {
+          "id": "mainFlow",
+          "initial": {}
+        },
+        {
+          "id": "accumulatePerMaterial",
+          "initial": {
+            "material": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "A4纸",
+                "stockOnHand": 50
+              },
+              {
+                "_id": 2,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "签字笔",
+                "stockOnHand": 30
+              }
+            ],
+            "purchaseOrder": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-02T00:00:00Z",
+                "_createdBy": "b1",
+                "supplierName": "晨光",
+                "materialId": 1,
+                "quantity": 20,
+                "status": "pending",
+                "receivedQuantity": 0,
+                "stockPosted": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "guardsAndPermissions",
+          "initial": {
+            "material": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "A4纸",
+                "stockOnHand": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "archivedFailure": {
+        "path": "approveOrder.modifies",
+        "reason": "声明不合法，请核对该路径的字段、类型和引用。"
+      },
+      "fields": [
+        {
+          "entity": "purchaseOrder",
+          "id": "postingMode",
+          "type": "enum",
+          "values": [
+            "legacy",
+            "quantity"
+          ],
+          "default": "legacy",
+          "required": false
+        }
+      ],
+      "added": [
+        "partialReceiptFlow",
+        "legacyOrderCompat"
+      ],
+      "replaced": [],
+      "commands": [
+        {
+          "id": "createOrder",
+          "input": [
+            {
+              "id": "supplierName",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "materialId",
+              "type": "ref(material)",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.supplierName",
+            "purchaseOrder.materialId",
+            "purchaseOrder.quantity",
+            "purchaseOrder.status"
+          ]
+        },
+        {
+          "id": "approveOrder",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.status",
+            "purchaseOrder.stockPosted",
+            "material.stockOnHand"
+          ]
+        },
+        {
+          "id": "registerArrival",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": false
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.status",
+            "material.stockOnHand"
+          ]
+        },
+        {
+          "id": "createReceiptOrder",
+          "input": [
+            {
+              "id": "supplierName",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "materialId",
+              "type": "ref(material)",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.supplierName",
+            "purchaseOrder.materialId",
+            "purchaseOrder.quantity",
+            "purchaseOrder.status",
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.stockPosted",
+            "purchaseOrder.postingMode"
+          ]
+        }
+      ],
+      "compileError": {
+        "code": "CONTRACT",
+        "path": "approveOrder.modifies",
+        "diagnostic": {
+          "path": "approveOrder.modifies",
+          "reason": "声明不合法，请核对该路径的字段、类型和引用。"
+        }
+      }
+    },
+    {
+      "attempt": 3,
+      "archivedFailure": {
+        "scenario": "mainFlow",
+        "step": 6,
+        "expected": {
+          "status": "ok",
+          "rows": [
+            {
+              "_id": 1,
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 100,
+              "status": "approved",
+              "receivedQuantity": 0,
+              "stockPosted": false,
+              "postingMode": "legacy"
+            }
+          ]
+        },
+        "actual": {
+          "status": "ok",
+          "rows": [
+            {
+              "_id": 1,
+              "supplierName": "晨光",
+              "materialId": 1,
+              "quantity": 100,
+              "status": "approved",
+              "receivedQuantity": 0,
+              "stockPosted": true,
+              "postingMode": "legacy"
+            }
+          ]
+        },
+        "passed": false,
+        "conflicts": [
+          {
+            "key": "mainFlow",
+            "origin": "submitted",
+            "path": "scenarios[0].steps[6]",
+            "call": "listOrders"
+          },
+          {
+            "key": "accumulatePerMaterial",
+            "origin": "submitted",
+            "path": "scenarios[1].steps[6]",
+            "call": "listOrders",
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 20,
+                  "status": "approved",
+                  "receivedQuantity": 0,
+                  "stockPosted": false,
+                  "postingMode": "legacy"
+                },
+                {
+                  "_id": 2,
+                  "supplierName": "得力",
+                  "materialId": 1,
+                  "quantity": 5,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": false,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 20,
+                  "status": "approved",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                },
+                {
+                  "_id": 2,
+                  "supplierName": "得力",
+                  "materialId": 1,
+                  "quantity": 5,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "passed": false
+          },
+          {
+            "key": "guardsAndPermissions",
+            "origin": "submitted",
+            "path": "scenarios[2].steps[9]",
+            "call": "listOrders",
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 10,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": false,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 10,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "passed": false
+          }
+        ],
+        "reason": "逐项核对原话和各场景的首次分歧，保留所有未改变的约束和反例。"
+      },
+      "fields": [
+        {
+          "entity": "purchaseOrder",
+          "id": "receivedQuantity",
+          "type": "integer",
+          "required": false,
+          "default": 0
+        },
+        {
+          "entity": "purchaseOrder",
+          "id": "stockPosted",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        },
+        {
+          "entity": "purchaseOrder",
+          "id": "postingMode",
+          "type": "enum",
+          "values": [
+            "legacy",
+            "quantity"
+          ],
+          "required": false,
+          "default": "legacy"
+        }
+      ],
+      "added": [
+        "partialReceiptFlow",
+        "legacyOrderCompat"
+      ],
+      "replaced": [],
+      "commands": [
+        {
+          "id": "createOrder",
+          "input": [
+            {
+              "id": "supplierName",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "materialId",
+              "type": "ref(material)",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.supplierName",
+            "purchaseOrder.materialId",
+            "purchaseOrder.quantity",
+            "purchaseOrder.status",
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.stockPosted",
+            "purchaseOrder.postingMode"
+          ]
+        },
+        {
+          "id": "approveOrder",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.status",
+            "purchaseOrder.stockPosted",
+            "material.stockOnHand"
+          ]
+        },
+        {
+          "id": "registerArrival",
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": false
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.status",
+            "material.stockOnHand"
+          ]
+        },
+        {
+          "id": "createReceiptOrder",
+          "input": [
+            {
+              "id": "supplierName",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "materialId",
+              "type": "ref(material)",
+              "required": true
+            },
+            {
+              "id": "quantity",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "modifies": [
+            "purchaseOrder.supplierName",
+            "purchaseOrder.materialId",
+            "purchaseOrder.quantity",
+            "purchaseOrder.status",
+            "purchaseOrder.receivedQuantity",
+            "purchaseOrder.stockPosted",
+            "purchaseOrder.postingMode"
+          ]
+        }
+      ],
+      "replay": [
+        {
+          "id": "mainFlow",
+          "passed": false,
+          "first": 6,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 100,
+                  "status": "approved"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 100,
+                  "status": "approved",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "accumulatePerMaterial",
+          "passed": false,
+          "first": 6,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 20,
+                  "status": "approved"
+                },
+                {
+                  "_id": 2,
+                  "supplierName": "得力",
+                  "materialId": 1,
+                  "quantity": 5,
+                  "status": "received"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 20,
+                  "status": "approved",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                },
+                {
+                  "_id": 2,
+                  "supplierName": "得力",
+                  "materialId": 1,
+                  "quantity": 5,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "guardsAndPermissions",
+          "passed": false,
+          "first": 9,
+          "mismatch": {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 10,
+                  "status": "received"
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "supplierName": "晨光",
+                  "materialId": 1,
+                  "quantity": 10,
+                  "status": "received",
+                  "receivedQuantity": 0,
+                  "stockPosted": true,
+                  "postingMode": "legacy"
+                }
+              ]
+            },
+            "passed": false
+          }
+        },
+        {
+          "id": "partialReceiptFlow",
+          "passed": true,
+          "first": -1
+        },
+        {
+          "id": "legacyOrderCompat",
+          "passed": true,
+          "first": -1
+        }
+      ],
+      "priorInitial": [
+        {
+          "id": "mainFlow",
+          "initial": {}
+        },
+        {
+          "id": "accumulatePerMaterial",
+          "initial": {
+            "material": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "A4纸",
+                "stockOnHand": 50
+              },
+              {
+                "_id": 2,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "签字笔",
+                "stockOnHand": 30
+              }
+            ],
+            "purchaseOrder": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-02T00:00:00Z",
+                "_createdBy": "b1",
+                "supplierName": "晨光",
+                "materialId": 1,
+                "quantity": 20,
+                "status": "pending",
+                "receivedQuantity": 0,
+                "stockPosted": false,
+                "postingMode": "legacy"
+              }
+            ]
+          }
+        },
+        {
+          "id": "guardsAndPermissions",
+          "initial": {
+            "material": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2024-01-01T00:00:00Z",
+                "_createdBy": "w1",
+                "name": "A4纸",
+                "stockOnHand": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

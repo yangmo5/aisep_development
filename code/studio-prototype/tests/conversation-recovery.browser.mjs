@@ -76,9 +76,17 @@ async function open(t, p, handle, viewport) {
         const { id, title, trialBackend } = p
         return route.fulfill({json:{projects:[{ id, title, trialBackend }]}})
       }
+      if (pathname === '/api/providers') return route.fulfill({json:{models:[],harnesses:[]}})
       if (resource === 'workbench') return route.fulfill({json:{kernel:p.kernel}})
-      if (resource === 'conversation') return route.fulfill({json:searchParams.has('progress')
-        ? { running:false } : { turns:p.turns, prototypeTitle:p.title } })
+      if (resource === 'delivery') return route.fulfill({json:{running:{}}})
+      if (resource === 'kernel' && searchParams.get('view') === 'sources')
+        return route.fulfill({json:{releases:[],runningReleases:{}}})
+      if (resource === 'conversation') {
+        const requestId = searchParams.get('requestStatus')
+        if (requestId) return route.fulfill({json:{status:p.turns.some(turn => turn.requestId === requestId) ? 'failed' : 'unknown'}})
+        return route.fulfill({json:searchParams.has('progress')
+          ? { running:false } : { turns:p.turns, prototypeTitle:p.title } })
+      }
       if (resource === 'kernel-frame') return route.fulfill({ contentType:'text/html',
         body:`<body><h1>Existing trial data</h1><script>parent.postMessage({type:'aisep:form-ready'}, '*')</script>` })
     }
@@ -107,8 +115,11 @@ const askRegion = (page) => page.locator('.k-questions')
 const input = (page) => page.locator('.composer textarea')
 const answer = (page) => askRegion(page).locator('textarea')
 async function english(page) {
-  await page.locator('button.language').click()
-  await click(page,'English')
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator('[data-section="appearance"]').click()
+  await click(settings,'English')
+  await settings.locator('.sm-close').click()
 }
 async function capture(page,name) {
   if (!evidence) return
@@ -217,8 +228,8 @@ test('first-version contract failures keep both the message and later card answe
   assert.equal(await button(notice(page),'重新载入').count(),0)
   assert.equal(await answer(page).inputValue(),customText)
   await english(page)
-  assert.match(await notice(page).innerText(),/first version.*not.*submit them again as they are/sui)
-  assert.match(await notice(page).innerText(),/as they are\. Editing an answer is optional\./i)
+  assert.match(await notice(page).innerText(),/first version.*not.*answers are still on the card/sui)
+  assert.doesNotMatch(await notice(page).innerText(),/submit them again|editing an answer/i)
   await capture(page,'first-version-card-1280-en.png')
   assert.equal(sent.length,3)
   await button(page,'Submit answers').press('Enter')
@@ -228,4 +239,39 @@ test('first-version contract failures keep both the message and later card answe
   assert.deepEqual(sentBody(sent[2]),sentBody(sent[3]))
   assert.equal(sent[3].resumeView,undefined)
   t.diagnostic(`Chrome ${browser.version()} · original text and intake answers survive, 4 explicit submissions`)
+})
+
+test('an unverified edit reports one failure and keeps its exact request accessible without prompting a resend', {timeout:60_000}, async (t) => {
+  const p = project('p_unverified-text','用品登记')
+  setWorking(p)
+  const { page, sent } = await open(t,p,(body) => {
+    const unresolved = { code:'UNVERIFIED_CHANGE', requestId:body.requestId, revision:1, quotes:[original] }
+    p.turns.push({ requestId:body.requestId, status:'blocked', text:body.text, result:{ unimplemented:unresolved } })
+    p.kernel.unimplemented = [unresolved]
+    return { status:409, json:{error:'UNVERIFIED_CHANGE'} }
+  },{width:1440,height:900})
+  await input(page).fill(original)
+  await click(page,'发送')
+  await notice(page).filter({hasText:'独立核对'}).waitFor()
+  const outstanding = page.getByRole('region',{name:'未落实的要求'})
+  await outstanding.waitFor()
+  assert.match(await notice(page).innerText(),/V1.*保持原样.*文字还在输入框/u)
+  assert.doesNotMatch(await notice(page).innerText(),/再发送|修改原话/u)
+  assert.equal(await input(page).inputValue(),original)
+  assert.equal(await outstanding.getByText(original,{exact:true}).isVisible(),false)
+  await outstanding.getByText('查看未落实内容',{exact:true}).click()
+  assert.equal(await outstanding.getByText(original,{exact:true}).isVisible(),true)
+  await outstanding.getByText('查看未落实内容',{exact:true}).click()
+  assert.equal(await page.locator('.k-turns .reply').filter({hasText:'这次改动未能通过核对'}).count(),0)
+  await capture(page,'unverified-text-1440-zh.png')
+  await page.reload()
+  await notice(page).waitFor()
+  assert.equal(await input(page).inputValue(),original)
+  assert.equal(sent.length,1)
+  await english(page)
+  await page.setViewportSize({width:1280,height:800})
+  assert.match(await notice(page).innerText(),/independent check.*V1.*unchanged.*text is still/sui)
+  assert.doesNotMatch(await notice(page).innerText(),/send it again|edit your request/i)
+  await capture(page,'unverified-text-1280-en.png')
+  assert.equal(sent.length,1)
 })

@@ -149,7 +149,8 @@ test('a compact rule opens its evidence without implying human approval or unmea
   assert.doesNotMatch(panel.visible,/只看有效/);
   spec.verification={aligned:true,passed:3,total:3,disagreements:[]};
   const checked=understanding(spec,zh);
-  assert.match(checked.visible,/独立验收.*3\/3/);
+  assert.match(checked.visible,/规则检查.*3\/3/);
+  assert.doesNotMatch(checked.visible,/独立验收/);
   assert.doesNotMatch(checked.visible,/已确认|规则已核验/);
   spec.verification.strictAligned=false;
   spec.verification.denialDifferences=[{step:2,expected:{code:'TYPE'},actual:{code:'GUARD'}}];
@@ -947,7 +948,7 @@ test('rule evidence is opt-in, role-specific and claims only observable results'
   spec.verification.actions=[];
   const noReads=understanding(spec,en);
   noReads.all.find(e=>e.tagName==='button').listeners.click();
-  assert.match(noReads.visible,/No matching independent check/);
+  assert.match(noReads.visible,/No matching check/);
 });
 
 function describedSpec() {

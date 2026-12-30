@@ -16,7 +16,7 @@ import { openKernel } from '../../kernel/runtime/runtime.mjs'
 import { expenseChecks as checks, expenseDesign as design, expenseLabels as labels, expenseTurns } from './fixtures/record-replay/expense.mjs'
 
 const studio = resolve(import.meta.dirname, '..')
-const expense = new URL('../../kernel/test/fixtures/preview-replay/expense', import.meta.url)
+const expense = new URL('../../kernel/test/fixtures/preview-replay/expense/', import.meta.url)
 const output = process.env.AISEP_NAVIGATION_EVIDENCE
 const noteArchive = process.env.AISEP_CONVERSATION_ARCHIVE
 let browser, fixture
@@ -163,8 +163,20 @@ async function isolate(t, pageOptions) {
 const tab = (page, name) => page.getByRole('tab', { name, exact: true })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const inspector = (page) => page.getByRole('region', { name: '需求理解', exact: true })
+async function switchPerspective(page, role) {
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator(`[data-role-choice="${role}"]`).click()
+  await settings.locator('.sm-close').click()
+}
+async function openInspector(page) {
+  if (await inspector(page).isVisible()) return
+  await tab(page, '规格').click()
+  await page.getByRole('button', { name: /^查看本轮理解/ }).click()
+  await inspector(page).waitFor()
+}
 async function openRuleView(page, name) {
-  await tab(page, '理解与规则').click()
+  await openInspector(page)
   await button(inspector(page), name).click()
 }
 const form = (page) => page.frameLocator('iframe[data-kernel-frame]')
@@ -185,8 +197,11 @@ async function send(page, text) {
   await button(page, '发送').click()
 }
 async function language(page, value) {
-  await page.locator('.sidebar .language').click()
-  await button(page, value).click()
+  await page.getByTestId('open-profile-settings').click()
+  const settings = page.getByRole('dialog')
+  await settings.locator('[data-section="appearance"]').click()
+  await button(settings, value).click()
+  await settings.locator('.sm-close').click()
 }
 async function identity(page, kernel, id) {
   const { name } = trialPeople(kernel, true).find((person) => person.id === id)
@@ -312,23 +327,31 @@ test('first clarification opens understanding, preserves an explicit view, and s
   await send(page, intake.text)
   const questions = page.getByRole('region', { name: '确认需求' })
   await questions.getByRole('heading', { name: decisions[0].text }).waitFor()
-  await button(page, '开发者版').click()
+  await switchPerspective(page, 'developer')
   await inspector(page).getByRole('heading', { name: '待回答', exact: true }).waitFor()
-  assert.equal(await tab(page, '理解与规则').getAttribute('aria-selected'), 'true')
+  assert.equal(await tab(page, '规格').getAttribute('aria-selected'), 'true')
   await shot(page, '00-first-clarification-1440')
 
   await tab(page, '原型').click()
-  await button(page, '用户版').click()
-  await button(page, '开发者版').click()
+  await switchPerspective(page, 'user')
+  await switchPerspective(page, 'developer')
   assert.equal(await tab(page, '原型').getAttribute('aria-selected'), 'true')
-  await tab(page, '理解与规则').click()
+  await tab(page, '规格').click()
+  await inspector(page).getByRole('heading', { name: '待回答', exact: true }).waitFor()
   for (const [index, { text }] of installed.answers.entries()) {
     await questions.getByRole('button').filter({ hasText: text }).click()
     if (index < installed.answers.length - 1) await button(questions, '下一题').click()
   }
   f.queue.push(fixture.contract, fixture.checks, fixture.html)
   await button(questions, '提交回答').click()
-  await page.locator('.kw-version').getByText('工作版 V1', { exact: true }).waitFor()
+  try {
+    await page.getByTestId('understanding-pill-current').getByText('V1 已生效', { exact: true }).waitFor()
+  } catch (error) {
+    const result = await state(f, p)
+    t.diagnostic(JSON.stringify({ calls: f.calls.length, remaining: f.queue.length,
+      visible: (await page.locator('body').innerText()).slice(-3500), version: result?.current?.number }))
+    throw error
+  }
   await inspector(page).getByText(installed.answers[0].text, { exact: true }).first().waitFor()
   assert.deepEqual(conversations(f).at(-1).answers.map(({ text }) => text), installed.answers.map(({ text }) => text))
   assert.equal((await state(f, p)).current.number, 1)
@@ -348,31 +371,37 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await form(page).locator('#reason').fill('尚未填写完的事由')
   await editor(page).fill('稍后再发送的草稿')
   await page.getByTestId('kernel-select').click()
+  await form(page).locator('[data-aisep-entity][data-aisep-id][tabindex="0"]').first().waitFor()
   await form(page).getByText('原有待批单', { exact: true }).click()
   await page.locator('.reference').getByText(/原有待批单/u).waitFor()
   const current = await state(f, p)
   await shot(page, '01-prototype-user-1440')
-  await button(page, '开发者版').click()
+  await switchPerspective(page, 'developer')
   const topTabs = page.getByRole('tablist', { name: '开发者工作区' }).getByRole('tab')
-  assert.deepEqual(await topTabs.allTextContents(), ['理解与规则', '原型', '运行', '交付'])
+  assert.deepEqual(await topTabs.allTextContents(), ['原型', '规格', '执行', '交付'])
   assert.deepEqual(await topTabs.evaluateAll((tabs) => tabs.map((tab) => {
     const panel = document.getElementById(tab.getAttribute('aria-controls'))
     return [tab.tabIndex, panel?.getAttribute('role'), panel?.getAttribute('aria-labelledby') === tab.id]
-  })), [[-1, 'tabpanel', true], [0, 'tabpanel', true], [-1, 'tabpanel', true], [-1, 'tabpanel', true]])
+  })), [[0, 'tabpanel', true], [-1, 'tabpanel', true], [-1, 'tabpanel', true], [-1, 'tabpanel', true]])
 
-  await tab(page, '原型').press('ArrowLeft')
-  const understanding = tab(page, '理解与规则')
-  const workflow = page.getByRole('tabpanel', { name: '理解与规则' })
-  const allRules = button(inspector(page), '全部规则')
-  const back = button(workflow, '返回理解与规则')
-  await inspector(page).waitFor()
+  await tab(page, '原型').press('ArrowRight')
+  const understanding = tab(page, '规格')
+  const workflow = page.getByRole('tabpanel', { name: '规格' })
+  const reviewRound = workflow.getByRole('button', { name: /^查看本轮理解/u })
   assert.equal(await understanding.evaluate((el) => el === document.activeElement), true)
+  await reviewRound.press('Enter')
+  const allRules = button(inspector(page), '全部规则')
+  const back = button(workflow, '返回可执行契约')
+  await inspector(page).waitFor()
   await allRules.press('Space')
-  await workflow.getByRole('heading', { name: '可执行契约' }).waitFor()
-  assert.equal(await back.evaluate((el) => el === document.activeElement), true)
+  await workflow.getByRole('heading', { name: '本轮规格与依据' }).waitFor()
+  await reviewRound.press('Enter')
+  await inspector(page).waitFor()
+  await back.press('Enter')
+  assert.equal(await reviewRound.evaluate((el) => el === document.activeElement), true)
   await page.keyboard.press('Enter')
-  assert.equal(await allRules.evaluate((el) => el === document.activeElement), true)
-  assert.equal(await workflow.getByRole('heading', { name: '可执行契约' }).count(), 0)
+  await inspector(page).waitFor()
+  assert.equal(await workflow.getByRole('heading', { name: '本轮规格与依据' }).count(), 0)
   await inspector(page).getByText(expenseTurns[0].text, { exact: true }).first().waitFor()
   await inspector(page).getByText(expenseTurns[1].answers[0].text, { exact: true }).first().waitFor()
   await inspector(page).getByRole('heading', { name: '本轮核对' }).scrollIntoViewIfNeeded()
@@ -383,11 +412,11 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await submitRule.locator('summary').press('Enter')
   const inspectDsl = button(submitRule, '查看 DSL')
   await inspectDsl.press('Enter')
-  await page.getByRole('heading', { name: '可执行契约' }).waitFor()
+  await page.getByRole('heading', { name: '本轮规格与依据' }).waitFor()
   assert.equal(await workflow.getAttribute('id'), await understanding.getAttribute('aria-controls'))
   assert.equal(await page.getByRole('tabpanel').count(), 1)
   assert.match(await workflow.innerText(), /提交/u)
-  const knowledgeLink = button(workflow, '查看本轮知识')
+  const knowledgeLink = button(workflow.getByRole('region', { name: '本轮请求与依据' }), '知识与依据')
   const citedKnowledge = workflow.getByRole('region', { name: '知识库' })
   await knowledgeLink.press('Enter')
   await button(citedKnowledge, '实践全库').click()
@@ -397,8 +426,9 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await citedKnowledge.locator('.kl-request-id').getByText(expenseTurns[1].requestId, { exact: true }).waitFor()
   assert.equal(await button(citedKnowledge, '项目时间线').getAttribute('aria-pressed'), 'true')
   await button(workflow, '返回可执行契约').press('Enter')
-  await back.press('Enter')
-  assert.equal(await inspectDsl.evaluate((el) => el === document.activeElement), true)
+  await reviewRound.press('Enter')
+  await inspector(page).waitFor()
+  await submitRule.locator('summary').evaluate((element) => { if (!element.parentElement.open) element.click() })
   await inspectDsl.press('Enter')
   await shot(page, '03-dsl-1440')
   await workflow.getByText('依据与页面绑定', { exact: true }).click()
@@ -420,10 +450,9 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   assert.equal(await tab(page, '交付').getAttribute('aria-selected'), 'true')
   await page.keyboard.press('ArrowLeft')
   await page.getByRole('heading', { name: '历史阶段' }).waitFor()
-  assert.equal(await tab(page, '运行').getAttribute('aria-selected'), 'true')
+  assert.equal(await tab(page, '执行').getAttribute('aria-selected'), 'true')
   await page.keyboard.press('Home')
-  await inspector(page).waitFor()
-  await page.keyboard.press('ArrowRight')
+  assert.equal(await tab(page, '原型').getAttribute('aria-selected'), 'true')
   await hasValue(form(page).locator('#reason'), '尚未填写完的事由')
   assert.equal(await editor(page).inputValue(), '稍后再发送的草稿')
   assert.match(await page.locator('.reference').innerText(), /原有待批单/u)
@@ -436,20 +465,21 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await language(page, 'English')
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  await tab(page, 'Prototype').press('ArrowLeft')
+  await tab(page, 'Prototype').press('ArrowRight')
+  await page.getByRole('button', { name: /^Review this request/u }).press('Enter')
   await page.getByRole('region', { name: 'Requirement understanding' }).waitFor()
   const englishTabs = page.getByRole('tablist', { name: 'Developer workspace' }).getByRole('tab')
-  assert.deepEqual(await englishTabs.allTextContents(), ['Understanding & rules', 'Prototype', 'Runs', 'Delivery'])
+  assert.deepEqual(await englishTabs.allTextContents(), ['Prototype', 'Specification', 'Execution', 'Delivery'])
   const resources = page.getByRole('navigation', { name: 'Browse further evidence' }).getByRole('button')
   assert.deepEqual(await resources.allTextContents(), ['All rules', 'Compare changes', 'Knowledge library'])
-  const englishUnderstanding = tab(page, 'Understanding & rules')
-  assert.equal(await englishUnderstanding.evaluate((el) => el === document.activeElement), true)
+  const englishUnderstanding = tab(page, 'Specification')
+  assert.equal(await englishUnderstanding.getAttribute('aria-selected'), 'true')
   const resizer = page.getByRole('separator', { name: 'Resize chat' })
   for (let step = 0; step < 12; step++) await resizer.press('ArrowRight')
   const tabs = page.locator('.kw-tabs')
   assert.ok(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= 480))
   assert.ok(await resources.first().locator('..').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
-  await page.getByRole('tabpanel', { name: 'Understanding & rules' }).locator('.kw-view:visible')
+  await page.getByRole('tabpanel', { name: 'Specification' }).locator('.kw-view:visible')
     .evaluate((el) => { el.scrollTop = 0 })
   await shot(page, '06-understanding-en-dark-1280')
   await button(page, 'Generate app').click()
@@ -466,7 +496,7 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   assert.equal(await editor(page).inputValue(), '')
   assert.equal(await page.locator('.reference').count(), 0)
   assert.deepEqual(conversations(f), [])
-  assert.deepEqual(f.posts.filter(({ method }) => method === 'export'), [])
+  assert.deepEqual(f.posts.filter(({ method, reviewOnly }) => method === 'export' && reviewOnly !== true), [])
   assert.equal(f.calls.length, 0)
   t.diagnostic(`Chrome ${browser.version()}; fixed responses ${f.calls.length}; right column ${await page.locator('.k-stage').evaluate((el) => el.clientWidth)}px`)
 })
@@ -537,8 +567,8 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   assert.equal(conversations(f).at(-1).previewRequestId, secondState.preview.request)
   await questions.getByRole('button', { name: /同事本人/u }).click()
   assert.ok(await page.getByTestId('kernel-adopt').isDisabled())
-  await button(page, '开发者版').click()
-  await tab(page, '理解与规则').click()
+  await switchPerspective(page, 'developer')
+  await openInspector(page)
   await page.getByRole('combobox', { name: '查看需求轮次' }).waitFor()
   await tab(page, '原型').click()
   assert.equal(await questions.getByRole('button', { name: /同事本人/u }).getAttribute('aria-pressed'), 'true')
@@ -599,12 +629,9 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   assert.deepEqual(adopted.current.appearances, [last])
   assert.equal(await form(page).locator('#amount').evaluate((el) => getComputedStyle(el).fontSize), '30px')
   await hasValue(reason, '只在工作版暂存的事由')
-  await tab(page, '理解与规则').click()
+  await openInspector(page)
   const rounds = page.getByRole('combobox', { name: '查看需求轮次' })
-  const returnToUnderstanding = button(page, '返回理解与规则')
-  const technicalDetails = inspector(page).locator('details.ki-impact-disclosure > summary')
-    .filter({ hasText: '处理过程与技术详情' })
-  const openTrial = inspector(page).getByRole('button', { name: /^(进入原型|原型 · 打开试用)$/u })
+  const historicalReturnLabels = []
   const historyRequest = adopted.current.request
   assert.ok(historyRequest && historyRequest !== last)
   await rounds.selectOption({ index: 0 })
@@ -621,9 +648,23 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
       await version.waitFor()
       assert.equal(await version.inputValue(), historyRequest)
     }
-    await returnToUnderstanding.press('Enter')
+    if (name === '全部规则') {
+      // The specification is now the top-level view. Reopen the same round
+      // through its explicit link, then inspect keyboard focus in that view.
+      await page.getByRole('button', { name: /^查看本轮理解/ }).press('Enter')
+    } else {
+      const back = page.getByRole('button', { name: /^返回(?:需求理解|原型)$/u })
+      const label = await back.innerText()
+      if (label !== '返回需求理解') {
+        historicalReturnLabels.push({ from:name, label })
+        await shot(page, `15-return-label-${name === '知识库' ? 'knowledge' : 'changes'}`)
+      }
+      await back.press('Enter')
+    }
     await inspector(page).getByText('历史只读 · V1', { exact: true }).waitFor()
-    assert.equal(await entry.evaluate(node => node === document.activeElement), true)
+    if (name === '全部规则') {
+      assert.equal(await button(page, '返回可执行契约').evaluate(node => node === document.activeElement), true)
+    } else assert.equal(await entry.evaluate(node => node === document.activeElement), true)
   }
   assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), adopted.session)
   await rounds.selectOption({ index: await rounds.getByRole('option').count() - 1 })
@@ -656,6 +697,7 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   await page.getByTestId('kernel-adopt').waitFor({ state: 'hidden' })
   assert.equal(f.posts.findLast(({ method }) => method === 'adopt').previewRequestId, restyledPreview.preview.request)
   await page.reload()
+  await outstanding.getByText('查看未落实内容', { exact: true }).click()
   await outstanding.getByText(missingText, { exact: true }).waitFor()
   assert.ok(await outstanding.evaluate((node) => {
     const { top, bottom } = node.getBoundingClientRect()
@@ -691,8 +733,10 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   assert.equal(await review.locator('.kw-review-blocker').count(), 0)
   assert.equal(await review.getByTestId('kernel-export-confirm').isEnabled(), true)
   await page.keyboard.press('Escape')
-  assert.deepEqual(f.posts.filter(({ method }) => method === 'export'), [])
+  assert.ok(f.posts.some(({ method, reviewOnly }) => method === 'export' && reviewOnly === true))
+  assert.deepEqual(f.posts.filter(({ method, reviewOnly }) => method === 'export' && reviewOnly !== true), [])
   assert.deepEqual(f.queue, [])
+  assert.deepEqual(historicalReturnLabels, [], '返回按钮应准确说明返回需求理解')
   t.diagnostic(`Chrome ${browser.version()}; ${f.calls.length} fixed responses including one injected failure; model requests 0`)
 })
 

@@ -204,7 +204,8 @@ test('in-flight progress shows recorded product stages and English conversation 
   assert.match(html, /自由起草/)
   assert.match(html, /调用与耗时记录/)
   const convEn = renderConversation({ kernel: data.kernel, turns: [], steps: [], flight, abortRequest: () => {} }, en)
-  assert.match(convEn, /Pause/)
+  assert.match(convEn, /data-testid="kernel-cancel-wait"/)
+  assert.match(convEn, /Stop generating/)
   assert.doesNotMatch(convEn, /正在整理/)
 })
 

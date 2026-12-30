@@ -51,12 +51,14 @@ test('delivery follows the active preview unless a revision was explicitly reque
   await context.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort())
   const page = await context.newPage()
   page.setDefaultTimeout(9000)
-  const writes = [], errors = []
+  const writes = [], reviews = [], errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', req => {
     const { pathname } = new URL(req.url())
     if (req.method() === 'POST' || pathname.startsWith('/__build')) {
-      const action = pathname.endsWith('/kernel') ? req.postDataJSON()?.method : pathname
+      const body = pathname.endsWith('/kernel') ? req.postDataJSON() : null
+      if (body?.method === 'export' && body.reviewOnly) { reviews.push(body); return }
+      const action = body?.method ?? pathname
       if (!['caps', 'query', 'draftReceipts'].includes(action)) writes.push(action)
     }
   })
@@ -77,7 +79,9 @@ test('delivery follows the active preview unless a revision was explicitly reque
 
   await page.goto(`${url}/?project=${project.id}`)
   await frame.getByRole('heading', { name:'两次预览', exact:true }).waitFor()
-  await page.getByRole('button', { name:'开发者版', exact:true }).click()
+  await page.getByTestId('open-profile-settings').click()
+  await page.locator('[data-role-choice="developer"]').click()
+  await page.getByRole('button', { name:'关闭设置' }).click()
   await tab('交付').click()
   await showsRevision(ids.lastPreview, '预览 · V2', 12)
   assert.ok(await generate.isDisabled())
@@ -90,9 +94,9 @@ test('delivery follows the active preview unless a revision was explicitly reque
   await follow.click()
   await showsRevision(ids.lastPreview, '预览 · V2', 12)
 
-  await tab('理解与规则').click()
-  await page.getByRole('region', { name:'需求理解', exact:true })
-    .getByRole('button', { name:'知识库', exact:true }).click()
+  await tab('规格').click()
+  await page.getByRole('region', { name:'本轮请求与依据', exact:true })
+    .getByRole('button', { name:'知识与依据', exact:true }).click()
   const knowledge = page.getByRole('region', { name:'知识库', exact:true })
   const adoptedRound = knowledge.locator('.kl-round').filter({ hasText:'已采用 · V1' })
   if (await adoptedRound.getAttribute('aria-expanded') === 'false') await adoptedRound.click()
@@ -143,6 +147,7 @@ test('delivery follows the active preview unless a revision was explicitly reque
   await review.getByRole('button', { name:'返回原型', exact:true }).click()
   assert.ok(await review.isHidden())
   assert.deepEqual(writes, ['undo', 'discard', 'preview', 'adopt'])
+  assert.equal(reviews.length, 1)
   assert.deepEqual(errors, [])
   assert.equal(modelCalls, 0)
   t.diagnostic('Chrome ' + browser.version() + ' · preview revisions, rule links and adopted-only review')

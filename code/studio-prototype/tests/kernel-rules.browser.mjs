@@ -72,7 +72,9 @@ async function open(t, { width = 1440, height = 900, colorScheme = 'light', read
     await route.continue()
   })
   await page.goto(`${origin}/?project=${projectId}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
-  await page.getByRole('button', { name: '开发者版', exact: true }).click()
+  await page.getByTestId('open-profile-settings').click()
+  await page.locator('[data-role-choice="developer"]').click()
+  await page.getByRole('button', { name: '关闭设置' }).click()
   return { page, api }
 }
 
@@ -83,11 +85,16 @@ async function shot(page, name) {
   await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
 }
 async function openRuleView(page, name, locale = 'zh') {
-  const group = locale === 'zh' ? '理解与规则' : 'Understanding & rules'
+  const group = locale === 'zh' ? '规格' : 'Specification'
   await page.getByRole('tab', { name: group, exact: true }).click()
   const panel = page.getByRole('tabpanel', { name: group, exact: true })
-  await panel.getByRole('navigation', { name: locale === 'zh' ? '查看其他依据' : 'Browse further evidence' })
-    .getByRole('button', { name, exact: true }).click()
+  if (name === '变更对照') {
+    await panel.getByRole('button', { name: /查看变更对照/ }).click()
+  } else {
+    const technical = panel.locator('.kw-view:visible .kr-technical')
+    if (await technical.getAttribute('open') === null) await technical.locator(':scope > summary').click()
+    await technical.getByRole('button', { name: locale === 'zh' ? '条件与结果' : 'Flow', exact: true }).click()
+  }
   return panel.locator('.kw-view:visible')
 }
 
@@ -151,8 +158,10 @@ test('changes compare business, same-version page, and blocked real observations
 
 test('data references and role eligibility work with keyboard navigation in the English dark narrow pane', async (t) => {
   const { page } = await open(t, { width: 1280, height: 800, colorScheme: 'dark' })
-  await page.getByRole('button', { name: '简体中文', exact: true }).click()
+  await page.getByTestId('open-settings').click()
+  await page.getByRole('tab', { name: '外观与语言' }).click()
   await page.getByRole('button', { name: 'English', exact: true }).click()
+  await page.getByRole('button', { name: 'Close settings' }).click()
   const panel = await openRuleView(page, 'All rules', 'en')
   const data = panel.getByRole('button', { name: 'Data', exact: true })
   await data.focus()
@@ -199,6 +208,7 @@ test('missing preview files retain the preview contract and historical markers n
   await panel.getByRole('button', { name: '查看完整源码' }).click()
   await shown(panel.getByRole('code').filter({ hasText: /^\s*500\s*$/ }).first())
   await panel.getByRole('combobox', { name: '查看的版本' }).selectOption('page-v1')
+  await panel.getByRole('button', { name: '条件与结果', exact: true }).click()
   await shown(panel.getByRole('button', { name: /写入条件.*200/ }))
   await panel.getByText('依据与页面绑定', { exact: true }).click()
   await shown(panel.getByText('data-aisep-command="submitClaim"', { exact: true }))

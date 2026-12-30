@@ -14,6 +14,8 @@ import {
 import { compareFiles, jsonSourceRange, pageBinding, pageObservation, useRuleSource } from './kernel-rules-sources.mjs'
 import { findingText, measurementText } from './ProductDesign.jsx'
 import { KernelTuple8View } from './KernelTuple8View.jsx'
+import { stabilityReceiptView } from './kernel-stability-receipt.mjs'
+import { inspectKernel } from './kernel-inspector.mjs'
 import './kernel-rules.css'
 
 const contractFile = 'contract.json'
@@ -31,7 +33,11 @@ function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
   const changes = view === 'changes'
   const revisions = revisionChoices(model.kernel, model.turns, changes)
   const revision = revisionFor(revisions, focus.requestId)
-  const title = changes ? t('变更对照', 'Compare changes') : t('8 元组形式化 DSL 规约', '8-Tuple Formal DSL')
+  const workingRevision = revisions.find((item) => item.active) ?? revisions.find((item) => item.state === 'current')
+  const workingNumber = model.kernel?.current?.number
+  const retainedWorking = ['failed', 'blocked'].includes(focus.roundStatus) &&
+    focus.baseRevision === workingNumber && !!focus.baseHash && focus.baseHash === model.kernel?.working?.hash
+  const title = changes ? t('变更对照', 'Compare changes') : t('本轮规格与依据', 'Specification and evidence')
   const turn = revision?.turn ?? model.turns?.find((item) => item.requestId === revision?.requestId)
   const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel, model,
     stamp: model.kernel?.session, ready: !model.loading }
@@ -50,18 +56,26 @@ function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
                 const next = revisions.find((item) => item.key === event.target.value)
                 navigate(view, { requestId: next.requestId ?? next.key, path: undefined, file: undefined })
               }}>
-              {!revision && <option value="" disabled>{t('该轮未找到', 'Request not found')}</option>}
+              {!revision && <option value="" disabled>{t('该轮没有规格快照', 'No snapshot for this request')}</option>}
               {revisions.map((item) => <option value={item.key} key={item.key}>{revisionTitle(item, t)}</option>)}
             </select>
           )}
         </header>
         {model.loading ? <p className="kr-empty" role="status">{t('正在读取工作版…', 'Loading the working version…')}</p>
           : model.problem ? <p className="kr-empty">{issue(model.problem, t)}</p>
-          : !revision ? <p className="kr-empty">{focus.requestId
-            ? t('这次请求没有可核对的契约快照。', 'This request has no available contract snapshot.')
-            : t('工作版尚无可执行契约。', 'The working version has no executable contract yet.')}</p>
+          : !revision ? <div className="kr-empty kr-missing-revision" role="status">
+            <p>{focus.requestId
+              ? retainedWorking
+                ? t(`这次请求没有生成规格，工作版保留在 V${workingNumber}。`, `This request produced no specification. Working version V${workingNumber} was retained.`)
+                : t('这次请求没有可查看的规格快照。', 'This request has no available specification snapshot.')
+              : t('工作版尚无可执行契约。', 'The working version has no executable contract yet.')}</p>
+            {workingRevision && <button type="button" className="kr-link" onClick={() => navigate(view, {
+              requestId: workingRevision.requestId ?? workingRevision.key, roundStatus: undefined,
+              baseRevision: undefined, baseHash: undefined, kind: undefined, id: undefined, path: undefined, file: undefined,
+            })}>{t(`查看当前工作版 V${workingNumber}`, `View current working version V${workingNumber}`)} <ArrowRight aria-hidden="true" /></button>}
+          </div>
           : changes ? <ChangesWorkspace key={revision.key} context={context} revisions={revisions} />
-          : <DslWorkspace key={revision.key} context={context} />}
+          : <DslWorkspace context={context} />}
       </div>
     </section>
   )
@@ -75,7 +89,9 @@ function DslWorkspace({ context }) {
   const hasExplicitFocus = Boolean(focus.file || focus.kind || focus.id || focus.path)
   const preferred = !hasExplicitFocus ? 'tuple8' : focus.file === contractFile ? 'source' : kindMode(entry?.kind)
   const [mode, setMode] = useState(preferred)
+  const [toolsOpen, setToolsOpen] = useState(hasExplicitFocus)
   useEffect(() => { setMode(preferred) }, [preferred, focus.kind, focus.id, focus.file, focus.path])
+  useEffect(() => { if (hasExplicitFocus) setToolsOpen(true) }, [hasExplicitFocus, focus.kind, focus.id, focus.file, focus.path])
   function open(rule, path = rule.path, file) {
     setMode(file === contractFile ? 'source' : kindMode(rule.kind))
     navigate('dsl', ruleFocus(revision, rule, path, file))
@@ -94,6 +110,9 @@ function DslWorkspace({ context }) {
   const source = (rule, path) => open(rule, path, contractFile)
   return (
     <>
+      <RequestContext context={context} />
+      <details className="kr-technical" open={toolsOpen} onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
+      <summary>{t('查看完整规约与规则', 'Inspect the full contract and rules')} <span>{t('八元组 · 条件 · 数据 · 权限', '8-tuple · conditions · data · permissions')}</span></summary>
       <div className="kr-modes" role="group" aria-label={t('契约视图', 'Contract view')}>
         {modes.map(([id, Icon, name]) => (
           <button type="button" aria-pressed={id === mode} key={id} onClick={() => setMode(id)}>
@@ -132,8 +151,73 @@ function DslWorkspace({ context }) {
       {mode === 'access' && <PermissionView context={context} entry={entry} open={open} />}
       {mode === 'presentation' && <PresentationDslView context={context} />}
       {mode === 'source' && <ContractSource key={entry?.sourcePath} context={context} entry={entry} />}
+      </details>
     </>
   )
+}
+
+function RequestContext({ context }) {
+  const { t, revision, model, navigate } = context
+  const requestId = revision.requestId ?? revision.key
+  const data = inspectKernel({ kernel: model.kernel, turns: model.turns, steps: [], actor: model.actor, requestId }, t)
+  const journey = data.missingRequest ? null : data.journey
+  const text = journey && data.origin?.text
+  const questions = journey?.questions ?? []
+  const interpretation = journey?.understanding
+  const facts = (interpretation?.facts ?? []).filter((item) => item.trim() !== text?.trim())
+  const inferences = interpretation?.inferences ?? []
+  const impacts = journey?.impacts ?? []
+  const knowledge = journey?.knowledge ?? []
+  const link = (view) => navigate(view, { requestId, kind: undefined, id: undefined, path: undefined, file: undefined })
+  return <section className="kr-request-context" aria-label={t('本轮请求与依据', 'Request and evidence')}>
+    <div className="kr-journey-heading"><div><h3>{t('从请求到结果', 'From request to result')}</h3>
+      <p>{t('所选轮次的记录', 'Records for the selected request')}</p></div>
+      <button type="button" onClick={() => link('collaboration')}>{t('查看执行', 'View execution')} <ArrowRight aria-hidden="true" /></button></div>
+    <ol className="kr-journey">
+    <li><div className="kr-journey-step"><span>01</span><strong>{t('用户提出与实答', 'Request and answers')}</strong></div><div>
+    {text ? <blockquote>{text}</blockquote> : <p>{t('此版本没有可关联的原话记录。', 'No original request is linked to this version.')}</p>}
+    {questions.length ? <dl>
+      {questions.map((question, index) => <div key={index}>
+        <dt>{question.text || t('问题未记录', 'Question unavailable')}</dt>
+        <dd>{question.answer || (question.sameAnswerAs
+          ? t(`同第 ${question.sameAnswerAs} 题实答`, `Same answer as question ${question.sameAnswerAs}`)
+          : t('实答未记录', 'No answer recorded'))}</dd>
+      </div>)}
+    </dl> : <p>{t('本轮没有关联的实答记录。', 'No submitted answers are linked to this request.')}</p>}</div></li>
+    <li><div className="kr-journey-step"><span>02</span><strong>{t('模型解释', 'Model interpretation')}</strong></div><div>
+      {facts.length > 0 && <p><b>{t('记录的事实', 'Recorded facts')}</b> {facts.slice(0, 2).join(' · ')}</p>}
+      {inferences.length > 0 && <p><b>{t('模型推断', 'Model inference')}</b> {inferences.slice(0, 2).join(' · ')}</p>}
+      {!facts.length && !inferences.length && <p>{journey?.brief || t('本轮没有记录解释。', 'No interpretation was recorded for this request.')}</p>}
+      {!!revision?.spec?.aiDefaults?.length && <details className="kr-details" data-testid="developer-provisional-defaults">
+        <summary>{t(`本版暂定建议 ${revision.spec.aiDefaults.length} 项`, `${revision.spec.aiDefaults.length} provisional suggestions`)}</summary>
+        {revision.spec.aiDefaults.map(item => <p key={item.id}><b>{item.label}</b>{item.summary && ` · ${item.summary}`}
+          {' · '}{item.attribution === 'unknown' ? t('来源待核对', 'Source uncertain') : item.revocationRequested
+            ? t('关闭请求是否落实待核对', 'Close request implementation unconfirmed')
+            : item.active === false ? t('记录标为关闭，是否落实待核对', 'Recorded as closed; implementation unconfirmed')
+            : t('是否落实待核对', 'Implementation unconfirmed')}
+          {' · '}{t('建议未单独核验', 'Suggestion not separately verified')}
+          {(item.previousSuggestions ?? []).map((prior, index) => <span key={index}> · {t('之前的建议', 'Earlier suggestion')} {prior.label}{prior.summary && ` · ${prior.summary}`}{prior.revocationRequested && ` · ${t('曾请求关闭，落实待核对', 'Close requested; implementation unconfirmed')}`}</span>)}
+        </p>)}
+      </details>}
+      <button type="button" onClick={() => link('understanding')}>{t('查看本轮理解', 'Review this request')} ↗</button>
+    </div></li>
+    <li><div className="kr-journey-step"><span>03</span><strong>{t('规则与改动', 'Rules and changes')}</strong></div><div>
+      {journey?.appearance ? <p>{t('仅调整外观，业务版未变。', 'Appearance only; business rules unchanged.')}</p>
+        : impacts.length ? <ul>{impacts.slice(0, 3).map((item, index) => <li key={index}><b>{[item.role, item.action].filter(Boolean).join(' · ')}</b>{item.summary && <> {item.summary}</>}</li>)}</ul>
+          : <p>{t('本轮未记录可概括的规则变化。', 'No rule changes were summarized for this request.')}</p>}
+      <button type="button" onClick={() => link('changes')}>{t('查看变更对照', 'Compare changes')} ↗</button>
+    </div></li>
+    <li><div className="kr-journey-step"><span>04</span><strong>{t('参考与交付', 'References and delivery')}</strong></div><div>
+      {knowledge.length ? <p>{knowledge.slice(0, 2).map((item) => [item.title || item.id, item.version,
+        item.status === 'excluded' ? t('已排除', 'Excluded') : item.status === 'provided' ? t('已提供', 'Provided') : t('状态未记录', 'Status unrecorded')].filter(Boolean).join(' · ')).join(' / ')}{knowledge.length > 2 ? ` +${knowledge.length - 2}` : ''}</p>
+        : <p>{t('本轮没有记录可核对的参考。', 'No references were recorded for this request.')}</p>}
+      <nav aria-label={t('沿本轮查看', 'Follow this request')}>
+      <button type="button" onClick={() => link('understanding')}>{t('本轮规则', 'Round review')}</button>
+      <button type="button" onClick={() => link('knowledge')}>{t('知识与依据', 'Knowledge and sources')}</button>
+      <button type="button" onClick={() => link('collaboration')}>{t('执行记录', 'Execution records')}</button>
+      <button type="button" onClick={() => link('delivery')}>{t('交付结果', 'Delivery')}</button>
+      </nav></div></li></ol>
+  </section>
 }
 
 function PresentationDslView({ context }) {
@@ -141,6 +225,7 @@ function PresentationDslView({ context }) {
   const { spec } = revision
   const pres = spec.presentation || null
   const receipt = spec.stabilityReceipt || null
+  const stability = stabilityReceiptView(receipt, t)
   const [removing, setRemoving] = useState(null)
 
   async function removeOverride(target, clearAll = false) {
@@ -199,23 +284,13 @@ function PresentationDslView({ context }) {
           </div>
         </section>
       )}
-      {receipt && (
-        <section className="kr-section">
+      {stability && (
+        <section className="kr-section" data-testid="presentation-stability-receipt" data-verdict={stability.verdict}>
           <h3><ShieldCheck size={15} aria-hidden="true" /> {t('冻结范围与稳定性回执', 'Frozen-Scope Stability Receipt')}</h3>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5 }}>
-            <span className="kl-pill" data-tone={receipt.passed !== false ? 'accent' : 'warn'}>
-              {receipt.passed !== false ? t('稳定性闸门通过', 'Stability Gate PASS') : t('稳定性异常', 'Gate Failed')}
-            </span>
-            {receipt.frozenScope && (
-              <span className="kl-pill">
-                {t(`冻结保护 ${receipt.frozenScope.count ?? 0} 个节点`, `Frozen: ${receipt.frozenScope.count ?? 0} nodes`)}
-              </span>
-            )}
-            {receipt.overridesSurvived != null && (
-              <span className="kl-pill">
-                {t(`样式记忆存活：${receipt.overridesSurvived}`, `Overrides survived: ${receipt.overridesSurvived}`)}
-              </span>
-            )}
+          <div className="kr-stability-row">
+            <span className="kr-stability-badge" data-verdict={stability.verdict}>{stability.label}</span>
+            {stability.frozenText && <span>{stability.frozenText}</span>}
+            {stability.styleText && <span>{stability.styleText}</span>}
           </div>
         </section>
       )}
@@ -417,6 +492,9 @@ function RuleLinks({ context, entry }) {
       <div className="kr-actions">
         {revision.requestId && <button type="button" className="kr-link" onClick={() => navigate('understanding', ruleFocus(revision, entry))}>
           <LinkSimple aria-hidden="true" />{t('查看这一轮理解', 'Open this request in Understanding')}
+        </button>}
+        {revision.requestId && <button type="button" className="kr-link" onClick={() => navigate('knowledge', ruleFocus(revision, entry))}>
+          <LinkSimple aria-hidden="true" />{t('查看本轮知识依据', 'Open knowledge for this request')}
         </button>}
         {binding && <button type="button" className="kr-link" onClick={() => navigate('delivery', ruleFocus(revision, entry, entry.path, pageFile))}>
           <FileCode aria-hidden="true" />{pageFile}
@@ -744,7 +822,7 @@ function CheckPanel({ context, check, sources }) {
   return <section className="kr-card kr-checks" aria-label={t('验证记录', 'Verification records')}>
     <div className="kr-card-title"><ShieldCheck aria-hidden="true" /><h3>{t('验证记录', 'Verification records')}</h3></div>
     <div className="kr-check-row">
-      <span>{t('业务 · 独立检查', 'Business · Independent checks')}
+      <span>{t('业务 · 自动检查记录', 'Business · Automated checks')}
         {check.pageOnly && conditions && <small>{t('沿用同一业务版记录', 'Recorded against the same business version')}</small>}
       </span>
       <span className="kr-status" data-state={check.status}>{statusText(check.status, t)} {check.count}</span>

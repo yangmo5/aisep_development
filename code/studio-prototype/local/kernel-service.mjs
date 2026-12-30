@@ -51,6 +51,7 @@ export function studioKernel({ dataRoot, modelClient, orchestration,
       const all = app.store
         .listProjects()
         .filter((p) => trialBackend(app.store.projectDir(p.id)) === 'kernel')
+        .map((project) => app.displayProjectTitle(project))
         .map(({ id, title, titleSource, updatedAt, archived, archivedAt }) => ({
           id,
           title,

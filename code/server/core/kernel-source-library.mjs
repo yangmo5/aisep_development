@@ -2,6 +2,7 @@ import { readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseExpressionAt } from 'acorn';
 import { releaseSources } from '../../kernel/export/index.mjs';
+import { renderPresentationHtml } from '../../kernel/render/index.mjs';
 import { readHandoffManifest } from '../../kernel/export/handoff.mjs';
 import { fileHash, inspectRelease, readReleaseChecks } from '../../kernel/export/release-record.mjs';
 import { readReleaseReceipt } from './release-manager.mjs';
@@ -9,11 +10,16 @@ import { digest } from '../../kernel/runtime/storage.mjs';
 import { items, libraryError, libraryState } from './kernel-library-state.mjs';
 
 const ruleGroups = ['roles', 'entities', 'commands', 'queries', 'invariants'];
+// The Studio trial and exporter both render a native presentation at use time.
+// HTML-authored projects continue to use the saved page verbatim.
+const releaseSpec = snapshot => snapshot?.presentation
+  ? { ...snapshot, html:renderPresentationHtml({ contract:snapshot.contract, presentation:snapshot.presentation, labels:snapshot.labels || {} }) }
+  : snapshot;
 const info = (snapshot, state) => snapshot && {
   number: snapshot.number, requestId: snapshot.requestId, businessRequestId: snapshot.businessRequestId,
   state: state.previews.includes(snapshot) ? 'preview' : snapshot === state.current ? 'current' : 'history',
   presentationOnly: snapshot.presentationOnly === true,
-  hash: digest(snapshot.contract), pageHash: fileHash(snapshot.html),
+  hash: digest(snapshot.contract), pageHash: fileHash(releaseSpec(snapshot).html),
 };
 
 function releases(directory, expected) {
@@ -99,8 +105,8 @@ export function readKernelSources(directory, { requestId, file, compare }) {
 
   const previous = (snapshot.parentRequestId && versions.find(s => s.requestId === snapshot.parentRequestId)) ||
     (state.previews.includes(snapshot) ? state.current : versions[versions.indexOf(snapshot) - 1]);
-  const { manifest, sources } = releaseSources(snapshot);
-  const previousRelease = previous ? releaseSources(previous) : undefined;
+  const { manifest, sources } = releaseSources(releaseSpec(snapshot));
+  const previousRelease = previous ? releaseSources(releaseSpec(previous)) : undefined;
   const files = fileChanges(manifest, previousRelease?.manifest, !!previous, !!snapshot.verification);
   const revision = info(snapshot, state);
   if (file !== undefined) {

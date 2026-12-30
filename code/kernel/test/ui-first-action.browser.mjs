@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { createKernelHttp } from '../http.mjs';
 import { validateUi } from '../ui-check.mjs';
+import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
 
 const options = { checkCreate: true };
-const archives = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/second', import.meta.url);
+const archives = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/second/', import.meta.url);
 
 for (const [location, code, command, actor] of [
-  ['recovery/practice-fence', 'UI_ENTRY_NATIVE_SUBMIT', 'addPiece', 'user-1'],
   ['runs/score', 'UI_ENTRY_UNBOUND', 'scoreLeftStart', 'scorer-1'],
 ]) test(`the archived ${location} first click identifies ${code}`, async () => {
   const archive = new URL(`${location}/snapshot/`, archives);
@@ -22,6 +24,53 @@ for (const [location, code, command, actor] of [
     assert.equal(error.diagnostic.actor, actor);
     return true;
   });
+});
+
+test('the archived practice form submits once by click and Enter through the sandbox bridge', { timeout: 45000 }, async t => {
+  const archive = new URL('recovery/practice-fence/snapshot/', archives);
+  const contract = JSON.parse(readFileSync(new URL('contract.json', archive), 'utf8'));
+  const uiFile = fileURLToPath(new URL('ui/index.html', archive));
+  const html = readFileSync(uiFile, 'utf8');
+  const observation = await validateUi(contract, html, options);
+  assert.deepEqual(observation.entries.find(entry => entry.command === 'addPiece'),
+    { command: 'addPiece', actor: 'user-1', status: 'actionable' });
+  const missingHandler = html.replace(/  form\.addEventListener\('submit', \(event\) => \{[\s\S]*?\n  \}\);/u, '');
+  assert.notEqual(missingHandler, html);
+  const unbound = await validateUi(contract, missingHandler, options);
+  assert.deepEqual(unbound.entries.find(entry => entry.command === 'addPiece'),
+    { command: 'addPiece', actor: 'user-1', status: 'observed', reason: 'activation-unproven' });
+
+  let app, browser;
+  t.after(async () => { await browser?.close(); await app?.close(); });
+  const actor = { id: 'user-1', roles: ['user'] };
+  app = createKernelHttp({ contract, filename: tempFile(t), uiFile, actors: { actor } });
+  await app.listen(0);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  browser = await chromium.launch({ headless: true,
+    executablePath: process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined) });
+  const page = await browser.newPage();
+  const writes = [], errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/cmd/addPiece') writes.push(request.postDataJSON());
+  });
+  await page.context().addCookies([{ name: 'aisep_session', value: app.sessionCookie(actor).split('=')[1],
+    url: app.url(), httpOnly: true, sameSite: 'Strict' }]);
+  await page.goto(app.url());
+  const frame = page.frameLocator('iframe');
+  await frame.locator('#pieceName').fill('Synthetic piece one');
+  await frame.locator('#pieceMinutes').fill('15');
+  await frame.locator('#addBtn').click();
+  await frame.getByText('Synthetic piece one', { exact: true }).waitFor();
+  await frame.locator('#pieceName').fill('Synthetic piece two');
+  await frame.locator('#pieceMinutes').fill('20');
+  await frame.locator('#pieceMinutes').press('Enter');
+  await frame.getByText('Synthetic piece two', { exact: true }).waitFor();
+  const readback = await (await page.request.get(`${app.url()}/api/q/listPieces`)).json();
+  const expected = [{ name: 'Synthetic piece one', targetMinutes: 15 }, { name: 'Synthetic piece two', targetMinutes: 20 }];
+  assert.deepEqual(writes, expected);
+  assert.deepEqual(readback.rows.map(({ name, targetMinutes }) => ({ name, targetMinutes })), expected);
+  assert.deepEqual(errors, []);
 });
 
 function page(controls, action) {
@@ -72,7 +121,6 @@ test('the sandbox warning alone cannot rule out a slower script-driven submissio
     <button id="save" type="submit">Save</button>
   </form>`, `
     const write = () => aisep.command('create', { qty: document.querySelector('[name=qty]').valueAsNumber }).catch(() => {});
-    document.getElementById('entry').onsubmit = event => { event.preventDefault(); write(); };
     document.getElementById('save').onclick = () => setTimeout(write, 1000);
   `);
   const result = await validateUi(example(), html, options);

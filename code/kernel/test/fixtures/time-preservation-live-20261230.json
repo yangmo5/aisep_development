@@ -1,0 +1,3919 @@
+{
+  "before": {
+    "version": "rdl-k/1",
+    "roles": [
+      "member",
+      "device_manager"
+    ],
+    "entities": [
+      {
+        "id": "Device",
+        "fields": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "location",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "open",
+              "closed"
+            ],
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "Booking",
+        "fields": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "booked"
+            ],
+            "required": true
+          },
+          {
+            "id": "bookedBy",
+            "type": "actor",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "registerDevice",
+        "sources": [
+          "s4"
+        ],
+        "roles": [
+          "device_manager"
+        ],
+        "input": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "location",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "open",
+              "closed"
+            ],
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "name"
+              ]
+            ],
+            0
+          ],
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "location"
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Device",
+            "set": {
+              "name": [
+                "input",
+                "name"
+              ],
+              "location": [
+                "input",
+                "location"
+              ],
+              "status": [
+                "input",
+                "status"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Device.name",
+          "Device.location",
+          "Device.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "name"
+            ],
+            [
+              "input",
+              "name"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "location"
+            ],
+            [
+              "input",
+              "location"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            [
+              "input",
+              "status"
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "createBooking",
+        "sources": [
+          "s1",
+          "s2",
+          "s3"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "input": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "lt",
+            [
+              "input",
+              "start"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "exists",
+            "Device",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "input",
+                  "device"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "open"
+              ]
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Booking",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "device"
+                  ],
+                  [
+                    "input",
+                    "device"
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "booked"
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "start"
+                  ],
+                  [
+                    "input",
+                    "end"
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "end"
+                  ],
+                  [
+                    "input",
+                    "start"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Booking",
+            "set": {
+              "device": [
+                "input",
+                "device"
+              ],
+              "start": [
+                "input",
+                "start"
+              ],
+              "end": [
+                "input",
+                "end"
+              ],
+              "status": "booked",
+              "bookedBy": [
+                "actor.id"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Booking.device",
+          "Booking.start",
+          "Booking.end",
+          "Booking.status",
+          "Booking.bookedBy"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "device"
+            ],
+            [
+              "input",
+              "device"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "start"
+            ],
+            [
+              "input",
+              "start"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "end"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "booked"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "bookedBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listDevices",
+        "sources": [
+          "s4"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Device",
+        "where": true,
+        "fields": [
+          "_id",
+          "name",
+          "location",
+          "status"
+        ]
+      },
+      {
+        "id": "listDeviceBookings",
+        "sources": [
+          "s2"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Booking",
+        "input": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "where": [
+          "eq",
+          [
+            "row",
+            "device"
+          ],
+          [
+            "input",
+            "device"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "device",
+          "start",
+          "end",
+          "status"
+        ]
+      },
+      {
+        "id": "listMyBookings",
+        "sources": [
+          "s3"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Booking",
+        "where": [
+          "eq",
+          [
+            "row",
+            "bookedBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "device",
+          "start",
+          "end",
+          "status",
+          "bookedBy"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "invBookingTimeRange",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "not",
+              [
+                "lt",
+                [
+                  "row",
+                  "start"
+                ],
+                [
+                  "row",
+                  "end"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invDeviceTextNotEmpty",
+        "sources": [
+          "s4"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Device",
+            [
+              "or",
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "name"
+                  ]
+                ],
+                0
+              ],
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "location"
+                  ]
+                ],
+                0
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invBookingSelfOnly",
+        "sources": [
+          "s3"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "ne",
+              [
+                "row",
+                "bookedBy"
+              ],
+              [
+                "row",
+                "_createdBy"
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invBookingStatusBooked",
+        "sources": [
+          "s2"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "ne",
+              [
+                "row",
+                "status"
+              ],
+              "booked"
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "scenarioFirstBookingAndOverlap",
+        "sources": [
+          "s1",
+          "s2",
+          "s3",
+          "s4"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "A设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T10:30:00Z",
+              "end": "2025-03-10T12:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T11:00:00Z",
+              "end": "2025-03-10T12:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T11:00:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2025-03-10T11:00:00Z",
+                  "end": "2025-03-10T12:00:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T11:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A设备",
+                  "location": "一楼",
+                  "status": "open"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenarioValidationAndRoleDenial",
+        "sources": [
+          "s2",
+          "s3",
+          "s4"
+        ],
+        "initial": {
+          "Device": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "m1",
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "closed"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "m1",
+              "name": "二号设备",
+              "location": "二楼",
+              "status": "open"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "越权设备",
+              "location": "三楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T09:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T11:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 99,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T11:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 2,
+                  "start": "2025-03-10T10:00:00Z",
+                  "end": "2025-03-10T11:00:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 2,
+                  "start": "2025-03-10T10:00:00Z",
+                  "end": "2025-03-10T11:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenarioEmptyDeviceTextRejected",
+        "sources": [
+          "s4"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "B设备",
+              "location": "二楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T10:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T10:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做设备预约"
+      },
+      {
+        "id": "s2",
+        "text": "提交即占用：先提交的预约立即生效并锁定时段，后提交的重叠预约被拦截并提示改期"
+      },
+      {
+        "id": "s3",
+        "text": "任一已登录用户只能为自己提交预约，预约记录保存当前登录账号"
+      },
+      {
+        "id": "s4",
+        "text": "由设备管理方先在系统内登记设备，形成可预约设备清单"
+      }
+    ]
+  },
+  "after": {
+    "version": "rdl-k/1",
+    "roles": [
+      "member",
+      "device_manager"
+    ],
+    "entities": [
+      {
+        "id": "Device",
+        "fields": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "location",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "open",
+              "closed"
+            ],
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "Booking",
+        "fields": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "booked"
+            ],
+            "required": true
+          },
+          {
+            "id": "bookedBy",
+            "type": "actor",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "registerDevice",
+        "sources": [
+          "s4"
+        ],
+        "roles": [
+          "device_manager"
+        ],
+        "input": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "location",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "open",
+              "closed"
+            ],
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "name"
+              ]
+            ],
+            0
+          ],
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "location"
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Device",
+            "set": {
+              "name": [
+                "input",
+                "name"
+              ],
+              "location": [
+                "input",
+                "location"
+              ],
+              "status": [
+                "input",
+                "status"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Device.name",
+          "Device.location",
+          "Device.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "name"
+            ],
+            [
+              "input",
+              "name"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "location"
+            ],
+            [
+              "input",
+              "location"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            [
+              "input",
+              "status"
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "createBooking",
+        "sources": [
+          "s1",
+          "s2",
+          "s3",
+          "s5"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "input": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "lt",
+            [
+              "input",
+              "start"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "input",
+              "end"
+            ],
+            [
+              "time.add",
+              [
+                "input",
+                "start"
+              ],
+              1800000
+            ]
+          ],
+          [
+            "exists",
+            "Device",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "input",
+                  "device"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "open"
+              ]
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Booking",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "device"
+                  ],
+                  [
+                    "input",
+                    "device"
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "booked"
+                ],
+                [
+                  "not",
+                  [
+                    "or",
+                    [
+                      "lte",
+                      [
+                        "time.add",
+                        [
+                          "row",
+                          "end"
+                        ],
+                        600000
+                      ],
+                      [
+                        "input",
+                        "start"
+                      ]
+                    ],
+                    [
+                      "lte",
+                      [
+                        "time.add",
+                        [
+                          "input",
+                          "end"
+                        ],
+                        600000
+                      ],
+                      [
+                        "row",
+                        "start"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Booking",
+            "set": {
+              "device": [
+                "input",
+                "device"
+              ],
+              "start": [
+                "input",
+                "start"
+              ],
+              "end": [
+                "input",
+                "end"
+              ],
+              "status": "booked",
+              "bookedBy": [
+                "actor.id"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Booking.device",
+          "Booking.start",
+          "Booking.end",
+          "Booking.status",
+          "Booking.bookedBy"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "device"
+            ],
+            [
+              "input",
+              "device"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "start"
+            ],
+            [
+              "input",
+              "start"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "end"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "booked"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "bookedBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listDevices",
+        "sources": [
+          "s4"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Device",
+        "where": true,
+        "fields": [
+          "_id",
+          "name",
+          "location",
+          "status"
+        ]
+      },
+      {
+        "id": "listDeviceBookings",
+        "sources": [
+          "s2"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Booking",
+        "input": [
+          {
+            "id": "device",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "where": [
+          "eq",
+          [
+            "row",
+            "device"
+          ],
+          [
+            "input",
+            "device"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "device",
+          "start",
+          "end",
+          "status"
+        ]
+      },
+      {
+        "id": "listMyBookings",
+        "sources": [
+          "s3"
+        ],
+        "roles": [
+          "member",
+          "device_manager"
+        ],
+        "entity": "Booking",
+        "where": [
+          "eq",
+          [
+            "row",
+            "bookedBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "device",
+          "start",
+          "end",
+          "status",
+          "bookedBy"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "invBookingTimeRange",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "not",
+              [
+                "lt",
+                [
+                  "row",
+                  "start"
+                ],
+                [
+                  "row",
+                  "end"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invDeviceTextNotEmpty",
+        "sources": [
+          "s4"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Device",
+            [
+              "or",
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "name"
+                  ]
+                ],
+                0
+              ],
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "location"
+                  ]
+                ],
+                0
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invBookingSelfOnly",
+        "sources": [
+          "s3"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "ne",
+              [
+                "row",
+                "bookedBy"
+              ],
+              [
+                "row",
+                "_createdBy"
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invBookingStatusBooked",
+        "sources": [
+          "s2"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Booking",
+            [
+              "ne",
+              [
+                "row",
+                "status"
+              ],
+              "booked"
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "scenarioFirstBookingAndOverlap",
+        "sources": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "A设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "B设备",
+              "location": "二楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:10:00Z",
+              "end": "2025-03-10T09:40:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:35:00Z",
+              "end": "2025-03-10T10:05:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:40:00Z",
+              "end": "2025-03-10T10:10:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T09:30:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2025-03-10T09:40:00Z",
+                  "end": "2025-03-10T10:10:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "device": 2,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T09:30:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T09:30:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "A设备",
+                  "location": "一楼",
+                  "status": "open"
+                },
+                {
+                  "_id": 2,
+                  "name": "B设备",
+                  "location": "二楼",
+                  "status": "open"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenarioValidationAndRoleDenial",
+        "sources": [
+          "s2",
+          "s3",
+          "s4",
+          "s5"
+        ],
+        "initial": {
+          "Device": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "m1",
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "closed"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "m1",
+              "name": "二号设备",
+              "location": "二楼",
+              "status": "open"
+            }
+          ],
+          "Booking": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "u1",
+              "device": 2,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T10:00:00Z",
+              "status": "booked",
+              "bookedBy": "u1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "越权设备",
+              "location": "三楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T09:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T10:10:00Z",
+              "end": "2025-03-10T10:40:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 99,
+              "start": "2025-03-10T10:10:00Z",
+              "end": "2025-03-10T10:40:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:00:00Z",
+              "end": "2025-03-10T10:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:50:00Z",
+              "end": "2025-03-10T11:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2025-03-10T10:10:00Z",
+              "end": "2025-03-10T10:40:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 2,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T10:00:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 2,
+                  "start": "2025-03-10T10:10:00Z",
+                  "end": "2025-03-10T10:40:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 2,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T10:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                },
+                {
+                  "_id": 2,
+                  "device": 2,
+                  "start": "2025-03-10T10:10:00Z",
+                  "end": "2025-03-10T10:40:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenarioEmptyDeviceTextRejected",
+        "sources": [
+          "s4",
+          "s5"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "B设备",
+              "location": "二楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2025-03-10T09:00:00Z",
+              "end": "2025-03-10T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2025-03-10T09:00:00Z",
+                  "end": "2025-03-10T09:30:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做设备预约"
+      },
+      {
+        "id": "s2",
+        "text": "提交即占用：先提交的预约立即生效并锁定时段，后提交的重叠预约被拦截并提示改期"
+      },
+      {
+        "id": "s3",
+        "text": "任一已登录用户只能为自己提交预约，预约记录保存当前登录账号"
+      },
+      {
+        "id": "s4",
+        "text": "由设备管理方先在系统内登记设备，形成可预约设备清单"
+      },
+      {
+        "id": "s5",
+        "text": "每次预约固定30分钟，同一台设备的两次预约之间至少间隔10分钟；已有预约保持不变，其他设备不受影响。"
+      }
+    ]
+  },
+  "verification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做设备预约"
+      },
+      {
+        "id": "s2",
+        "text": "同一设备同一时段发生预约时，提交后时段如何占用及重叠预约如何处理？",
+        "kind": "question"
+      },
+      {
+        "id": "s3",
+        "text": "提交即占用：先提交的预约立即生效并锁定时段，后提交的重叠预约被拦截并提示改期"
+      },
+      {
+        "id": "s4",
+        "text": "谁可以发起预约，是否可以代他人预约？",
+        "kind": "question"
+      },
+      {
+        "id": "s5",
+        "text": "任一已登录用户只能为自己提交预约，预约记录保存当前登录账号"
+      },
+      {
+        "id": "s6",
+        "text": "首台可预约设备及设备清单从哪来、由谁建立？",
+        "kind": "question"
+      },
+      {
+        "id": "s7",
+        "text": "由设备管理方先在系统内登记设备，形成可预约设备清单"
+      },
+      {
+        "id": "s8",
+        "text": "每次预约固定30分钟，同一台设备的两次预约之间至少间隔10分钟；已有预约保持不变，其他设备不受影响。"
+      }
+    ],
+    "scenarios": [
+      {
+        "sources": [
+          "s1",
+          "s3",
+          "s5",
+          "s7",
+          "s8"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:15:00Z",
+              "end": "2026-02-01T09:45:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:39:00Z",
+              "end": "2026-02-01T10:09:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:40:00Z",
+              "end": "2026-02-01T10:10:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-01T09:40:00Z",
+                  "end": "2026-02-01T10:10:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-01T09:40:00Z",
+                  "end": "2026-02-01T10:10:00Z",
+                  "status": "booked",
+                  "bookedBy": "u2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_1"
+      },
+      {
+        "sources": [
+          "s1",
+          "s3",
+          "s7",
+          "s8"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:29:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:31:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T08:30:00Z",
+              "end": "2026-02-01T09:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T08:20:00Z",
+              "end": "2026-02-01T08:50:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-01T08:20:00Z",
+                  "end": "2026-02-01T08:50:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_2"
+      },
+      {
+        "sources": [
+          "s3",
+          "s7",
+          "s8"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "开放设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "关闭设备",
+              "location": "二楼",
+              "status": "closed"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "另一开放设备",
+              "location": "三楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 3,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 3
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "device": 3,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_3"
+      },
+      {
+        "sources": [
+          "s5",
+          "s7",
+          "s8"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T09:40:00Z",
+              "end": "2026-02-01T10:10:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "越权设备",
+              "location": "三楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked",
+                  "bookedBy": "u1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-01T09:40:00Z",
+                  "end": "2026-02-01T10:10:00Z",
+                  "status": "booked",
+                  "bookedBy": "dm"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T09:00:00Z",
+                  "end": "2026-02-01T09:30:00Z",
+                  "status": "booked"
+                },
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-01T09:40:00Z",
+                  "end": "2026-02-01T10:10:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "一号设备",
+                  "location": "一楼",
+                  "status": "open"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_4"
+      },
+      {
+        "sources": [
+          "s3",
+          "s7",
+          "s8"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "一号设备",
+              "location": "一楼",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 99,
+              "start": "2026-02-01T10:00:00Z",
+              "end": "2026-02-01T10:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T10:00:00Z",
+              "end": "2026-02-01T09:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T10:00:00Z",
+              "end": "2026-02-01T10:20:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          }
+        ],
+        "id": "scenario_5"
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "scenario_1",
+      "scenario_2",
+      "scenario_3",
+      "scenario_4",
+      "scenario_5"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "registerDevice",
+        "role": "device_manager",
+        "success": 7,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "commands",
+        "id": "createBooking",
+        "role": "member",
+        "success": 7,
+        "denied": 9,
+        "unchanged": 9
+      },
+      {
+        "group": "queries",
+        "id": "listDeviceBookings",
+        "role": "member",
+        "visible": 5,
+        "empty": 1,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "listMyBookings",
+        "role": "member",
+        "visible": 3,
+        "empty": 2,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "createBooking",
+        "role": "device_manager",
+        "success": 1,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "commands",
+        "id": "registerDevice",
+        "role": "member",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1,
+        "roleDenied": true
+      },
+      {
+        "group": "queries",
+        "id": "listMyBookings",
+        "role": "device_manager",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "listDevices",
+        "role": "member",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      }
+    ],
+    "membership": {
+      "status": "unmeasured",
+      "reason": "NO_NON_MEMBER_BOUNDARY",
+      "declaredRoles": 2,
+      "nonMemberRoles": [],
+      "usesActorAttr": false,
+      "checks": {
+        "list": false,
+        "detail": false,
+        "write": false
+      }
+    }
+  },
+  "priorVerification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做设备预约"
+      },
+      {
+        "id": "s2",
+        "text": "同一设备同一时段发生预约时，提交后时段如何占用及重叠预约如何处理？",
+        "kind": "question"
+      },
+      {
+        "id": "s3",
+        "text": "提交即占用：先提交的预约立即生效并锁定时段，后提交的重叠预约被拦截并提示改期"
+      },
+      {
+        "id": "s4",
+        "text": "谁可以发起预约，是否可以代他人预约？",
+        "kind": "question"
+      },
+      {
+        "id": "s5",
+        "text": "任一已登录用户只能为自己提交预约，预约记录保存当前登录账号"
+      },
+      {
+        "id": "s6",
+        "text": "首台可预约设备及设备清单从哪来、由谁建立？",
+        "kind": "question"
+      },
+      {
+        "id": "s7",
+        "text": "由设备管理方先在系统内登记设备，形成可预约设备清单"
+      }
+    ],
+    "scenarios": [
+      {
+        "sources": [
+          "s1",
+          "s3",
+          "s5",
+          "s7"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "会议室投影仪",
+              "location": "A101",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "会议室投影仪",
+                  "location": "A101",
+                  "status": "open"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-01T10:00:00Z",
+              "end": "2026-02-01T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T10:00:00Z",
+                  "end": "2026-02-01T11:00:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-01T10:00:00Z",
+                  "end": "2026-02-01T11:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "m1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          }
+        ],
+        "id": "scenario_1"
+      },
+      {
+        "sources": [
+          "s2",
+          "s3",
+          "s5",
+          "s7"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "实验室示波器",
+              "location": "B203",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-02T10:00:00Z",
+              "end": "2026-02-02T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-02T10:30:00Z",
+              "end": "2026-02-02T11:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDeviceBookings",
+            "input": {
+              "device": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-02T10:00:00Z",
+                  "end": "2026-02-02T11:00:00Z",
+                  "status": "booked"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-02T11:00:00Z",
+              "end": "2026-02-02T12:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "device": 1,
+                  "start": "2026-02-02T11:00:00Z",
+                  "end": "2026-02-02T12:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "m2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-02T10:00:00Z",
+                  "end": "2026-02-02T11:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "m1"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_2"
+      },
+      {
+        "sources": [
+          "s4",
+          "s5",
+          "s6",
+          "s7"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "3D打印机",
+              "location": "C305",
+              "status": "open"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "registerDevice"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "3D打印机",
+              "location": "C305",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 99,
+              "start": "2026-02-03T09:00:00Z",
+              "end": "2026-02-03T10:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBooking"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-03T09:00:00Z",
+              "end": "2026-02-03T10:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-03T09:00:00Z",
+                  "end": "2026-02-03T10:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "dm"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "3D打印机",
+                  "location": "C305",
+                  "status": "open"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_3"
+      },
+      {
+        "sources": [
+          "s3",
+          "s5",
+          "s7"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "设备甲",
+              "location": "D101",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "command": "registerDevice",
+            "input": {
+              "name": "设备乙",
+              "location": "D102",
+              "status": "open"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "dm",
+              "roles": [
+                "device_manager"
+              ]
+            },
+            "query": "listDevices",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "设备甲",
+                  "location": "D101",
+                  "status": "open"
+                },
+                {
+                  "_id": 2,
+                  "name": "设备乙",
+                  "location": "D102",
+                  "status": "open"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 1,
+              "start": "2026-02-04T14:00:00Z",
+              "end": "2026-02-04T15:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "createBooking",
+            "input": {
+              "device": 2,
+              "start": "2026-02-04T14:00:00Z",
+              "end": "2026-02-04T15:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "device": 1,
+                  "start": "2026-02-04T14:00:00Z",
+                  "end": "2026-02-04T15:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "m1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listMyBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "device": 2,
+                  "start": "2026-02-04T14:00:00Z",
+                  "end": "2026-02-04T15:00:00Z",
+                  "status": "booked",
+                  "bookedBy": "m2"
+                }
+              ]
+            }
+          }
+        ],
+        "id": "scenario_4"
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "scenario_1",
+      "scenario_2",
+      "scenario_3",
+      "scenario_4"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "registerDevice",
+        "role": "device_manager",
+        "success": 5,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "queries",
+        "id": "listDevices",
+        "role": "member",
+        "visible": 2,
+        "empty": 1,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "createBooking",
+        "role": "member",
+        "success": 5,
+        "denied": 2,
+        "unchanged": 2
+      },
+      {
+        "group": "queries",
+        "id": "listDeviceBookings",
+        "role": "member",
+        "visible": 2,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "listMyBookings",
+        "role": "member",
+        "visible": 5,
+        "empty": 3,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "registerDevice",
+        "role": "member",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1,
+        "roleDenied": true
+      },
+      {
+        "group": "commands",
+        "id": "createBooking",
+        "role": "device_manager",
+        "success": 1,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "queries",
+        "id": "listMyBookings",
+        "role": "device_manager",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "listDevices",
+        "role": "device_manager",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      }
+    ],
+    "membership": {
+      "status": "unmeasured",
+      "reason": "NO_NON_MEMBER_BOUNDARY",
+      "declaredRoles": 2,
+      "nonMemberRoles": [],
+      "usesActorAttr": false,
+      "checks": {
+        "list": false,
+        "detail": false,
+        "write": false
+      }
+    }
+  }
+}

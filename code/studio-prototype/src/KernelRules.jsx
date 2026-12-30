@@ -169,10 +169,51 @@ function RequestContext({ context }) {
   const impacts = journey?.impacts ?? []
   const knowledge = journey?.knowledge ?? []
   const link = (view) => navigate(view, { requestId, kind: undefined, id: undefined, path: undefined, file: undefined })
+  const roundRuleRefs = (() => {
+    const spec = revision?.spec
+    const changes = list(spec?.changes).filter((c) => c?.group && c?.id).map((c) => `${c.group}.${c.id}`)
+    if (changes.length) return [...new Set(changes)]
+    const contract = spec?.contract
+    if (!contract) return []
+    const matchedSources = new Set()
+    const texts = [text, ...questions.map((q) => q?.answer)].filter((v) => typeof v === 'string' && v.trim())
+    for (const s of list(contract.sources)) {
+      if (s?.id && s.kind !== 'question' && texts.some((val) => val.includes(s.text) || String(s.text || '').includes(val))) {
+        matchedSources.add(s.id)
+      }
+    }
+    const refs = []
+    for (const group of ['commands', 'queries', 'invariants']) {
+      for (const rule of list(contract[group])) {
+        if (!rule?.id) continue
+        if (!matchedSources.size || list(rule.sources).some((sid) => matchedSources.has(sid))) {
+          refs.push(`${group}.${rule.id}`)
+        }
+      }
+    }
+    return [...new Set(refs)].slice(0, 12)
+  })()
+  const userDecisionLabel = text ? (text.length > 36 ? text.slice(0, 36) + '…' : text) : t(`第 ${revision?.spec?.number ?? ''} 版规则决定`, `V${revision?.spec?.number ?? ''} rule decision`)
   return <section className="kr-request-context" aria-label={t('本轮请求与依据', 'Request and evidence')}>
     <div className="kr-journey-heading"><div><h3>{t('从请求到结果', 'From request to result')}</h3>
       <p>{t('所选轮次的记录', 'Records for the selected request')}</p></div>
-      <button type="button" onClick={() => link('collaboration')}>{t('查看执行', 'View execution')} <ArrowRight aria-hidden="true" /></button></div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {onTraceDecision && (
+          <button type="button" className="kr-link" data-testid="trace-user-decision"
+            onClick={() => onTraceDecision({
+              id: `round-${requestId}`,
+              kind: 'user-decision',
+              label: userDecisionLabel,
+              summary: text || '',
+              requestId: revision.requestId ?? null,
+              ruleRefs: roundRuleRefs,
+              ...(!text && { attribution: 'unknown' }),
+            })}>
+            {t('追踪本轮决定', 'Trace round decision')}
+          </button>
+        )}
+        <button type="button" onClick={() => link('collaboration')}>{t('查看执行', 'View execution')} <ArrowRight aria-hidden="true" /></button>
+      </div></div>
     <ol className="kr-journey">
     <li><div className="kr-journey-step"><span>01</span><strong>{t('用户提出与实答', 'Request and answers')}</strong></div><div>
     {text ? <blockquote>{text}</blockquote> : <p data-testid="developer-unknown-provenance">{t('来源未知：此版本没有可关联的原话记录。', 'Source unknown: no original request is linked to this version.')}</p>}
@@ -481,7 +522,7 @@ function BranchResult({ spec, branch, entry, source, t, yes = false }) {
 }
 
 function RuleLinks({ context, entry }) {
-  const { t, revision, projectId, stamp, navigate, kernel, ready } = context
+  const { t, revision, projectId, stamp, navigate, kernel, ready, onTraceDecision } = context
   const [expanded, setExpanded] = useState(false)
   const rule = entry.value
   const quotes = list(revision.spec.contract.sources).filter((item) => list(rule.sources).includes(item.id))
@@ -496,6 +537,20 @@ function RuleLinks({ context, entry }) {
       {quotes.map((item) => <blockquote className="kr-quote" key={item.id}><code>{item.id}</code><p>{item.text}</p></blockquote>)}
       {!quotes.length && <p className="kr-note">{t('未记录此处的业务出处。', 'No business citation was recorded here.')}</p>}
       <div className="kr-actions">
+        {onTraceDecision && (
+          <button type="button" className="kr-link" data-testid={`trace-rule-${entry.kind}-${entry.id}`}
+            onClick={() => onTraceDecision({
+              id: `${entry.kind}.${entry.id}`,
+              kind: 'rule',
+              group: entry.kind,
+              label: ruleTitle(revision.spec, entry.kind, entry.id, t),
+              requestId: revision.requestId ?? null,
+              ruleRefs: [`${entry.kind}.${entry.id}`],
+              ...(!quotes.length && !revision.requestId && { attribution: 'unknown' }),
+            })}>
+            <LinkSimple aria-hidden="true" />{t('追踪此规则到交付', 'Trace rule to delivery')}
+          </button>
+        )}
         {revision.requestId && <button type="button" className="kr-link" onClick={() => navigate('understanding', ruleFocus(revision, entry))}>
           <LinkSimple aria-hidden="true" />{t('查看这一轮理解', 'Open this request in Understanding')}
         </button>}

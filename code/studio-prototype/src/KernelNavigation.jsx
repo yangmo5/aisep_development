@@ -5,7 +5,7 @@ import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
 import { workspaceGroups } from './kernel-navigation.mjs'
 import { api, base } from './kernel-client.mjs'
 import { deliveryPackages } from './kernel-library.mjs'
-import { findAvailableRelease } from './kernel-developer-evidence.mjs'
+import { findAvailableRelease, matchCurrentDelivery } from './kernel-developer-evidence.mjs'
 
 export function findVerifiedRelease(releases, revision, current, working) {
   if (!current || !Array.isArray(releases) || !releases.length) return null
@@ -49,33 +49,35 @@ export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge
 }
 
 export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, choose, expanded, expand,
-  kernel, review, locked, trial, clarifying, liveApp, projectId, deliveryRevision = 0,
-  rightMode = 'prototype', onChangeRightMode }) {
-  const [releaseState, setReleaseState] = useState({ verified: null, running: null })
+  kernel, review, locked, trial, clarifying, deliveryState = null, projectId, deliveryRevision = 0,
+  preferredReleaseId = null, rightMode = 'prototype', onChangeRightMode }) {
+  const [fetchedState, setFetchedState] = useState({ packaged: null, running: null, accepted: false })
+  const appearanceKey = kernel?.current?.appearances?.at(-1) ?? ''
+  const pageKey = kernel?.current?.pageHash ?? ''
   useEffect(() => {
+    if (deliveryState) return
     if (!projectId || !kernel?.current) {
-      setReleaseState({ verified: null, running: null })
+      setFetchedState({ packaged: null, running: null, accepted: false })
       return
     }
     const controller = new AbortController()
+    setFetchedState({ packaged: null, running: null, accepted: false })
     api(`${base(projectId)}/kernel?view=sources`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return
-        const verified = findAvailableRelease(res?.releases, res?.revision, kernel.current, kernel.working)
-        const runningMap = res?.runningReleases || {}
-        const matchedRunning = (verified && runningMap[verified.id]?.url ? runningMap[verified.id] : null)
-          || Object.values(runningMap).find((r) => r?.url)
-          || null
-        setReleaseState({ verified, running: matchedRunning })
+        const matched = matchCurrentDelivery(res?.releases, res?.revision, res?.runningReleases, preferredReleaseId)
+        setFetchedState({ packaged: matched.packaged, running: matched.running, accepted: matched.accepted })
       })
       .catch(() => {
-        if (!controller.signal.aborted) setReleaseState({ verified: null, running: null })
+        if (!controller.signal.aborted) setFetchedState({ packaged: null, running: null, accepted: false })
       })
     return () => controller.abort()
-  }, [projectId, kernel?.current?.number, kernel?.working?.hash, deliveryRevision])
+  }, [deliveryState, projectId, kernel?.current?.number, kernel?.working?.hash, appearanceKey, pageKey, deliveryRevision, preferredReleaseId])
 
-  const activeLiveApp = liveApp?.url ? liveApp : releaseState.running
-  const verifiedRelease = !kernel?.preview ? releaseState.verified : null
+  const effective = deliveryState ?? fetchedState
+  const activeLiveApp = !kernel?.preview && effective.running?.url ? effective.running : null
+  const packagedRelease = !kernel?.preview ? effective.packaged : null
+  const acceptedRelease = !kernel?.preview && Boolean(effective.accepted)
   const currentNum = kernel?.current?.number
 
   function keyboard(e, index) {
@@ -120,25 +122,32 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
           target="_blank"
           rel="noopener noreferrer"
           data-testid="open-live-app"
+          data-release-id={activeLiveApp.releaseId || undefined}
           style={exportedBadgeStyle}
           title={activeLiveApp.url}
         >
           {t('打开本机应用', 'Open local app')} ↗
         </a>
       )}
-      {kernel?.current && verifiedRelease ? (
+      {kernel?.current && packagedRelease ? (
         <>
           {developer && !activeLiveApp?.url && (
             <button
               type="button"
               className="outline generate"
               data-testid="exported-view-delivery"
+              data-release-id={packagedRelease.id || undefined}
+              data-acceptance-state={acceptedRelease ? 'passed' : 'unverified'}
               style={exportedBadgeStyle}
               onClick={() => choose('delivery')}
-              title={t(`V${currentNum} 已生成，查看交付包与检查记录`, `V${currentNum} generated. View the package and check records.`)}
+              title={acceptedRelease
+                ? t(`V${currentNum} 已打包且通过自动检查，查看交付包`, `V${currentNum} packaged and checked. View the delivery package.`)
+                : t(`V${currentNum} 已打包（尚未通过自动检查），查看交付包`, `V${currentNum} packaged (not yet passed checks). View delivery.`)}
             >
               <CheckCircle size={15} weight="duotone" />
-              {t(`已生成 V${currentNum} · 查看交付`, `Generated V${currentNum} · Delivery`)}
+              {acceptedRelease
+                ? t(`已验收 V${currentNum} · 查看交付`, `Checked V${currentNum} · Delivery`)
+                : t(`已打包 V${currentNum} · 查看交付`, `Packaged V${currentNum} · Delivery`)}
             </button>
           )}
           <button
@@ -146,8 +155,9 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
             className="outline generate"
             data-testid="reexport-app"
             data-export-state="exported"
+            data-release-id={packagedRelease.id || undefined}
             style={!developer && !activeLiveApp?.url ? exportedBadgeStyle : { padding: '0 8px', gap: 4, height: 32, fontSize: 12.5, marginInlineStart: 2 }}
-            title={locked || t(`V${currentNum} 已生成，点击审阅或重新生成`, `V${currentNum} generated. Review or generate again.`)}
+            title={locked || t(`V${currentNum} 已打包，点击审阅或重新生成`, `V${currentNum} packaged. Review or generate again.`)}
             disabled={!!locked}
             aria-haspopup="dialog"
             onClick={review}
@@ -155,7 +165,9 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
             {!developer && !activeLiveApp?.url ? <CheckCircle size={14} weight="duotone" /> : <Cube size={14} weight="duotone" />}
             {activeLiveApp?.url || developer
               ? t('重新生成', 'Generate again')
-              : t(`已生成 V${currentNum}`, `Generated V${currentNum}`)}
+              : acceptedRelease
+                ? t(`已验收 V${currentNum}`, `Checked V${currentNum}`)
+                : t(`已打包 V${currentNum}`, `Packaged V${currentNum}`)}
           </button>
         </>
       ) : kernel?.current ? (

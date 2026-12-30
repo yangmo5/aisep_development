@@ -10,7 +10,7 @@ import { trialPeople } from './trial-people.mjs'
 import { KernelConversation } from './KernelConversation.jsx'
 import { resolveTurnUnderstandingEntries, selectTrialObservations } from './project-understanding-model.mjs'
 import { WorkspaceHeader, WorkspaceRuleReturn } from './KernelNavigation.jsx'
-import { buildDecisionTrace } from './kernel-developer-evidence.mjs'
+import { buildDecisionTrace, matchCurrentDelivery } from './kernel-developer-evidence.mjs'
 
 // Code-split Developer Mode panels so User Mode stays lean and fast.
 const KernelInspector = lazy(() => import('./KernelInspector.jsx').then((m) => ({ default: m.KernelInspector })))
@@ -153,7 +153,9 @@ export function KernelWorkspace({
   })
   const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
-  const [liveApp, setLiveApp] = useState(null)
+  const [preferredReleaseId, setPreferredReleaseId] = useState(null)
+  const [sourcesSnapshot, setSourcesSnapshot] = useState({ projectId: null, revision: null, releases: [], runningReleases: {} })
+  const [traceRuns, setTraceRuns] = useState([])
   const [tracedDecision, setTracedDecision] = useState(null)
   const [understandingTarget, setUnderstandingTarget] = useState(null)
   const [trialObservations, setTrialObservations] = useState([])
@@ -725,20 +727,63 @@ export function KernelWorkspace({
       identity: t('当前试用身份没有这项操作。', 'This operation is unavailable to the current trial identity.'),
     }[reason])
   }, [showTrial, locating])
+  const currentAppearanceKey = kernel?.current?.appearances?.at(-1) ?? ''
+  const currentPageKey = kernel?.current?.pageHash ?? ''
   useEffect(() => {
     setTracedDecision(null)
+    setPreferredReleaseId(null)
+    setTraceRuns([])
   }, [p.remoteId])
   useEffect(() => {
-    setLiveApp(null)
-    if (!p.remoteId) return
-    let cancelled = false
-    api(path + '/delivery').then((res) => {
-      if (cancelled || !res?.running) return
-      const first = Object.values(res.running)[0]
-      if (first?.url) setLiveApp(first)
-    }).catch(() => {})
-    return () => { cancelled = true }
-  }, [p.remoteId, delivery.revision])
+    setPreferredReleaseId(null)
+  }, [kernel?.current?.number, kernel?.working?.hash, currentAppearanceKey, currentPageKey])
+  useEffect(() => {
+    if (!p.remoteId || !kernel?.current) {
+      setSourcesSnapshot({ projectId: p.remoteId ?? null, revision: null, releases: [], runningReleases: {} })
+      return
+    }
+    const controller = new AbortController()
+    setSourcesSnapshot({ projectId: p.remoteId, revision: null, releases: [], runningReleases: {} })
+    api(path + '/kernel?view=sources', { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return
+        setSourcesSnapshot({
+          projectId: p.remoteId,
+          revision: res?.revision ?? null,
+          releases: Array.isArray(res?.releases) ? res.releases : [],
+          runningReleases: res?.runningReleases && typeof res.runningReleases === 'object' ? res.runningReleases : {},
+        })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSourcesSnapshot({ projectId: p.remoteId, revision: null, releases: [], runningReleases: {} })
+        }
+      })
+    return () => controller.abort()
+  }, [p.remoteId, kernel?.current?.number, kernel?.working?.hash, currentAppearanceKey, currentPageKey, delivery.revision])
+  useEffect(() => {
+    if (!p.remoteId || !developer || !tracedDecision) return
+    const controller = new AbortController()
+    api(path + '/conversation?orchestration=1', { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setTraceRuns(Array.isArray(res?.runs) ? res.runs : [])
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTraceRuns([])
+      })
+    return () => controller.abort()
+  }, [p.remoteId, p.sync, delivery.revision, developer, tracedDecision])
+  const currentDeliveryState = useMemo(() => {
+    if (sourcesSnapshot.projectId !== p.remoteId || kernel?.preview) {
+      return { packaged: null, running: null, accepted: false, exactReleases: [] }
+    }
+    return matchCurrentDelivery(
+      sourcesSnapshot.releases,
+      sourcesSnapshot.revision,
+      sourcesSnapshot.runningReleases,
+      preferredReleaseId,
+    )
+  }, [sourcesSnapshot, p.remoteId, kernel?.preview, preferredReleaseId])
   function review(e) {
     if (locked || !kernel?.current) return
     const trigger = e.currentTarget
@@ -755,10 +800,15 @@ export function KernelWorkspace({
       requestReview: (body) => api(path + '/kernel', { method: 'POST', body }),
       deliveryAction: async (body) => {
         const res = await api(path + '/delivery', { method: 'POST', body })
+        if (body?.action === 'start' && body?.releaseId) setPreferredReleaseId(body.releaseId)
+        if (body?.action === 'stop' && body?.releaseId && preferredReleaseId === body.releaseId) setPreferredReleaseId(null)
         setDelivery((previous) => ({ ...previous, revision: previous.revision + 1 }))
         return res
       },
-      onAppStarted: (rt) => setLiveApp(rt),
+      onAppStarted: (rt) => {
+        if (rt?.releaseId) setPreferredReleaseId(rt.releaseId)
+        setDelivery((previous) => ({ ...previous, revision: previous.revision + 1 }))
+      },
       onExcludeDefault: model.revokeDefault ? async (defaultId) => {
         const result = await model.revokeDefault(defaultId, owner)
         if (result?.ok) notify?.(t('已提出排除请求，请在右侧预览确认后采用，再重新打开审阅。', 'Exclusion requested. Review and adopt the preview, then reopen export review.'))
@@ -792,6 +842,13 @@ export function KernelWorkspace({
         {Panel ? (
           <Panel key={name === 'knowledge' ? knowledgeVisit : name} {...{ model, t, projectId: p.remoteId, focus, navigate, notify }}
             {...(name === 'dsl' && { onTraceDecision: setTracedDecision, tracedDecision })}
+            {...(name === 'delivery' && {
+              onDeliveryChange: (releaseId, actionKind) => {
+                if (actionKind === 'start' && releaseId) setPreferredReleaseId(releaseId)
+                if (actionKind === 'stop' && releaseId) setPreferredReleaseId((cur) => cur === releaseId ? null : cur)
+                setDelivery((previous) => ({ ...previous, revision: previous.revision + 1 }))
+              },
+            })}
             {...(name === 'collaboration' && {
               initialRunId,
               notify,
@@ -901,7 +958,8 @@ export function KernelWorkspace({
               expand,
               review,
               locked,
-              liveApp,
+              deliveryState: currentDeliveryState,
+              preferredReleaseId,
               projectId: p.remoteId, deliveryRevision: delivery.revision,
               trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture,
                 onOpenTrialWindow: () => {
@@ -914,10 +972,34 @@ export function KernelWorkspace({
             }}
           />
           {developer && tracedDecision && (() => {
-            const trace = buildDecisionTrace({ decision: tracedDecision, spec: kernel?.preview ?? kernel?.current, turns })
+            const activeSpec = kernel?.preview ?? kernel?.current
+            const traceRevision = sourcesSnapshot.projectId === p.remoteId
+              ? (kernel?.preview ? { ...(sourcesSnapshot.revision ?? {}), state: 'preview' } : sourcesSnapshot.revision)
+              : null
+            const trace = buildDecisionTrace({
+              decision: tracedDecision,
+              spec: activeSpec,
+              revision: traceRevision,
+              runs: traceRuns,
+              releases: sourcesSnapshot.projectId === p.remoteId ? sourcesSnapshot.releases : [],
+              runningReleases: sourcesSnapshot.projectId === p.remoteId ? sourcesSnapshot.runningReleases : {},
+              turns,
+            })
             if (!trace) return null
             const firstRef = trace.specRefs.find((item) => item.present && ['commands', 'queries'].includes(item.group))
             const reqId = trace.decision.requestId || activeRequestId(kernel)
+            const execText = trace.execution.status === 'unrecorded'
+              ? t('执行未记录', 'Execution unrecorded')
+              : trace.execution.status === 'incomplete'
+                ? t(`执行未完成（缺 ${trace.execution.incompleteCount} 项产物）`, `Execution incomplete (${trace.execution.incompleteCount} missing)`)
+                : t(`执行 ${trace.execution.status}`, `Execution ${trace.execution.status}`)
+            const deliveryText = trace.delivery.status === 'not_exported'
+              ? t('尚未导出匹配包', 'No matching package')
+              : trace.delivery.status === 'incomplete'
+                ? t(`交付未完成 · ${trace.delivery.releaseId}`, `Delivery incomplete · ${trace.delivery.releaseId}`)
+                : trace.delivery.runningUrl
+                  ? t(`已导出且运行中 · ${trace.delivery.releaseId}`, `Exported & running · ${trace.delivery.releaseId}`)
+                  : t(`已导出 · ${trace.delivery.releaseId}`, `Exported · ${trace.delivery.releaseId}`)
             return (
               <div className="kw-decision-trace" data-testid="developer-decision-trace" role="region" aria-label={t('决定追踪', 'Decision trace')}>
                 <div className="kw-decision-trace-meta">
@@ -933,11 +1015,16 @@ export function KernelWorkspace({
                     {trace.prototypeBindings.length
                       ? t(`原型绑定 ${trace.prototypeBindings.length} 处`, `${trace.prototypeBindings.length} prototype bindings`)
                       : t('无原型绑定', 'No prototype bindings')}
+                    {' · '}{execText}
+                    {' · '}<span data-testid="trace-delivery-status" data-release-id={trace.delivery.releaseId || ''}>{deliveryText}</span>
                   </span>
                 </div>
                 <div className="kw-decision-trace-actions">
                   <button type="button" onClick={() => navigate('dsl', { requestId: reqId, kind: firstRef?.group, id: firstRef?.id, path: undefined, file: undefined })}>
                     {t('规格', 'Spec')}
+                  </button>
+                  <button type="button" onClick={() => navigate('changes', { requestId: reqId, kind: firstRef?.group, id: firstRef?.id, path: undefined, file: undefined })}>
+                    {t('变更', 'Diff')}
                   </button>
                   <button type="button" onClick={() => firstRef ? locate({ group: firstRef.group, id: firstRef.id }) : choose('prototype')}>
                     {t('原型定位', 'Prototype')}

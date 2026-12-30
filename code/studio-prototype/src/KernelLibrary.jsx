@@ -952,6 +952,7 @@ function PracticeEvolutionPanel({ projectId, adaptation, evolution, onRefresh, t
       setNotice(okText)
       if (tag === 'adapt') setNote('')
       onRefresh?.()
+      onDeliveryChange?.(item.id, tag)
     } catch (err) {
       setNotice(err.message || t('操作失败', 'Action failed'))
     } finally {
@@ -1468,7 +1469,7 @@ function HarnessStrip({ harnesses = [], t }) {
   </section>
 }
 
-function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh, defaultOpen = false, t }) {
+function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh, onDeliveryChange, defaultOpen = false, t }) {
   const relation = packageRelation(item, revision)
   const current = relation === 'exact'
   const labels = {
@@ -1516,6 +1517,7 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
         setFeedback({ ok: true, text: t(`✓ 已创建本地账号 ${res.login}（${res.roles.join(' / ')}）`, `✓ Account ${res.login} created (${res.roles.join(' / ')})`) })
       }
       onRefresh?.()
+      onDeliveryChange?.(item.id, tag)
     } catch (err) {
       setFeedback({ ok: false, text: err.message || t('操作失败', 'Action failed') })
     } finally {
@@ -1652,14 +1654,14 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
   </li>
 }
 
-function Releases({ listing, projectId, roles, onRefresh, t }) {
+function Releases({ listing, projectId, roles, onRefresh, onDeliveryChange, t }) {
   const { releases, revision, runningReleases = {} } = listing
   const { exact, other } = deliveryPackages(releases, revision)
   const latestExact = exact.slice(0, 1)
   const olderExact = exact.slice(1)
   const releaseList = (packages, openFirst = false) => <ul className="kl-rows">
     {packages.map((item, idx) => (
-      <ReleaseRow key={item.id} {...{ item, revision, projectId, roles, runtime: runningReleases[item.id], onRefresh, defaultOpen: openFirst && idx === 0, t }} />
+      <ReleaseRow key={item.id} {...{ item, revision, projectId, roles, runtime: runningReleases[item.id], onRefresh, onDeliveryChange, defaultOpen: openFirst && idx === 0, t }} />
     ))}
   </ul>
   return <section className="kl-block kl-packages">
@@ -1687,7 +1689,7 @@ function Releases({ listing, projectId, roles, onRefresh, t }) {
   </section>
 }
 
-export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
+export function KernelDelivery({ model, t, projectId, focus = {}, navigate, onDeliveryChange }) {
   // An omitted selection (or null after clearing it) follows the workspace.
   // An explicit undefined is the adopted revision, as used by revision-less rule links.
   const followsWorkspace = !Object.hasOwn(focus, 'requestId') || focus.requestId === null
@@ -1745,7 +1747,7 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
         </li>)}</ul>
       </div>}
       <HarnessStrip harnesses={listing.harnesses || []} t={t} />
-      <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />
+      <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, onDeliveryChange, t }} />
       {listing.revision.state === 'current' && <DeliveryOrchestrationCard projectId={projectId} revisionKey={listing.revision.hash} t={t} />}
       <dl className="kl-hashes">
         <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
@@ -1763,7 +1765,7 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
     </> : listing && <p className="kl-empty">{listing.interrupted
       ? t('制页中断，尚无已采用的源码。', 'Page production was interrupted. No adopted sources yet.')
       : t('项目还没有已采用的源码。', 'This project has no adopted sources yet.')}</p>}
-    {listing && !listing.revision && !!listing.releases?.length && <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />}
+    {listing && !listing.revision && !!listing.releases?.length && <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, onDeliveryChange, t }} />}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看源码。', 'Open a Kernel project to view sources.')}</p>}
   </section>
 }

@@ -10,6 +10,35 @@ export function findAvailableRelease(releases, revision, current, working) {
     (!working?.hash || item.hash === working.hash)) || null
 }
 
+// Match packaged, running, and accepted delivery states strictly to the active
+// adopted (number, hash, pageHash) revision. Never fall back to another running release
+// or let an unadopted preview masquerade as an exported package.
+export function matchCurrentDelivery(releases, revision, runningReleases = {}, preferredReleaseId = null) {
+  const empty = { packaged: null, running: null, accepted: false, exactReleases: [] }
+  if (!revision || revision.state === 'preview' || !Array.isArray(releases) || !releases.length) return empty
+  const intact = (item) => item && ['verified', 'legacy'].includes(item.integrity)
+  const exactReleases = deliveryPackages(releases, revision).exact.filter(intact)
+  if (!exactReleases.length) return empty
+  const runningMap = runningReleases && typeof runningReleases === 'object' ? runningReleases : {}
+  const runtimeOf = (item) => {
+    if (!item?.id) return null
+    const rt = runningMap[item.id]
+    return rt && rt.running !== false && typeof rt.url === 'string' && rt.url
+      ? { ...rt, releaseId: item.id }
+      : null
+  }
+  const preferred = preferredReleaseId ? exactReleases.find((item) => item.id === preferredReleaseId) ?? null : null
+  const preferredRunning = preferred ? runtimeOf(preferred) : null
+  const firstRunningItem = exactReleases.find((item) => Boolean(runtimeOf(item))) ?? null
+  const running = preferredRunning ?? (firstRunningItem ? runtimeOf(firstRunningItem) : null)
+  const packaged = preferred ?? firstRunningItem ?? exactReleases[0] ?? null
+  const accepted = Boolean(
+    packaged?.checks?.acceptance?.passed === true &&
+    packaged?.checks?.acceptance?.strictAligned !== false,
+  )
+  return { packaged, running, accepted, exactReleases }
+}
+
 // Old delivery runs sometimes registered task results only after Harness returned.
 // A task has an observed interval only when the run recorded its dispatch event.
 export function observedDeliveryTasks(run) {
@@ -116,9 +145,10 @@ function parseRuleRef(ref) {
   return { ref, group, id }
 }
 
-// Trace one concrete business decision across Spec -> Prototype -> Execution -> Delivery
-// strictly from recorded evidence. Missing links stay unknown/unrecorded, never fabricated.
-export function buildDecisionTrace({ decision, spec, runs = [], releases = [], turns = [] } = {}) {
+// Trace one concrete business decision (user decision, rule, or provisional default)
+// across Spec -> Prototype -> Execution -> Delivery strictly from recorded evidence.
+// Missing links stay unknown/unrecorded, never fabricated or borrowed from unrelated deliveries.
+export function buildDecisionTrace({ decision, spec, revision = null, runs = [], releases = [], runningReleases = {}, turns = [] } = {}) {
   if (!decision || typeof decision !== 'object') return null
   const contract = spec?.contract ?? {}
   const parsedRefs = list(decision.ruleRefs)
@@ -143,14 +173,14 @@ export function buildDecisionTrace({ decision, spec, runs = [], releases = [], t
     .filter((s) => s?.id && s.kind !== 'question' && typeof s.text === 'string' && s.text.trim())
     .map((s) => [s.id, s.text.trim()]))
   const quotes = new Set()
+  const reqId = decision.requestId ?? spec?.request ?? null
   if (decision.attribution !== 'unknown') {
     for (const ref of specRefs) {
       for (const sid of ref.sources) {
         if (sourceById.has(sid)) quotes.add(sourceById.get(sid))
       }
     }
-    const turnId = decision.requestId ?? spec?.request
-    const linkedTurn = turnId ? list(turns).find((t) => t?.requestId === turnId) : null
+    const linkedTurn = reqId ? list(turns).find((t) => t?.requestId === reqId) : null
     if (linkedTurn && typeof linkedTurn.text === 'string' && linkedTurn.text.trim()) {
       quotes.add(linkedTurn.text.trim())
     }
@@ -175,11 +205,11 @@ export function buildDecisionTrace({ decision, spec, runs = [], releases = [], t
     || (node.query && qryIds.has(node.query))
     || (node.entity && entIds.has(node.entity)))
 
-  // Execution: real recorded runs linked to this request or delivery
-  const reqId = decision.requestId ?? spec?.request ?? null
+  // Execution: ONLY match recorded runs explicitly linked to this requestId.
+  // Never borrow an unrelated delivery run when requestId is absent.
   const matchingRuns = reqId
     ? list(runs).filter((run) => run?.requestId === reqId)
-    : list(runs).filter((run) => run?.kind === 'delivery')
+    : []
   const primaryRun = matchingRuns.at(-1) ?? null
   const runIncomplete = primaryRun ? incompleteDeliveryTasks(primaryRun.deliveryEvidence) : []
   const execution = !primaryRun
@@ -198,21 +228,40 @@ export function buildDecisionTrace({ decision, spec, runs = [], releases = [], t
         missingArtifacts: [],
       }
 
-  // Delivery: matching verified/legacy exported package for this spec version
-  const matchingRelease = spec?.number != null
-    ? list(releases).find((rel) => rel && rel.number === spec.number && ['verified', 'legacy'].includes(rel.integrity)) ?? null
-    : null
+  // Delivery: exact intact package matching the selected revision (number, hash, pageHash)
+  // via deliveryPackages(releases, revision).exact, regardless of release ordering.
+  // Unattributed decisions without a request or revision never borrow an unrelated release.
+  let matchingRelease = null
+  let runningUrl = null
+  if (revision && revision.state !== 'preview') {
+    const matched = matchCurrentDelivery(releases, revision, runningReleases)
+    matchingRelease = matched.packaged
+    runningUrl = matched.running?.url ?? null
+  } else if (!revision && !(decision.attribution === 'unknown' && !reqId) && spec?.number != null) {
+    matchingRelease = list(releases).find((rel) =>
+      rel &&
+      rel.number === spec.number &&
+      ['verified', 'legacy'].includes(rel.integrity) &&
+      rel.matches !== false &&
+      (!spec.hash || rel.hash === spec.hash) &&
+      (!spec.pageHash || rel.pageHash === spec.pageHash),
+    ) ?? null
+    if (matchingRelease?.id && runningReleases?.[matchingRelease.id]?.url) {
+      runningUrl = runningReleases[matchingRelease.id].url
+    }
+  }
   const releaseIncomplete = matchingRelease ? incompleteDeliveryTasks(matchingRelease.harnessReceipt?.deliveryEvidence) : []
   const delivery = !matchingRelease
-    ? { status: 'not_exported', releaseId: null, incompleteCount: 0 }
+    ? { status: 'not_exported', releaseId: null, incompleteCount: 0, runningUrl: null }
     : releaseIncomplete.length > 0
-      ? { status: 'incomplete', releaseId: matchingRelease.id, incompleteCount: releaseIncomplete.length }
+      ? { status: 'incomplete', releaseId: matchingRelease.id, incompleteCount: releaseIncomplete.length, runningUrl }
       : {
         status: 'exported',
         releaseId: matchingRelease.id,
         integrity: matchingRelease.integrity,
         acceptancePassed: matchingRelease.checks?.acceptance?.passed ?? null,
         incompleteCount: 0,
+        runningUrl,
       }
 
   return {

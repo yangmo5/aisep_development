@@ -97,8 +97,9 @@ test('decision traceability links a concrete rule across spec, prototype, execut
   const traced = buildDecisionTrace({
     decision: { id: 'avatar-only', label: '只允许改头像', summary: '保留改头像命令', ruleRefs: ['commands.updateAvatar', 'commands.missingRule'] },
     spec,
+    revision: { number: 2, hash: 'spec-2', pageHash: 'page-2', state: 'current' },
     runs: [{ id: 'run-1', requestId: 'req-2', status: 'completed', deliveryEvidence: { tasks: [{ taskId: 'TASK-BE', status: 'completed', acceptanceStatus: 'missing' }] } }],
-    releases: [{ id: 'rel-1', number: 2, integrity: 'verified', checks: { acceptance: { passed: true } } }],
+    releases: [{ id: 'rel-1', number: 2, hash: 'spec-2', pageHash: 'page-2', matches: true, integrity: 'verified', checks: { acceptance: { passed: true } } }],
     turns: [{ requestId: 'req-2', text: '只允许修改头像，不允许本人改名' }],
   })
   assert.equal(traced.provenance.status, 'traced')
@@ -108,13 +109,15 @@ test('decision traceability links a concrete rule across spec, prototype, execut
   assert.equal(traced.execution.status, 'incomplete')
   assert.equal(traced.execution.incompleteCount, 1)
   assert.equal(traced.delivery.status, 'exported')
+  assert.equal(traced.delivery.releaseId, 'rel-1')
 
-  // Reverse case: historical unlinked decision with unknown attribution shows provenance.status === 'unknown' and zero fabricated bindings/runs
+  // Reverse case: historical unlinked decision with unknown attribution shows provenance.status === 'unknown'
+  // and must NEVER borrow an unrelated delivery run or unmatched package.
   const unlinked = buildDecisionTrace({
     decision: { id: 'legacy-unknown', label: '旧版未关联项', attribution: 'unknown', ruleRefs: ['commands.ghost'] },
     spec: { number: 1, contract: { sources: [], entities: [], commands: [], queries: [] } },
-    runs: [],
-    releases: [],
+    runs: [{ id: 'unrelated-delivery', kind: 'delivery', status: 'completed' }],
+    releases: [{ id: 'rel-unrelated', number: 1, hash: 'other', pageHash: 'other', matches: false, integrity: 'verified' }],
     turns: [],
   })
   assert.equal(unlinked.provenance.status, 'unknown')
@@ -122,4 +125,61 @@ test('decision traceability links a concrete rule across spec, prototype, execut
   assert.deepEqual(unlinked.prototypeBindings, [])
   assert.equal(unlinked.execution.status, 'unrecorded')
   assert.equal(unlinked.delivery.status, 'not_exported')
+})
+
+test('trace follows the selected page, regardless of release order', () => {
+  const revision = { number: 2, hash: 'spec', pageHash: 'pageB', state: 'adopted' }
+  const a = { ...revision, id: 'a', integrity: 'verified', matches: false, pageHash: 'pageA' }
+  const b = { ...revision, id: 'b', integrity: 'verified', matches: true }
+  for (const releases of [[a, b], [b, a]]) {
+    const result = buildDecisionTrace({ decision: { id: 'd', requestId: 'q' },
+      spec: { number: 2 }, revision, releases })
+    assert.equal(result.delivery.releaseId, 'b')
+  }
+})
+
+test('running app and package matching stay bound to exact releaseId and never fall back to another running page', async () => {
+  const { matchCurrentDelivery } = await import('../src/kernel-developer-evidence.mjs')
+  const revA = { number: 2, hash: 'spec2', pageHash: 'pageA', state: 'current' }
+  const revB = { number: 2, hash: 'spec2', pageHash: 'pageB', state: 'current' }
+  const relA = { id: 'rel-a', number: 2, hash: 'spec2', pageHash: 'pageA', integrity: 'verified', matches: true, checks: { acceptance: { passed: true } } }
+  const relB1 = { id: 'rel-b1', number: 2, hash: 'spec2', pageHash: 'pageB', integrity: 'verified', matches: true, checks: { acceptance: { passed: false } } }
+  const relB2 = { id: 'rel-b2', number: 2, hash: 'spec2', pageHash: 'pageB', integrity: 'verified', matches: true, checks: { acceptance: { passed: true } } }
+
+  // 1) Old pageA is running, new pageB is packaged but NOT running -> MUST NOT return relA's URL!
+  const unstartedB = matchCurrentDelivery([relA, relB1], revB, { 'rel-a': { running: true, url: 'http://127.0.0.1:4101' } })
+  assert.equal(unstartedB.packaged?.id, 'rel-b1')
+  assert.equal(unstartedB.running, null)
+  assert.equal(unstartedB.accepted, false)
+
+  // 2) Both relA and relB2 running; order reversed -> always matches relB2 for revB, relA for revA
+  const bothRunning = {
+    'rel-a': { running: true, url: 'http://127.0.0.1:4101' },
+    'rel-b2': { running: true, url: 'http://127.0.0.1:4102' },
+  }
+  for (const list of [[relA, relB1, relB2], [relB2, relB1, relA]]) {
+    const matchedB = matchCurrentDelivery(list, revB, bothRunning)
+    assert.equal(matchedB.running?.releaseId, 'rel-b2')
+    assert.equal(matchedB.running?.url, 'http://127.0.0.1:4102')
+    assert.equal(matchedB.accepted, true)
+    const matchedA = matchCurrentDelivery(list, revA, bothRunning)
+    assert.equal(matchedA.running?.releaseId, 'rel-a')
+    assert.equal(matchedA.running?.url, 'http://127.0.0.1:4101')
+  }
+
+  // 3) Preferred exact releaseId wins when multiple exact packages exist for the same page
+  const bothBRunning = {
+    'rel-b1': { running: true, url: 'http://127.0.0.1:4103' },
+    'rel-b2': { running: true, url: 'http://127.0.0.1:4102' },
+  }
+  const preferred = matchCurrentDelivery([relB2, relB1], revB, bothBRunning, 'rel-b1')
+  assert.equal(preferred.running?.releaseId, 'rel-b1')
+  assert.equal(preferred.packaged?.id, 'rel-b1')
+  assert.equal(preferred.accepted, false)
+
+  // 4) Preview revision NEVER masquerades as delivered or running
+  const preview = matchCurrentDelivery([relB2], { ...revB, state: 'preview' }, bothRunning)
+  assert.equal(preview.packaged, null)
+  assert.equal(preview.running, null)
+  assert.equal(preview.accepted, false)
 })

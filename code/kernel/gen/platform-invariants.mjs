@@ -12,6 +12,11 @@ export const PLATFORM_INVARIANTS = Object.freeze({
     rule: '宿主提供登录认证与角色指派；除非原话要求建账号/名录管理，否则不追问账号建立也不写入 gaps。此约束仅限宿主认证，不影响按业务设计资料、头像或署名（按稳定键关联，守匿名与名录边界）。',
     compact: '宿主已负责登录与角色指派，不追问账号如何建立；这不影响按业务相关性设计资料、头像或署名展示。',
   }),
+  hostActorAttributes: Object.freeze({
+    id: 'hostActorAttributes',
+    agents: Object.freeze(['contract', 'expectation']),
+    rule: '当前默认 Studio 试用身份与本机应用默认建号提供 id 和 roles，不保证任何 attrs。账号标识不自动等于姓名或其他业务值；只有原话或实答明确给出适用条件时才可使用账号标识回退。已有可信且实际可用的属性来源可继续使用；保留用户明确规定的来源、有值和缺失时的规则及旧数据。模拟 attrs 不证明宿主实际提供属性；来源未接通时须标明未落实，属性来源或业务取值缺乏依据时保留未决，不替用户决定、删除要求或以模型建议作为授权。原话或实答明确涉及属性有值及缺失时分别验证两种情况。读取 ["actor.attr",属性名] 时属性缺失会报 EXPRESSION，不能先读取缺失属性并与 null 比较来兜底。',
+  }),
   defaultOrderById: Object.freeze({
     id: 'defaultOrderById',
     agents: Object.freeze(['productReview', 'contract', 'expectation']),

@@ -115,3 +115,31 @@ node 'tmp/astra-integration/board-next/start.mjs' --sha=90cac835a5dcd0c58b04807d
 ```
 
 两条线上用户输入合计已记录真实模型调用 9 次、重试 1 次、输入 39,046 / 输出 56,170 / 合计 95,216 tokens（推理 43,229）；金额未知。审批副本 `approval/studio` 保留失败姓名和已消费的 `#7/#8`，不是演示数据。所有本任务服务均已优雅退出（`shutdown.json`）。
+
+## 2026-12-30 V6→V7 隔离实测与 fresh 备选（21:28—21:45）
+
+**结果：V7 未生成，未取得可交付独立包。** 测试者对现有留言板 V6 在正常 Studio 中发送一次新增决定，服务返回 `BUSINESS_REGRESSION`，保持 V6。fresh 独立项目的访客和发布路径通过本轮部分对照，但生成审阅包含未落实的署名建议，测试者未确认，也未导出。本节的所有测试身份操作均为模拟，不代表负责人批准。
+
+### 隔离、输入及计量
+
+- 测试执行器启动日志显示 `gpt-6.1-terra / max`；该开发执行模型不等同 Studio 模型。开工分支 `refactor/aisep-20261230`，HEAD `dbfba168e433c5468900b7b4fcde764138795f77`；工作树已有他人的并发修改。代码通过 `prepare.py snapshot` 从该提交归档，复用 11,568 个隔离依赖文件，两份锁文件与隔离基线相同；`8de50dad9c2b702916432c5a5d09a00b2dee8458` 是该提交祖先。测试不纳入其他未提交文件。
+- V6 种子复制到新的 `v7-run-2129/studio`，748 个文件逐字节一致、源前后稳定、13 个 SQLite 完整性检查通过且无 WAL/SHM。停服原种子没有启动或改写。新独立 Chrome 与 Studio 端口 `64321`；项目 `p_20261230_3d2179`。教师页面及查询在发送前显示 `#6/#7` 待审、旧 `#2/#4` 在库中。截图和网络摘要保存在本机 `tmp/astra-integration/board-next/v7-run-2129/`，未入 Git。
+- 发送前独立预期见 `tmp/astra-integration/board-next/freeze-v7.md`。本轮唯一新增用户决定原话（不是原始需求）：“姓名由班级统一提供，首次设置资料也不能自己填写或修改姓名，已有资料的姓名保留；所有班级成员都只能更换自己的头像。只有班内师生可以看到留言，班外访客不能查看。其他发布、审核和删除规则不变。”相关案例可能进入生成端上下文，故不称盲测。
+- 模拟用户 21:31:03.151（Asia/Shanghai）从正常 UI 发送一次，21:33:42.317 请求返回 HTTP 409，约 159.166 秒；错误详情为 `BUSINESS_REGRESSION`。界面显示未通过保持检查、V6 与试用数据保持、输入留在输入框。没有出现题卡，因此没有问题或实答；没有再次发送、采用或审批。失败截图 `05-generation-check.png`、`06-error-detail.png`，请求时间 `model-requests.json`，请求 ID `c0cad910-1162-4815-8156-56b3bdeed67d`。
+- 该次新增请求的用量按历史文件前后差分：`deepseek-flash` 完成 4 次，其中重试 1 次；输入 42,865、输出 45,535、合计 88,400 tokens，推理 36,173 tokens，记录模型耗时之和 175.041 秒。模型耗时之和不等于墙钟；金额和外部结算未知。
+
+### 保持检查与审阅来源
+
+- 当前 V6 的 `kernel.current.contract.scenarios[id=profileAvatarFlow].steps[0]` 用 `{name, avatar}` 调用 `setupProfile` 并要求成功；本轮诊断候选 `kernel/bdcdc313-55cb-435f-85e8-29d51b4d6b63/contract.json` 的 `setupProfile` 已移除 `name` 输入，姓名写入 `actor.attr name`，guard 要求该属性非空。旧场景 actor 只有 `id/roles`，而 `preservation-failure.json` 记录 `profileAvatarFlow`、`step: 1`。旧场景与本轮授权变更之间是否应被重新解释、无名身份回退账号是否能工作，均需开发侧复验；不能把失败候选当成可试用 V7，也不能将其他先前通过的回放当作本次保持检查通过。
+- 历史 V6 审阅截图 `tmp/astra-integration/board-next/v5/22-delivery-review.png` 要求确认“成员与访客角色都可以查看全部留言”；V6 实际 `listMessages.roles` 为 `member, teacher`。本轮副本 `projects/p_20261230_3d2179/kernel/conversation.json` 的 `$.turns[7].result.aiDefaults[1]` 仍保存 `viewByMemberAndVisitor`，其 `sourceRef` 指向 `6d4dcfd3-2d94-46f8-b350-b581f88bcdb3/turn`，前面各轮也有复制；具体指针与 RDL 对照 `v7-run-2129/v6-review-source.json`。此历史审阅项未确认；本次无 V7，所以尚不能判断 V7 审阅或业务通过。
+
+### Fresh 备选：部分通过，审阅阻塞
+
+- 从未运行的 `seeds/studio-fresh` 新复制 `fresh-fallback-2139/studio`，31 文件逐字节一致、源稳定、2 个 SQLite 完整性检查通过、无 sidecar；固定同一代码 SHA、独立 Chrome、端口 `52647`。此项目 `p_20261230_0317bb` 原始需求为“我想做一个轻量的留言板软件”，先前题卡实答是仅登录用户发布、所有访客查看、首版不提供删除；独立预期 `fresh-fallback-2139/freeze.md`。
+- V1 已有 `#1` 在页面及查询读回。测试登录用户 `member-2` 从 UI 发布 `#2`，访客 `visitor-1` 页面和查询刷新后读回 `#1/#2`；访客无发布按钮、也没有删除命令/按钮。访客直接请求 `publishMessage` 是诊断而非 UI，返回 `denied/ROLE`，拒绝前后整库逻辑摘要均为 `f0280e2edced7d319c8f610aab767d6cae975565692e24b78fd14dc2ca0fe499`。截图 `fresh-fallback-2139/02-05`，记录 `events-final.json` 与拒绝前后摘要；普通试用和审阅新增已记录模型调用 0。
+- “生成应用”审阅要求一次勾选保留六条未验证建议，其中 `signature-display` 宣称留言有可选署名；实际 V1 `message` 实体和发布命令只有 `content`，当前页面只显示正文。还有两条追加与高亮建议，短暂高亮未测。截图 `fresh-fallback-2139/06-delivery-review.png`，来源 `projects/p_20261230_0317bb/kernel/conversation.json` 的 `$.turns[1].result.aiDefaults[2]`，实际审阅和来源 `fresh-fallback-2139/review-source.json`，契约 `v1-workbench.json`。未勾选、未模拟确认生成，避免把未落实建议称为已确认。独立空数据库、账号、包内行为、release manifest 混版核对和真人批准均未测。
+
+### 停服副本与后续
+
+- 两个 Studio 进程及本任务 Chrome 已关闭；Studio 退出码均为 0，分别记于 `v7-run-2129/shutdown.json` 和 `fresh-fallback-2139/shutdown.json`。停服后克隆 `seeds/studio-v7-blocked-20261230-2145`（767 文件、13 数据库）与 `seeds/studio-fresh-fallback-20261230-2145`（31 文件、2 数据库），复制前后源稳定、逐文件相同、完整性均通过。只读核查前者 `#6/#7` 为 `pending`，`#2/#4` 为 `approved`，旧计分器项目仍存在；fresh 副本包含 `#1/#2`。这些是接力副本，不是已验收的 V7 和独立包。
+- 可复制命令和身份、缺口写在本机 `tmp/astra-integration/board-next/HANDOFF-V7-2145.md`；先克隆再启动，禁止直接启动种子。关键动态见 `v7-status.md`。修复须明确提交后重新归档固定版本，核对祖先关系；真实改口在客观修复后最多再尝试一次。没有修生产代码、推送、修改他人进程、覆盖旧种子或冒充真人确认。

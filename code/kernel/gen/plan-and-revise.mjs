@@ -242,23 +242,29 @@ export async function reviseContractForAlignment({
 }) {
   const active = current?.contract ? current : result;
   const isLatestResult = active === result;
+  const isRoleReview = failure?.code === 'ROLE_CONTINUITY_REVIEW_REQUIRED' ||
+    (failure?.code === 'BUSINESS_REGRESSION' && typeof failure?.diagnostic?.reason === 'string' &&
+      failure.diagnostic.reason.startsWith('ROLE_CONTINUITY_'));
   const patch = isLatestResult && orchestration && Object.hasOwn(state.submitted ?? {}, 'ruleEdits');
   const expandedRevise = (patch || !isLatestResult) && compact;
   const reviseData = expandedRevise ? { ...data, ...fullContext() } : data;
   const reviseBasePrompt = expandedRevise
     ? effectiveFullPrompt + (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered + citation) + guidanceRules + planNote + '\nprevious 已含完整起稿资料。若局部 ruleEdits 无法解决独立验收分歧，可直接提交完整可执行业务稿，否则可继续提交修正后的 ruleEdits。'
     : drafting;
-  const activePayload = patch || (isLatestResult && thin)
+  const activePayload = !isRoleReview && (patch || (isLatestResult && thin))
     ? state.submitted
-    : { contract: active.contract, extern: active.extern ?? {}, labels: active.labels, design: active.design };
+    : { contract: active.contract, extern: active.extern ?? {}, labels: active.labels, design: active.design,
+      ...(active.roleContinuity && {roleContinuity:active.roleContinuity}) };
   const request = { ...reviseData, previousOutput: JSON.stringify(activePayload), failure };
   const disagreements = Array.isArray(failure?.disagreements) ? failure.disagreements : [];
   const ordering = disagreements.some(d => d.kind === 'order')
     ? '标记 order 的分歧仅列表顺序不同，行与值完全一致。保留用户明确要求的排序和旧版排序。新列表无排序要求时按默认编号升序返回，核对自测顺序，不要改动权限、值或过滤条件来消除顺序差异。' : '';
-  const isRegression = failure?.code === 'BUSINESS_REGRESSION';
+  const isRegression = failure?.code === 'BUSINESS_REGRESSION' || isRoleReview;
   const reviseHint = isRegression
-    ? '\n本次改口后的业务回归检查未通过（BUSINESS_REGRESSION）。请依据 diagnostic 和原规则，仅修复破坏既有已确认行为或历史记录兼容性的规则，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
+    ? '\n本次改口后的独立复核或业务回归检查未通过。请依据 diagnostic 和原规则修复具体问题，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
     : '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。同一对象有多个查询时先核对各自职责及合法读取路径。已有精确长度的合成输入时复用样例值，不重写长串，不从实测倒推预期。' + ordering;
+  const roleHint = isRoleReview
+    ? '\n主体关系的独立来源复核未对齐。对照原话和实际回答修正 roleContinuity；若只需修正关系、来源或例外，可只改这些元数据，不得将未知或作者猜测当作授权。' : '';
   const exactMismatch = disagreements.some(d =>
     (typeof d.command === 'string' || typeof d.query === 'string') &&
     Number.isSafeInteger(d.step) && d.step > 0 && Array.isArray(d.sources) && d.sources.length > 0);
@@ -283,7 +289,7 @@ export async function reviseContractForAlignment({
       '若你逐行核算用户原话与场景前面步骤的数值/状态后，确认当前契约完全忠实于用户原话、而独立验收的预期存在算术或状态推演失误，请返回 {"ruleEdits":[],"reason":"<一句话说明算术或业务事实依据>"}，宿主将触发黑盒验收复核。' +
       (ordering ? `\n${ordering}` : '') +
       interfaceRejectedHint
-    : reviseBasePrompt + reviseHint + interfaceRejectedHint + (failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '');
+    : reviseBasePrompt + reviseHint + roleHint + interfaceRejectedHint + (failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '');
   const fallbackReviseOpts = boostEffort ? { effort: boostEffort, responseFormat: 'json_object' } : { responseFormat: 'json_object' };
   let lastErr;
   let lastRaw;
@@ -307,6 +313,15 @@ export async function reviseContractForAlignment({
     try {
       if (response.truncation) throw response.truncation;
       const parsed = parseUnique(response.raw);
+      // A role-only correction still goes through the ordinary complete
+      // candidate checker and subsequent independent verification. Supply the
+      // unchanged candidate explicitly rather than treating metadata as RDL.
+      if (isRoleReview && !thin && Array.isArray(parsed?.roleContinuity) &&
+          Object.keys(parsed).every(key => key === 'roleContinuity' || key === 'turn')) {
+        return check({ contract: active.contract, extern: active.extern ?? {},
+          ...(active.labels && { labels: active.labels }), ...(active.design && { design: active.design }),
+          ...parsed }, 'alignment', active);
+      }
       if (allowSurgicalPatch && Array.isArray(parsed?.ruleEdits) && parsed.ruleEdits.length === 0) {
         return { ...active, defended: true, defenseReason: typeof parsed.reason === 'string' ? parsed.reason : '' };
       }
@@ -340,6 +355,11 @@ export async function healPreservationRegression({
   preservation, ledger, lane, revise, totalPeerFixes, maxFixRounds,
   execution, checked: checkedCandidate, dir, initial, sources, previous, orchestration,
 }) {
+  // A verifier that throws cannot return its consumed correction count to the
+  // caller. Carry it into this recovery attempt before checking the budget.
+  if (Number.isSafeInteger(preservation.reason?.peerFixes) && preservation.reason.peerFixes > 0) {
+    totalPeerFixes += preservation.reason.peerFixes;
+  }
   const diag = preservation.reason?.diagnostic;
   const ce = ledger.record({
     lane,
@@ -653,7 +673,7 @@ export async function healPreservationRegression({
       return { healed:false, totalPeerFixes:nextPeerFixes, ...(roleChecked && { checked:roleChecked, roleEvidenceAdvanced:true }) };
     }
   }
-  if (preservation.reason?.code !== 'BUSINESS_REGRESSION' || !revise || totalPeerFixes >= maxFixRounds) {
+  if (!['BUSINESS_REGRESSION','ROLE_CONTINUITY_REVIEW_REQUIRED'].includes(preservation.reason?.code) || !revise || totalPeerFixes >= maxFixRounds) {
     return { healed: false, totalPeerFixes };
   }
   const fixHandle = ledger.begin({
@@ -665,7 +685,7 @@ export async function healPreservationRegression({
     replanInserted: true,
     summary: 'Peer fix attempting to resolve preservation regression.',
   });
-  const nextPeerFixes = totalPeerFixes + 1;
+  let nextPeerFixes = totalPeerFixes + 1;
   try {
     const send = execution.ask('verify', { effort: 'high' });
     const fixed = await revise({
@@ -674,11 +694,18 @@ export async function healPreservationRegression({
       ledgerSeq: ce.seq,
       ledgerSummary: ledger.formatRefs([ce.seq]),
     }, send, checkedCandidate);
-    if (!fixed.error && !isDeepStrictEqual(fixed.contract, checkedCandidate.contract)) {
+    const changed = !isDeepStrictEqual(fixed.contract, checkedCandidate.contract) ||
+      !isDeepStrictEqual(fixed.extern ?? {},checkedCandidate.extern ?? {}) ||
+      !isDeepStrictEqual(fixed.roleContinuity,checkedCandidate.roleContinuity);
+    if (!fixed.error && changed) {
       const reverified = await verifyExpectations({
         ask: send, dir, candidate: fixed, sources, previous, orchestration,
         ledger, lane, maxFixRounds: 1, existingPlan: checkedCandidate.verification,
-        revise: (f, cur) => revise(f, send, cur ?? fixed),
+        revise: (f, cur) => {
+          if (nextPeerFixes >= maxFixRounds) return {error:'PEER_FIX_BUDGET_EXHAUSTED'};
+          nextPeerFixes++;
+          return revise(f, send, cur ?? fixed);
+        },
       });
       const proof = reverified.verification;
       if (proof.aligned && !proof.revisionError && proof.strictAligned !== false && !proof.denialDifferences?.length) {
@@ -698,6 +725,7 @@ export async function healPreservationRegression({
       fixHandle.finish({ status: 'failed', summary: fixed.error ? `Peer fix rejected: ${fixed.error}` : 'Peer fix returned unchanged contract.' });
     }
   } catch (healErr) {
+    if (healErr?.code === 'STALE_BASE' || healErr?.code === 'REQUEST_STOPPED') throw healErr;
     fixHandle.finish({ status: 'failed', summary: `Peer fix failed: ${healErr?.code ?? 'REGRESSION_UNRESOLVED'}` });
   }
   return { healed: false, totalPeerFixes: nextPeerFixes };

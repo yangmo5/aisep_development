@@ -345,6 +345,7 @@ export async function generateCoordinated(candidate, options) {
     if (settled.render?.status === 'fulfilled') execution.supersede('render', 'VERIFY_FAILED');
     if (settled.verify.reason?.decisionConflicts) return withTelemetry({ unimplementedNoop: true,
       decisionConflicts: settled.verify.reason.decisionConflicts });
+    if (settled.verify.reason?.code === 'ROLE_CONTINUITY_REVIEW_REQUIRED') throw settled.verify.reason;
     if (!parallel) await execution.run([pageTask(initial, dir, { afterVerify: true })]);
     if (!checkedCandidate) throw settled.verify.reason;
     return withTelemetry({ ...checkedCandidate, externDir: finalizeCandidate(dir, initial, checkedCandidate), pageError: settled.verify.reason });

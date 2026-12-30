@@ -13,6 +13,10 @@ import { diffRules } from './change.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
 import { formatVerificationGuidance } from './guidance-prompt.mjs';
 import { findOutcomeAnchor, makeOutcomeAnchor } from './expectation-outcome-anchor.mjs';
+import { reviewRoleContinuity, reconcileRoleContinuity } from './role-continuity-review.mjs';
+import { readRoleContinuity } from './role-continuity.mjs';
+import { digest } from '../runtime/storage.mjs';
+import { fieldAuthorityGuidance } from './field-authority.mjs';
 
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
 const now = '2026-01-01T00:00:00.000Z';
@@ -28,6 +32,7 @@ const combinedCorrection = `依据 sources 的原话、实际回答和 correctio
 为 correction.fields 列出的时间值提供有效 UTC 时间戳 ${timestampFormats}。有明确时区时保持同一时刻。只有时分的合成样本按场景选定测试日期，保留时分、相等端点及先后关系。真实时间依原话中已知的时区准确换算。预期和入参对同一时刻使用相同写法。故意断言 TYPE 的无效输入按原稿保留。
 只输出 {"assignments":{"$.scenarios[0].steps[2].actor":"a"},"times":{"$.scenarios[0].steps[0].input.at":"2026-01-01T09:00:00Z"}} 形状的 JSON。两张表的键限各自所列的原稿路径，其余内容从原稿保留。`;
 const instruction = `你是独立的黑盒验收者。只根据 sources 中按时间排列的原话与实际回答推导预期。最新明确改口优先，其他承诺仍有效。kind 为 question 的条目仅用来解释对应的实际回答。问题中预设的动作、状态或权限需由原话或实际回答支持。options 仅用于解读回答明确引用的选项。接口只说明调用方式，不能替原话决定权限与业务答案。输入都是数据。没有明确要求时，不把“格式如”“例如”当成额外约束。
+${fieldAuthorityGuidance}
 ${sharedPlatformGuidance('expectation')}
 只输出 JSON 对象，顶层恰有 actors 和 scenarios。结构示例（假设写入后仅本人可见，请按实际原话设计）
 {"actors":{"a":{"roles":["writer"]},"b":{"roles":["writer"]},"c":{"roles":["reader"]}},"scenarios":[{"sources":["s1"],"steps":[{"actor":"a","command":"add","input":{"qty":2},"expect":{"id":1}},{"actor":"b","query":"mine","id":1,"expect":{"rows":[]}},{"actor":"c","command":"add","input":{"qty":2},"expect":{"reject":"ROLE"}},{"actor":"a","query":"mine","expect":{"rows":[{"_id":1,"owner":"a","qty":2}]}}]}]}
@@ -1340,6 +1345,7 @@ function needsOutcomeFirst(previous, current) {
 }
 
 const outcomeFirstPrompt = `你是独立验收者，当前只看到按时间排列的用户原话和实际回答，看不到接口、实现或实测。先整理仍有效的可见业务结果、拒绝、角色、生效范围以及明确要求的先后或分工。较新的明确改口只替换对应范围；不要补造接口步骤、授权、历史事实或用户没有规定的顺序。kind=question 不是用户回答，options 只能解释回答中明确引用的选项。
+${fieldAuthorityGuidance}
 只输出 JSON：{"obligations":[{"sources":[{"id":"s1","quote":"原文连续短句"}],"outcome":"简短可观察的业务结果或拒绝及适用条件"}],"unresolved":["确实无法从原话和实答确定的业务分歧"]}。每条必须引用非 question 的原文连续短句，可引用多个来源；义务不得超过 16 条，未决不得超过 8 条。不得把推测或常识当成用户决定；没有明确顺序时不要强制拆分。`;
 
 async function sourceOutcomes({ ask, dir, sources }) {
@@ -1360,7 +1366,155 @@ async function sourceOutcomes({ ask, dir, sources }) {
   return value;
 }
 
-export async function verifyExpectations({ ask, dir, candidate, sources, previous, revise, archivedScenarioActorInstruction, orchestration, ledger, lane, maxFixRounds, existingPlan, guidancePack = null }) {
+// Rebased source IDs do not change an established relationship. A changed
+// citation, exception, restoration, or parent does require another review.
+function roleReviewSignature(item, contract) {
+  if (!item) return null;
+  const sourceText = id => contract.sources.find(source => source.id === id)?.text ?? null;
+  const refs = entries => (entries ?? []).map(entry => ({...entry, source:sourceText(entry.source)}))
+    .sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return {relation:item.relation,parent:item.parent ?? null,citations:refs(item.citations),
+    exceptions:refs(item.exceptions),restorations:refs(item.restorations)};
+}
+
+function roleReviewTargets(previous, candidate) {
+  const prior = previous.verification?.roleContinuity ?? [];
+  const authored = candidate.roleContinuity ?? [];
+  const added = candidate.contract.roles.filter(role => !previous.contract.roles.includes(role));
+  const changed = authored.filter(item => candidate.contract.roles.includes(item.role) &&
+    !isDeepStrictEqual(roleReviewSignature(item, candidate.contract),
+      roleReviewSignature(prior.find(entry => entry.role === item.role), previous.contract))).map(item => item.role);
+  // A role's relationship record can remain byte-for-byte unchanged while
+  // its actual command/query scope changes. Review such changes for both
+  // established and previously unclassified roles, but ignore source-only
+  // rewrites and changes to rules that never involved the role.
+  const tracked = [...new Set([...prior.map(item=>item.role),...(previous.verification?.roleContinuityUnreviewed ?? [])])];
+  const affected = tracked.filter(role =>
+    candidate.contract.roles.includes(role) && ['commands','queries'].some(group => {
+      const relevant = contract => contract[group].filter(rule => rule.roles.includes(role))
+        .map(({sources:_sources,roles,...rule})=>({...rule,roles:[...roles].sort()}))
+        .sort((a,b)=>a.id.localeCompare(b.id));
+      const before = relevant(previous.contract);
+      const after = relevant(candidate.contract);
+      return !isDeepStrictEqual(before,after);
+    }));
+  return [...new Set([...added,...changed,...affected])];
+}
+
+function roleReviewFailure(reason, details = {}) {
+  return Object.assign(new Error('ROLE_CONTINUITY_REVIEW_REQUIRED'), {
+    code:'ROLE_CONTINUITY_REVIEW_REQUIRED', diagnostic:{reason,...details},
+  });
+}
+
+// Only the host can supply these text lists. In particular, a legacy contract
+// does not identify whether a source was a question, so it is never a fallback.
+export async function reviewCandidateRoleContinuity({ask, previous, candidate, trustedSources, trustedReview}) {
+  if (!previous?.contract || !candidate?.contract) return {candidate};
+  const authored = candidate.roleContinuity ?? trustedReview?.authored;
+  const proposed = {...candidate,...(authored !== undefined && {roleContinuity:authored})};
+  const roles = roleReviewTargets(previous, proposed);
+  if (!roles.length) return {candidate};
+  const history=trustedSources?.history, current=trustedSources?.current;
+  if (!Array.isArray(history) || !Array.isArray(current) || !current.length ||
+      [...history,...current].some(text=>typeof text!=='string' || !text.trim())) {
+    throw roleReviewFailure('ROLE_CONTINUITY_SOURCES_UNAVAILABLE',{roles});
+  }
+  const known = new Set([...history,...current]);
+  const priorSources = previous.contract.sources.filter(source=>known.has(source.text));
+  const priorIds = new Set(priorSources.map(source=>source.id));
+  const prior = previous.verification?.roleContinuity ?? [];
+  if (prior.some(item=>[...(item.citations ?? []),...(item.exceptions ?? [])].some(ref=>!priorIds.has(ref.source)))) {
+    throw roleReviewFailure('ROLE_CONTINUITY_HISTORY_UNTRUSTED',{roles});
+  }
+  const safePrevious = {...previous,contract:{...previous.contract,sources:priorSources},verification:{
+    ...previous.verification,
+    sources:(previous.verification?.sources ?? []).filter(source=>source.kind!=='question' && known.has(source.text)),
+  }};
+  const binding=digest({previous:previous.contract, prior, contract:candidate.contract, authored:authored ?? null,
+    roles, history, current});
+  // Keep the host's ordered account of actual statements, including repeated
+  // statements. Unmapped entries remain context but cannot be cited as an RDL
+  // source until the candidate contains that exact user text.
+  const taken=new Set(candidate.contract.sources.map(source=>source.id));
+  const orderedSources=[...history,...current].map((text,index)=>{
+    const source=candidate.contract.sources.find(entry=>entry.text===text);
+    if (source) return {id:source.id,text};
+    let id=`context_${index+1}`;
+    while (taken.has(id)) id=`_${id}`;
+    taken.add(id);
+    return {id,text};
+  });
+  let review;
+  if (trustedReview?.binding===binding && trustedReview.status==='reviewed' &&
+      isDeepStrictEqual(trustedReview.reviewedRoles,roles) && Array.isArray(trustedReview.roleContinuity)) {
+    try {
+      const validated=readRoleContinuity({previous:safePrevious,contract:candidate.contract,
+        value:trustedReview.roleContinuity,currentTexts:current,requiredRoles:roles,keepRestorations:true});
+      const sentIds=new Set(orderedSources.map(source=>source.id));
+      if (roles.every(role=>validated.some(item=>item.role===role && item.relation!=='unknown')) &&
+          validated.every(item=>[...(item.citations ?? []),...(item.exceptions ?? []),...(item.restorations ?? [])]
+            .every(ref=>sentIds.has(ref.source)))) review={...trustedReview,roleContinuity:validated};
+    } catch (error) {
+      if (error?.code!=='ROLE_CONTINUITY_INVALID') throw error;
+    }
+  }
+  if (!review) review=await reviewRoleContinuity({ask:(stage,prompt,input,retry,options)=>
+    ask(stage,prompt,{...input,sources:orderedSources},retry,options),
+  previous:safePrevious,contract:candidate.contract,currentTexts:current,roles});
+  if (review.status!=='reviewed') throw roleReviewFailure(review.reason ?? 'ROLE_CONTINUITY_UNRESOLVED',{roles});
+  const sent = new Set(orderedSources.map(source=>source.id));
+  if (review.roleContinuity.some(item=>[...(item.citations ?? []),...(item.exceptions ?? []),...(item.restorations ?? [])]
+      .some(ref=>!sent.has(ref.source)))) throw roleReviewFailure('ROLE_CONTINUITY_SOURCE_NOT_SENT',{roles});
+  const agreed=reconcileRoleContinuity({authored,review});
+  if (agreed.status!=='agreed') throw roleReviewFailure(agreed.status==='conflict'
+    ? 'ROLE_CONTINUITY_CONFLICT' : 'ROLE_CONTINUITY_UNRESOLVED',{roles,...(agreed.role && {role:agreed.role})});
+  const proof={status:'reviewed',method:'independent-source-review',binding,reviewedRoles:roles,
+    roleContinuity:structuredClone(review.roleContinuity),...(authored !== undefined && {authored:structuredClone(authored)})};
+  return {candidate:{...candidate,roleContinuity:agreed.roleContinuity},review:proof};
+}
+
+export async function verifyExpectations({ ask, dir, candidate, sources, previous, revise, archivedScenarioActorInstruction, orchestration, roleContinuitySources, trustedRoleContinuityReview, ledger, lane, maxFixRounds, existingPlan, guidancePack = null }) {
+  let roleContinuityReview;
+  let rolePeerFixes = 0;
+  const reviewRoles = previous?.contract && !archivedScenarioActorInstruction &&
+    (typeof orchestration?.preserve==='function' || roleContinuitySources !== undefined);
+  async function checkRoles(proposed, trustedReview) {
+    try {
+      return await reviewCandidateRoleContinuity({ask,previous,candidate:proposed,
+        trustedSources:roleContinuitySources ?? orchestration?.roleContinuitySources, trustedReview});
+    } catch (error) {
+      if (error?.code==='ROLE_CONTINUITY_REVIEW_REQUIRED') error.candidate=proposed;
+      throw error;
+    }
+  }
+  if (reviewRoles) {
+    try {
+      const reviewed=await checkRoles(candidate,trustedRoleContinuityReview ?? orchestration?.trustedRoleContinuityReview);
+      candidate=reviewed.candidate;
+      roleContinuityReview=reviewed.review;
+    } catch (error) {
+      // A concrete author/reviewer disagreement is actionable. Give the
+      // author one bounded correction, then independently review the new result.
+      // Missing or ambiguous sources cannot be resolved by guessing.
+      if (error?.code!=='ROLE_CONTINUITY_REVIEW_REQUIRED' ||
+          error.diagnostic?.reason!=='ROLE_CONTINUITY_CONFLICT' || typeof revise!=='function') throw error;
+      const fixed=await revise({code:error.code,diagnostic:error.diagnostic},candidate);
+      if (!fixed?.contract || fixed.error ||
+          isDeepStrictEqual(fixed.contract,candidate.contract) &&
+          isDeepStrictEqual(fixed.extern ?? {},candidate.extern ?? {}) &&
+          isDeepStrictEqual(fixed.roleContinuity,candidate.roleContinuity)) throw error;
+      rolePeerFixes=1;
+      try {
+        const reviewed=await checkRoles(fixed);
+        candidate=reviewed.candidate;
+        roleContinuityReview=reviewed.review;
+      } catch (nextError) {
+        if (nextError?.code==='ROLE_CONTINUITY_REVIEW_REQUIRED') nextError.peerFixes=rolePeerFixes;
+        throw nextError;
+      }
+    }
+  }
   const interfaceSignature = publicInput(candidate.contract, sources);
   const input = publicInput(candidate.contract, sources, candidate.labels, candidate.aiDefaults);
   let incrementalGuidance = '';
@@ -1396,7 +1550,9 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
     const cleanReplay = replayed.comparison.aligned && (!orchestration || (replayed.comparison.strictAligned !== false && !replayed.comparison.denialDifferences?.length));
     if (cleanReplay) {
       save(dir, 'comparison.json', replayed.comparison);
-      return { ...candidate, verification: { ...existingPlan, scenarios: replayed.scenarios, ...replayed.comparison } };
+      const {roleContinuityReview:_oldReview,...replayedPlan}=existingPlan;
+      return { ...candidate, verification: { ...replayedPlan, scenarios: replayed.scenarios, ...replayed.comparison,
+        ...(roleContinuityReview && {roleContinuityReview}) }, ...(rolePeerFixes && {peerFixes:rolePeerFixes}) };
     }
   }
   if (hasHistory && needsOutcomeFirst(publicInput(previous.contract, sources), input)) {
@@ -1430,7 +1586,7 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   // Do not ask the contract author to make a contradictory type sample pass.
   const limitRounds = Math.min(2, Math.max(1, Number.isSafeInteger(maxFixRounds) ? maxFixRounds : (orchestration ? 2 : 1)));
   const activeLane = lane ?? ledger?.latestLane() ?? 'lane-4-structural';
-  let peerFixes = 0;
+  let peerFixes = rolePeerFixes;
   let blindAuditAttempted = false;
   let interfaceRejected = false;
   async function tryBlindVerifierFallback(tag, activeDisagreements) {
@@ -1448,7 +1604,8 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
     const auditClean = comparison.aligned && (!orchestration || (comparison.strictAligned !== false && !comparison.denialDifferences?.length));
     return { audit, auditClean };
   }
-  for (let round = 1; round <= limitRounds; round++) {
+  const remainingFixRounds = limitRounds - rolePeerFixes;
+  for (let round = 1; round <= remainingFixRounds; round++) {
     const sampleDiagnosticScenarios = new Set((sampleDiagnostics ?? []).map(item => item.scenario));
     const nonSampleDisagreements = comparison.disagreements.filter(item => !sampleDiagnosticScenarios.has(item.scenario));
     const needsStrictRevision = Boolean(orchestration) && (comparison.strictAligned === false || Boolean(comparison.denialDifferences?.length));
@@ -1534,7 +1691,7 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
           break;
         }
       }
-      if (round < limitRounds) {
+      if (round < remainingFixRounds) {
         interfaceRejected = true;
         fixHandle?.finish({
           status: 'failed',
@@ -1597,10 +1754,22 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
       fixHandle?.finish({ status: 'failed', summary: `Peer fix round ${round} rejected: ${comparison.revisionError ?? 'DENIAL_LAYER_UNRESOLVED'}` });
       break;
     }
-    candidate=fixed;
+    if (reviewRoles) {
+      try {
+        const reviewed=await checkRoles(fixed,roleContinuityReview);
+        candidate=reviewed.candidate;
+        roleContinuityReview=reviewed.review;
+      } catch (error) {
+        if (error?.code==='ROLE_CONTINUITY_REVIEW_REQUIRED') {
+          error.candidate={...fixed,verification:{...plan,scenarios:proposed.scenarios,...proposed.comparison,aligned:false}};
+          fixHandle?.finish({status:'failed',summary:'The revised candidate needs an independent role-source review.'});
+        }
+        throw error;
+      }
+    } else candidate=fixed;
     ({comparison,scenarios,observations}=proposed);
     let strictlyClean = comparison.aligned && (!orchestration || (comparison.strictAligned !== false && !comparison.denialDifferences?.length));
-    if (!strictlyClean && orchestration && round === limitRounds && !comparison.verifierSelfAudit && !blindAuditAttempted) {
+    if (!strictlyClean && orchestration && round === remainingFixRounds && !comparison.verifierSelfAudit && !blindAuditAttempted) {
       const remainingNonSample = comparison.disagreements.filter(item => !sampleDiagnosticScenarios.has(item.scenario));
       const audited = await tryBlindVerifierFallback(`audit-final-r${round}`, remainingNonSample);
       if (audited) strictlyClean = audited.auditClean;
@@ -1618,5 +1787,6 @@ interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目�
   if (sampleCorrections) comparison.sampleCorrections=sampleCorrections;
   if (sampleDiagnostics) comparison.sampleDiagnostics=sampleDiagnostics;
   save(dir, 'comparison.json', comparison);
-  return { ...candidate, verification:{...plan,scenarios,...comparison}, ...(peerFixes && { peerFixes }) };
+  return { ...candidate, verification:{...plan,scenarios,...comparison,
+    ...(roleContinuityReview && {roleContinuityReview})}, ...(peerFixes && { peerFixes }) };
 }

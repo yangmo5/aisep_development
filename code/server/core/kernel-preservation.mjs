@@ -5,6 +5,7 @@ import { systemFields } from '../../kernel/runtime/expression.mjs';
 import { replay, testContract } from '../../kernel/runtime/replay.mjs';
 import { digest } from '../../kernel/runtime/storage.mjs';
 import { applyOutcomeAnchor } from '../../kernel/gen/expectation-outcome-anchor.mjs';
+import { readRoleContinuity, roleContinuityGaps } from '../../kernel/gen/role-continuity.mjs';
 
 const operation = step => step.command ?? step.query;
 const keyOf = step => `${step.command ? 'commands' : 'queries'}.${operation(step)}`;
@@ -474,6 +475,230 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
   const blocked = (rule, step, reason, details = {}) => {
     throw Object.assign(new Error('BUSINESS_REGRESSION'), { code:'BUSINESS_REGRESSION', diagnostic:{rule, step, reason, ...details} });
   };
+  function scopedRoleOutcome(relation,scenario,index,actual,current) {
+    const step=scenario.steps[index];
+    const query=step.query && after.contract.queries.find(item=>item.id===step.query);
+    const applicable=relation.exceptions.filter(item=>item.kind==='scope' &&
+      (item.rule===keyOf(step) || query && scenario.steps.slice(0,index).some(prior=>{
+        if (!prior.command || item.rule!==keyOf(prior)) return false;
+        const command=after.contract.commands.find(entry=>entry.id===prior.command);
+        return command?.target?.entity===query.entity || command?.effects?.some(effect=>effect.entity===query.entity);
+      })));
+    if (!applicable.length) return false;
+    const texts=applicable.map(item=>after.contract.sources.find(source=>source.id===item.source)?.text).filter(Boolean);
+    const control={actor:step.actor,context:outcomeContext(scenario,index,undefined,current),trace:identityTrace(scenario,index)};
+    const roles=[...step.actor.roles].sort();
+    return evidence.some(item=>item.key===keyOf(step) && isDeepStrictEqual(item.roles,roles) &&
+      item.words.some(word=>texts.includes(word)) && isDeepStrictEqual(item.expected,actual) &&
+      comparableIdentityContexts(evidenceContexts.get(item),control,before.contract,after.contract));
+  }
+  let roleContinuity;
+  try {
+    // The candidate checker may accept a partial record for additive legacy
+    // roles. Re-validating it here must not turn the other roles into a new
+    // mandatory field; their unreviewed status is carried separately.
+    roleContinuity = readRoleContinuity({ previous:before, contract:after.contract, value:after.roleContinuity,
+      currentTexts:originals });
+  } catch (error) {
+    if (error.code !== 'ROLE_CONTINUITY_INVALID') throw error;
+    blocked('roles', undefined, 'ROLE_CONTINUITY_INVALID', { details:error.diagnostic });
+  }
+  const unresolvedRole = roleContinuity.find(item => item.relation === 'unknown');
+  if (unresolvedRole) blocked('roles', undefined, 'ROLE_CONTINUITY_UNVERIFIED', {
+    role:unresolvedRole.role, missing:['subjectRelation'], relation:unresolvedRole,
+    hint:'无法确定新身份与旧主体的关系；需回到原话和实答复核或澄清，不得猜测继承，也不得把未知关系当作没有旧能力。',
+  });
+  for (const relation of roleContinuity.filter(item => item.relation === 'subset')) {
+    for (const exception of relation.exceptions.filter(item => item.kind === 'revoke')) {
+      const text = after.contract.sources.find(source => source.id === exception.source)?.text;
+      const priorRelation = before.verification?.roleContinuity?.find(item => item.role === relation.role && item.parent === relation.parent);
+      const carried = priorRelation?.exceptions?.some(item => item.kind === 'revoke' && item.rule === exception.rule &&
+        item.quote === exception.quote && before.contract.sources.find(source=>source.id === item.source)?.text === text);
+      const rejected = evidence.some(item => item.key === exception.rule && item.roles.length === 1 &&
+        item.roles[0] === relation.role && item.expected?.status === 'denied' && item.expected.code === 'ROLE' &&
+        item.words.includes(text));
+      if (!carried && !rejected) blocked(exception.rule, undefined, 'ROLE_CONTINUITY_REVOKE_UNVERIFIED', {
+        role:relation.role,parent:relation.parent,exception,
+        hint:'完全撤销须引用本轮原话或实答，并用该单角色的合法输入验证 ROLE 拒绝与拒绝后无写入。局部条件变更不得标为完全撤销。',
+      });
+    }
+  }
+  const roleGaps = roleContinuityGaps(before, after, roleContinuity);
+  if (roleGaps.length) {
+    const first = roleGaps[0];
+    blocked(first.rule, undefined, first.reason, { role:first.role, parent:first.parent,
+      gaps:roleGaps, relation:roleContinuity.find(item => item.role === first.role),
+      hint:'依据原话和实际回答检查主体关系及每项例外；对仍适用的旧能力与所有权补全实现、独立成功和拒绝读回。不可只复制角色或放宽范围。' });
+  }
+  for (const relation of roleContinuity.filter(item => item.relation === 'subset')) {
+    const baseline = before.contract.roles.includes(relation.parent) ? relation.parent : relation.role;
+    for (const group of ['commands','queries']) for (const old of before.contract[group]) {
+      if (!old.roles.includes(baseline) || relation.exceptions.some(item => item.rule === `${group}.${old.id}` && item.kind === 'revoke')) continue;
+      const next = after.contract[group].find(item => item.id === old.id);
+      if (!next?.roles.includes(relation.role)) continue; // reported by roleContinuityGaps
+      const isNewAssignment = !before.contract.roles.includes(relation.role);
+      const isChangedOperation = scope.some(item => item.group === group && item.id === old.id);
+      const alone = step => step.actor.roles.length === 1 && step.actor.roles[0] === relation.role;
+      if (!isNewAssignment && !isChangedOperation) continue;
+      // Use prior independently passed scenarios when available, otherwise the
+      // previous contract's passing scenarios. Only compare this role's focal
+      // calls; other actors remain unchanged, including peer and outsider.
+      const prior = before.verification;
+      const history = [...(prior?.scenarios ? [{sources:prior.sources,scenarios:prior.scenarios.filter(s => prior.passedIds?.includes(s.id))}] : []),
+        {sources:before.contract.sources,scenarios:before.contract.scenarios}];
+      let positive = false, negative = false, readback = group === 'queries';
+      // Only actor-dependent restrictions need a peer denial. Public queries
+      // and unrestricted creation do not acquire an invented denial rule.
+      const needsNegative = mentionsActor(group === 'commands' ? old.guard : old.where);
+      for (const {sources,scenarios} of history) for (const scenario of scenarios) {
+        if (!scenario.steps.some(step => step.actor.roles.length === 1 && step.actor.roles[0] === baseline && keyOf(step) === `${group}.${old.id}`)) continue;
+        const earlier = observe(before,scenario,sources,verification.now,beforeExtern);
+        if (!earlier || earlier.steps.some(step => !step.passed || step.unchanged === false)) continue;
+        // Replay each relevant actor separately. Mapping only the owner can
+        // miss the new role attacking a different owner's record.
+        const ids = new Set(scenario.steps.filter(step => step.actor.roles.length === 1 && step.actor.roles[0] === baseline &&
+          keyOf(step) === `${group}.${old.id}`).map(step=>step.actor.id));
+        for (const id of ids) {
+          // Preserve the comparable prefix when an unrelated operation was
+          // explicitly revoked for this actor. Later dependent steps cannot be
+          // counted as evidence unless another scenario supplies them.
+          const boundary = scenario.steps.findIndex(step => step.actor.id === id &&
+            step.actor.roles.length === 1 && step.actor.roles[0] === baseline &&
+            relation.exceptions.some(item => item.kind === 'revoke' && item.rule === keyOf(step)));
+          const steps = boundary < 0 ? scenario.steps : scenario.steps.slice(0,boundary);
+          const variant = { ...scenario, steps:steps.map(step => ({...step, actor:{...step.actor,
+            roles:step.actor.roles.length === 1 && step.actor.roles[0] === baseline && step.actor.id === id
+              ? [relation.role] : step.actor.roles}})) };
+          if (!variant.steps.some(step => keyOf(step) === `${group}.${old.id}` && alone(step))) continue;
+          const lastFocal = variant.steps.findLastIndex(step => keyOf(step) === `${group}.${old.id}` && alone(step));
+          const current = observe(after,variant,sources,verification.now,afterExtern);
+          if (!current) blocked(`${group}.${old.id}`, undefined, 'ROLE_CONTINUITY_REPLAY_UNAVAILABLE', {
+            role:relation.role,parent:relation.parent,scenario:scenario.id,relation,
+          });
+          const touched = new Set(group === 'commands' ? [old.target?.entity, ...(old.effects ?? []).map(effect=>effect.entity)].filter(Boolean) : []);
+          // Starting with a previously passing success, derive a different
+          // same-role person's call against the same state. The earlier kernel
+          // supplies the comparison, never an assumed outcome. Re-run denied
+          // calls with their actual status so replay checks rejection atomicity.
+          if (identityRenamingSafe(before.contract) && identityRenamingSafe(after.contract)) {
+            for (const [i, step] of scenario.steps.entries()) {
+              if (keyOf(step) !== `${group}.${old.id}` || step.actor.id !== id ||
+                  step.actor.roles.length !== 1 || step.actor.roles[0] !== baseline || step.expect?.status !== 'ok' ||
+                  (group === 'queries' && !step.expect.rows?.length)) continue;
+              const prefix = scenario.steps.slice(0,i+1);
+              const used = JSON.stringify({initial:scenario.initial,steps:scenario.steps});
+              let peerId = 'role-continuity-peer';
+              while (used.includes(JSON.stringify(peerId))) peerId += '-x';
+              const probe = {...scenario,steps:prefix.map((entry,j)=>j===i
+                ? {...entry,actor:{...entry.actor,id:peerId}} : entry)};
+              const oldPeer = observe(before,probe,sources,verification.now,beforeExtern);
+              const observed = oldPeer?.steps[i]?.actual;
+              const useful = observed?.status === 'denied' || group === 'queries' && observed?.status === 'ok' &&
+                Array.isArray(observed.rows) && !isDeepStrictEqual(observed.rows,step.expect.rows);
+              if (useful && oldPeer.steps.slice(0,i).every(item=>item.passed && item.unchanged!==false)) {
+                probe.steps[i] = {...probe.steps[i],expect:observed};
+                const checkedOld = observe(before,probe,sources,verification.now,beforeExtern);
+                const candidateProbe = {...probe,steps:probe.steps.map((entry,j)=>j===i
+                  ? {...entry,actor:{...entry.actor,roles:[relation.role]}} : entry)};
+                const checkedNew = observe(after,candidateProbe,sources,verification.now,afterExtern);
+                if (checkedOld?.steps.every(item=>item.passed && item.unchanged!==false)) {
+                  const expected=projectHistoricalFields(observed,probe.steps[i],before,before);
+                  const actual=projectHistoricalFields(checkedNew?.steps[i]?.actual,probe.steps[i],before,after);
+                  const changed=!isDeepStrictEqual(expected,actual);
+                  if (!checkedNew || (changed && !scopedRoleOutcome(relation,candidateProbe,i,actual,checkedNew)) ||
+                      (checkedNew.steps[i]?.unchanged===false && actual?.status!=='ok')) {
+                    blocked(`${group}.${old.id}`,i+1,'ROLE_CONTINUITY_BEHAVIOR', {
+                      role:relation.role,parent:relation.parent,scenario:scenario.id,expected,actual,relation,control:'peer',
+                    });
+                  }
+                  negative = true;
+                }
+              }
+              // A duplicate create can expose a per-person uniqueness guard
+              // that a fresh peer legitimately passes.
+              if (group === 'commands' && !old.target) {
+                const repeated={...scenario,steps:[...prefix,structuredClone(step)]};
+                const priorRepeat=observe(before,repeated,sources,verification.now,beforeExtern);
+                const repeatResult=priorRepeat?.steps.at(-1)?.actual;
+                if (repeatResult?.status==='denied' && priorRepeat.steps.slice(0,-1).every(item=>item.passed && item.unchanged!==false)) {
+                  repeated.steps[repeated.steps.length-1].expect=repeatResult;
+                  const checkedOld=observe(before,repeated,sources,verification.now,beforeExtern);
+                  const mapped={...repeated,steps:repeated.steps.map(entry=>({...entry,actor:{...entry.actor,
+                    roles:entry.actor.id===id && entry.actor.roles.length===1 && entry.actor.roles[0]===baseline
+                      ? [relation.role] : entry.actor.roles}}))};
+                  const checkedNew=observe(after,mapped,sources,verification.now,afterExtern);
+                  if (checkedOld?.steps.every(item=>item.passed && item.unchanged!==false)) {
+                    const actual=checkedNew?.steps.at(-1)?.actual;
+                    const changed=!isDeepStrictEqual(repeatResult,actual);
+                    if (!checkedNew || (changed && !scopedRoleOutcome(relation,mapped,mapped.steps.length-1,actual,checkedNew)) ||
+                        (checkedNew.steps.at(-1)?.unchanged===false && actual?.status!=='ok')) {
+                      blocked(`${group}.${old.id}`,i+2,'ROLE_CONTINUITY_BEHAVIOR', {
+                        role:relation.role,parent:relation.parent,scenario:scenario.id,expected:repeatResult,actual,relation,control:'repeat',
+                      });
+                    }
+                    negative=true;
+                  }
+                }
+              }
+              // Re-use an old query over the affected entity after the focal
+              // write. Its expected rows come from a fresh old-version replay.
+              if (group === 'commands' && !readback) {
+                const queryStep=scenario.steps.find(entry=>entry.query && entry.expect?.status==='ok' &&
+                  touched.has(before.contract.queries.find(query=>query.id===entry.query)?.entity));
+                if (queryStep) {
+                  const probeRead={...scenario,steps:[...prefix,structuredClone(queryStep)]};
+                  const oldRead=observe(before,probeRead,sources,verification.now,beforeExtern);
+                  const result=oldRead?.steps.at(-1)?.actual;
+                  if (result?.status==='ok' && oldRead.steps.slice(0,-1).every(item=>item.passed && item.unchanged!==false)) {
+                    probeRead.steps[probeRead.steps.length-1].expect=result;
+                    const mapped={...probeRead,steps:probeRead.steps.map(entry=>({...entry,actor:{...entry.actor,
+                      roles:entry.actor.id===id && entry.actor.roles.length===1 && entry.actor.roles[0]===baseline
+                        ? [relation.role] : entry.actor.roles}}))};
+                    const checkedNew=observe(after,mapped,sources,verification.now,afterExtern);
+                    const expected=projectHistoricalFields(result,queryStep,before,before);
+                    const actual=projectHistoricalFields(checkedNew?.steps.at(-1)?.actual,queryStep,before,after);
+                    if (!checkedNew || (!isDeepStrictEqual(expected,actual) &&
+                        !scopedRoleOutcome(relation,mapped,mapped.steps.length-1,actual,checkedNew))) {
+                      blocked(`${group}.${old.id}`,i+2,'ROLE_CONTINUITY_BEHAVIOR', {
+                        role:relation.role,parent:relation.parent,scenario:scenario.id,expected,actual,relation,control:'readback',
+                      });
+                    }
+                    readback=true;
+                  }
+                }
+              }
+            }
+          }
+          let focalWrite = false;
+          for (const [i, step] of variant.steps.entries()) {
+            const focal = keyOf(step) === `${group}.${old.id}` && alone(step);
+            const isReadback = focalWrite && step.query && touched.has(after.contract.queries.find(query=>query.id === step.query)?.entity);
+            if (!focal && !isReadback && i > lastFocal) continue;
+            const expected = projectHistoricalFields(step.expect,step,before,before);
+            const actual = projectHistoricalFields(current.steps[i]?.actual,step,before,after);
+            if ((!isDeepStrictEqual(expected,actual) && !scopedRoleOutcome(relation,variant,i,actual,current)) ||
+                (current.steps[i]?.unchanged === false && actual?.status!=='ok')) blocked(`${group}.${old.id}`, i+1,
+              'ROLE_CONTINUITY_BEHAVIOR', {role:relation.role,parent:relation.parent,scenario:scenario.id,expected,actual,relation});
+            if (focal && expected?.status === 'ok' && (group === 'commands' || expected.rows?.length)) positive = true;
+            const visiblePeer = group === 'queries' && variant.steps.some((peer, j) => peer.query === step.query &&
+              peer.actor.id !== step.actor.id && isDeepStrictEqual(peer.input ?? {},step.input ?? {}) &&
+              peer.expect?.status === 'ok' && peer.expect.rows?.length &&
+              !variant.steps.slice(Math.min(i,j)+1,Math.max(i,j)).some(item => item.command && item.expect?.status === 'ok'));
+            if (focal && (expected?.status === 'denied' ||
+                (expected?.status === 'invalid' && group === 'commands' && !old.target && old.guard === true) ||
+                (group === 'queries' && expected?.status === 'ok' && Array.isArray(expected.rows) && !expected.rows.length && visiblePeer))) negative = true;
+            if (isReadback) readback = true;
+            if (focal && step.command) focalWrite = true;
+          }
+        }
+      }
+      if (!positive || needsNegative && !negative || !readback) blocked(`${group}.${old.id}`, undefined, 'ROLE_CONTINUITY_UNVERIFIED', {
+        role:relation.role, parent:relation.parent, relation,
+        missing:[...(!positive ? ['success'] : []), ...(needsNegative && !negative ? ['rejection'] : []), ...(!readback ? ['readback'] : [])],
+        hint:'需有可比较的旧版单角色成功、拒绝或不可见结果及写后读回；当前成功、双角色、空列表或接口声明不能替代缺失的历史对照。',
+      });
+    }
+  }
   const prior = before.verification;
   const history = [{ sources:before.contract.sources, scenarios:before.contract.scenarios },
     ...(prior?.scenarios ? [{ sources:prior.sources, scenarios:prior.scenarios.filter(s => prior.passedIds.includes(s.id)) }] : []),
@@ -1341,5 +1566,11 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     }
     pushVerifiedScenario(scenario, sources, { ...observed.adapted, steps });
   }
+  if (roleContinuity.length) verification.roleContinuity = roleContinuity;
+  const unreviewedRoles=[...new Set([...(before.verification?.roleContinuityUnreviewed ?? []),
+    ...(after.roleContinuityUnreviewed ?? [])])].filter(role=>after.contract.roles.includes(role) &&
+      !roleContinuity.some(item=>item.role===role));
+  if (unreviewedRoles.length) verification.roleContinuityUnreviewed=unreviewedRoles;
+  else delete verification.roleContinuityUnreviewed;
   return { verification, preservation:{ held, replaced, ...(adaptedCalls.length && { adaptedCalls }) }, demonstrated:evidence.filter(item=>item.demonstrated) };
 }

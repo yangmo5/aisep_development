@@ -4,6 +4,7 @@ import { displayLanguageInstructions } from './design.mjs';
 import { labelInstructions } from './labels.mjs';
 import { backendActionGuidance, uiActionGuidance } from './action-availability.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
+import { fieldAuthorityGuidance } from './field-authority.mjs';
 
 const schema = JSON.stringify(JSON.parse(readFileSync(new URL('../runtime/contract.schema.json', import.meta.url), 'utf8')));
 
@@ -57,6 +58,7 @@ export function buildContractPrompt({ includeClarification = true } = {}) {
     includeClarification && clarificationRules,
     exampleRules,
     backendActionGuidance(),
+    fieldAuthorityGuidance,
     `逐项依据原话与实际回答落实明确的业务后果，区分实际执行、登记和状态，以及触发时点、数量来源、作用对象和适用条件；不能以登记或状态变化冒充实际执行，未要求的执行功能不要擅自增加。后续限定性改口只覆盖其范围。原话直接把确定后果接在某动作后、未要求其他步骤时，该动作完成即触发后果，不增加别的前置动作。状态例外不是新增改变该状态的动作的依据。建议或问题中的假设不能改变已确认的决定。若原话或实答要求跨记录累计、余额或持续变化的数量，让有权用户能按业务对象分别读回该结果，并在相关动作的正确时点更新或计算；同一对象的两笔有效记录须能分别贡献，另一对象的数据不应混入或变化。起始量未定时试用从零仅为暂定，不作为用户确认的正式数值。必要时核对重复动作和不受影响的对照。单据字段、状态、页面标题或单笔查询不能代替累计结果或业务约束。按业务选择可表达的建模方式，不强制特定表结构；未要求累计的工具不添加。`,
     `生成契约时返回含 contract、labels 和 design 的对象，contract 为下述 schema 对应的完整契约。${labelInstructions} 若使用 extern，在顶层另加 extern 将函数名映射到以 export default function(ctx) 定义的模块源码。前一版在 previous 中，保留既有来源、稳定编号及未被改口覆盖的要求。本轮 text 和回答须逐字原文写入 sources：严禁把单句 text 拆分成多条子句、自行改写或引用 brief；只有没有 previous 的首轮，且仅有 1 条 text 且无问答回答时，sources 必须且只能是单元素数组 [{"id":"s1","text":"<与输入 text 逐字一致的完整原文>"}]，所有规则均引用 ["s1"]。存在 previous 时，即使本轮仅有 1 条 text 且无问答回答，也须保留历史有效来源及其稳定编号，并以不冲突的编号保留本轮原文；不得把历史 sources 压成单元素。多题有各自回答时逐条原样保留，每条规则和场景只引用与之相关的来源。不要复制下方示例的业务。不得删条件，无法声明的逻辑用受限 extern。extern 只读 ctx.input、actor、now、queries，命令返回单个 {op,entity,id?,set} 补丁，查询返回可见编号子集。不得访问外部资源。
 宿主已负责身份认证、会话切换与角色指派。用角色和当前身份落实权限；业务层的个人资料、头像与署名展示（按稳定主体键关联并遵守匿名与名录限制）属于业务模型范畴。gaps 仅记录用户原话明确要求、但 rdl-k/1 和 extern 都无法在本地实现的承诺，例如外部消息真实送达、硬件检测，逐条引用原话中的完整短句和对应来源，保留否定与条件。用户未要求构建的账号或名单维护流程、常规建模假设均不得写入 gaps。没有这类承诺时 gaps 为空数组。
@@ -79,6 +81,7 @@ Schema ${schema}`,
 export const contractPrompt = buildContractPrompt({ includeClarification: true });
 
 export const changePreservationGuidance = `仅当原话已明确只对未来生效时，将新规则放在相关命令的守卫、写入或写后断言。旧记录的既有状态不回算、不覆盖。逐一检查查询过滤、后续办理守卫和全表约束，避免用新规则推断旧状态或让仍可办理的旧记录消失。向既有实体新增字段时，entities[].fields[].default 只用于迁移回填改口前已存在的旧记录（required:false 且省略 default 时旧记录回填为 null），新建记录则以 commands[].effects[].set 写入的值为准；若新规则需要把改口前的旧记录与新记录区分对待（例如只对新记录生效，或旧记录与新记录的可见性、状态不同），新增字段的 default 必须对应旧记录应得的兼容值（或设为 required:false 且省略 default 让旧记录为 null，或在 enum values 中提供旧状态并设为 default），严禁把仅适用于新记录的值写成字段 default；自测 scenarios[].initial 中代表既有旧记录的行必须使用该字段的实际迁移回填值（default ?? null），不得填写与 default 矛盾的值。优先按已存业务状态办理旧记录，不能靠伪造历史值或增加无业务意义的版本标记通过。测试同一输入在改口前和改口后的结果、历史记录后续办理及拒绝无写入。若本轮明确区分新记录与已经办理的旧记录，应分别检验新记录的实际过程，以及旧记录在已有后果的初始状态下继续办理不会重复造成该后果；改口后才新建的记录不能冒充旧记录。新接口若需额外信息，历史调用不能猜填；让仍应办理的旧记录有有依据的可行路径。
+${fieldAuthorityGuidance}
 已有身份继续使用原角色 ID 和未改的读写路径，称谓细化只改展示名称。只有原话或实答确立新职责才增设角色和相应入口。若本轮把开放访问收窄为特定群体或内部成员专用，除保留原成员角色 ID 外，还须显式落实非成员拦截（如保留原公开角色或增设外部无权角色不给读写权限，或校验 actor.attr 归属），并用已认证的非成员核对列表、按编号读取和写入均被拒绝且无写入。用原角色读写同一记录的前后对照，以及新职责的成功、拒绝与读回来验证边界。角色归属未确定时保留待确认，不能猜测映射。
 新增角色时，在业务稿顶层另交 roleContinuity 数组，每个新增角色各一项。它只是来源与检查记录，不是 contract 的新字段，也不授予权限。若原话与实际回答能证明新角色属于已有角色，用 {"role":"新角色ID","relation":"subset","parent":"原角色ID","citations":[{"source":"contract.sources中的ID","quote":"该原话或实答的连续逐字片段"}],"exceptions":[]}；若原话明确独立于原角色，用 relation:"independent" 和确有依据的 citations；无法确定用 relation:"unknown", citations:[], exceptions:[]。只有原话或真实实答可作为依据，问题、选项、推荐、角色名称和候选接口不能证明归属。旧角色保留时也必须检查独立新身份，不能只测试同时具有两个角色的人。逐项核对旧角色全部仍适用的命令、查询、本人归属、目标可见性、拒绝及不改名等限制；角色具有新职责不代表失去原有身份能力，也不代表取得其他人的能力。本轮明确收回或局部改变某项时，在该项 exceptions 中写 {"rule":"commands.原ID或queries.原ID","kind":"revoke或scope","source":"本轮原话或实答ID","quote":"支持该具体例外的连续逐字片段"}。revoke 仅用于明确完全取消该角色整个操作；scope 是条件或范围局部改变，仍须保留该操作和其他未受影响的约束及行为。不能用一条局部新职责否定其他旧行为，也不能给外部或独立角色自动继承；范围不明时标 unknown，不猜放权。
 impactScope.roleContinuityHistory 是已保存的角色关系和例外记录，可对照 previous.contract.sources 核实原话，并不代表本轮的新授权或实答。以前明确排除的操作在后续轮次继续排除；仅当本轮原话或实答明确恢复该操作时，提交 restorations:[{"rule":"原操作编号","source":"本轮来源ID","quote":"恢复该操作的连续逐字片段"}]。遗漏旧例外不等于撤销旧决定。变更已记录的角色归属也必须引用本轮原话或实答。角色关系和例外均须独立核验，逐字引用本身不证明语义正确。

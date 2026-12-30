@@ -14,6 +14,7 @@ import { applyRuleEdits, splitTurn } from './route-turn.mjs';
 import { mergeDesigns } from './cold-start-decomposer.mjs';
 import { buildImpactGraph, compileContractDelta, mergeDeltaLabels } from '../dsl/index.mjs';
 import { deriveScopeEvidence } from './scope-evidence.mjs';
+import { readRoleContinuity } from './role-continuity.mjs';
 
 export const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 export const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
@@ -455,6 +456,9 @@ export function computeImpactScope({ text, answers, previous, selection, selecte
       frozenEntities,
       nodeCount: graph.artifacts.length,
       edgeCount: graph.artifacts.reduce((count, artifact) => count + artifact.deps.length, 0),
+      ...(previous.verification?.roleContinuity?.length && {
+        roleContinuityHistory:structuredClone(previous.verification.roleContinuity),
+      }),
       note: evidence.status === 'known'
         ? '以上是修改前可识别的目标；依赖和同页内容仅需复验，不自动获得修改权限。实际差异仍须独立核对。'
         : '未能从原话或有效点选确定修改目标；不得从候选差异推定授权。',
@@ -485,6 +489,12 @@ export function createCandidateChecker({
     state.authoredAiDefaults = [];
     const turn = orchestration ? splitTurn(output) : { output };
     let raw = turn.output;
+    const authoredRoleContinuity = raw?.roleContinuity ??
+      (attempt === 'alignment' ? amendment?.roleContinuity : undefined);
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && Object.hasOwn(raw, 'roleContinuity')) {
+      raw = { ...raw };
+      delete raw.roleContinuity;
+    }
     const hint = !previous && raw?.uiIntent;
     const originals = [text, data.answer, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])];
     const quote = typeof hint?.quote === 'string' ? hint.quote.trim() : '';
@@ -558,6 +568,22 @@ export function createCandidateChecker({
     state.submitted = raw;
     const contract = thin && !edits ? validateContract(value?.contract ?? value) : validateAuthoredContract(value?.contract ?? value, output, dir, attempt);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
+    // Old bare rdl-k/1 responses and additive roles used only by new
+    // operations remain readable. Their subject relationship is unreviewed;
+    // do not infer membership or silently grant any old operation.
+    const bareLegacy = raw?.version === 'rdl-k/1' && !Object.hasOwn(raw,'contract');
+    const survivingRoles = previous?.contract?.roles?.filter(role => contract.roles.includes(role)) ?? [];
+    const addedRoles = contract.roles.filter(role => !previous?.contract?.roles?.includes(role));
+    const sharedRules = ['commands','queries'].flatMap(group => (previous?.contract?.[group] ?? [])
+      .map(old => contract[group].find(next => next.id === old.id)).filter(Boolean));
+    const requiredRoles = !bareLegacy && survivingRoles.length
+      ? addedRoles.filter(role => sharedRules.some(rule => rule.roles.includes(role))) : [];
+    const roleContinuity = readRoleContinuity({ previous, contract, value:authoredRoleContinuity,
+      currentTexts:[text, data.answer, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])],
+      requiredRoles, keepRestorations:true });
+    const roleContinuityUnreviewed = previous?.contract ?
+      [...new Set([...(previous.verification?.roleContinuityUnreviewed ?? []),...addedRoles])]
+        .filter(role => contract.roles.includes(role) && !roleContinuity.some(item => item.role === role)) : [];
     // Studio's conversational input permits shorthand. Batch RDL archives keep
     // their strict submitted assertions and original correction sequence.
     if (conversation && !thin) bindTypeAssertions(contract, dir, attempt);
@@ -622,7 +648,9 @@ export function createCandidateChecker({
     if (attempt !== 'alignment' && turn.route) state.route = { ...state.route, ...turn.route };
     state.refreshUi ||= wantsRefresh;
     if (edits) save(dir, 'rule-edits.json', { attempt, paths: raw.ruleEdits.map(edit => edit.at) });
-    return { contract, extern, report, externDir, ...(labels && { labels }), ...(design && { design }), ...(uiIntent && { uiIntent }) };
+    return { contract, extern, report, externDir, ...(roleContinuity.length && { roleContinuity }),
+      ...(roleContinuityUnreviewed.length && { roleContinuityUnreviewed }),
+      ...(labels && { labels }), ...(design && { design }), ...(uiIntent && { uiIntent }) };
   }
   return check;
 }

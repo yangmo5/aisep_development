@@ -74,7 +74,12 @@ function simpleForStage(stage, contract) {
 function parallelLane(stage, retry, data, options) {
   if (options.parallel !== true) return;
   if (stage === 'ui') return 'ui';
-  if (stage === 'expectation' || stage === 'contract' && retry > 0 && data?.failure?.code === 'EXPECTATION_MISMATCH') {
+  const failure = data?.failure;
+  const verificationRevision = stage === 'contract' && retry > 0 && (
+    failure?.code === 'EXPECTATION_MISMATCH' ||
+    failure?.code === 'ROLE_CONTINUITY_REVIEW_REQUIRED' && failure?.diagnostic?.reason === 'ROLE_CONTINUITY_CONFLICT'
+  );
+  if (stage === 'expectation' || verificationRevision) {
     return 'expectation';
   }
 }

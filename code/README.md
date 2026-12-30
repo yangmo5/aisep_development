@@ -6,17 +6,19 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-30 v05](../proposal/2026-12-30-aisep-proposal-v05.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
+- [主提案 2026-12-30 v06](../proposal/2026-12-30-aisep-proposal-v06.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
 - [01 · 产品与交互](../proposal/docs/01-product-ux.md)
 - [02 · 研究架构与工程实现](../proposal/docs/02-architecture-and-routing.md)
 - [03 · 案例与验收](../proposal/docs/03-cases-and-acceptance.md)
 - [04 · 重构与工作区管理方案](../proposal/docs/04-antigravity-implementation-plan.md)
+- [05 · 真实项目开发与交付任务书](../proposal/docs/05-live-studio-delivery.md) · [12 月 31 日现场操作卡](../proposal/presentation/2026-12-31-studio-live-card.md)
 - [界面设计约定](docs/ui/DESIGN.md) · [界面验收清单](docs/ui/acceptance.md)
+
 ## 当前整合状态
 
-- GitHub 基线恢复点：`origin/main` 已核实同步至 `156f7cc2`。最新全量本地回归见 [收敛与界面打磨回执](../proposal/evidence/2026-12-30-goal/ui-and-convergence-receipt.md)：非浏览器主套件 1,775/1,775 PASS（含 1 项外置 QA 归档 SKIP）、`domain-guard` 6/6 PASS、Studio 浏览器回归 55/55 PASS（5 项外置归档 SKIP）、Kernel 浏览器回归 237/238 PASS（仅 `export.browser.mjs` 因 2026-12-21 冻结归档缺失教师读回场景按预期拦停）。
-- 历史阶段回执保留在 [R10 回执](../proposal/evidence/2026-12-30-goal/final-regression/receipt-r10.md)、[R9 基线](../proposal/evidence/2026-12-30-goal/final-regression/receipt.md) 与 [浏览器回执](../proposal/evidence/2026-12-30-goal/browser-integration/receipt.md)。
-- 可直接展示的隔离工作台见 [P9 展示回执](../proposal/evidence/2026-12-30-goal/p9-delivery/receipt.md)。其中 4873 是隔离演练端口，4861 和 4865 是已有演练端口。
+- 2026 年 12 月 30 日核对时，远端 `main` 为 `333438d6`，包含此前恢复点 `156f7cc2`。独立分支 `refactor/aisep-20261230` 上的五批代码截至 `47098fb8`，当时远端未列出同名分支。
+- [五批回执](../proposal/evidence/2026-12-30-refactor/README.md)与[独立审阅](../proposal/evidence/2026-12-30-refactor/astra-review.md)需对照阅读。回执报告非浏览器 1,796 通过、1 跳过，Studio 浏览器累计 60 通过、5 跳过，Kernel 浏览器首次 235/238，复跑两项恢复。历史 `export.browser.mjs` 仍缺教师读回证据。真实模型首句到独立应用的验收进度以本轮新回执为准。
+- [重构前回归](../proposal/evidence/2026-12-30-goal/ui-and-convergence-receipt.md)与 [P9 演练](../proposal/evidence/2026-12-30-goal/p9-delivery/receipt.md)仅作历史对照，旧端口和合成归档不能作为本轮实际生成入口。
 
 [产品规范](../proposal/docs/01-product-ux.md)允许低影响、易改且可撤销的假设先进入原型并标明暂定，重大分歧先问清。原型采用方案 C 的设计方向，允许模型编写前端与自定义组件，通过 P 绑定输入、命令和查询，所有业务读写经过 Kernel。两项设计要求的完整实现仍待核验。
 

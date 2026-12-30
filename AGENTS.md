@@ -2,7 +2,7 @@
 
 ## 先看什么
 
-以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [2026-12-30 v05](proposal/2026-12-30-aisep-proposal-v05.md)），再按需查阅其下四份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md)、[重构与工作区管理方案](proposal/docs/04-antigravity-implementation-plan.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。论文定义研究目标，提案记录共识与建议，代码与对应版本的实测说明工程现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
+以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [2026-12-30 v06](proposal/2026-12-30-aisep-proposal-v06.md)），再按需查阅其下五份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md)、[重构与工作区管理方案](proposal/docs/04-antigravity-implementation-plan.md)、[当前真实项目开发与交付任务书](proposal/docs/05-live-studio-delivery.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。论文定义研究目标，提案记录共识与建议，代码与对应版本的实测说明工程现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
 
 ## 统一研究口径
 

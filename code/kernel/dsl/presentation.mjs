@@ -2,6 +2,8 @@
 // Zero third-party dependencies, zero domain literals.
 // P = <version, theme, navigation, brandTitle?, homeByRole?, views[], overrides[]>
 
+import { alignPresentationQueryScope } from './query-scope.mjs';
+
 export const PRESENTATION_VERSION = 'aisep-p/1';
 
 export const ALLOWED_NAVIGATION = new Set(['single', 'top-tabs', 'sidebar']);
@@ -97,7 +99,7 @@ function isValidBg(v) {
  * - Upgrades horizontal pure-metric stacks into equal-column grids so KPI rows stretch cleanly.
  * - Wraps array-valued single-node slots (modal/drawer/tab/step content, repeat item) into a stack node.
  */
-export function normalizePresentation(contract, presentation, labels = {}) {
+export function normalizePresentation(contract, presentation, labels = {}, { alignQueryScope = true } = {}) {
   if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return presentation;
   const next = structuredClone(presentation);
   const commandMap = new Map((contract?.commands || []).map((c) => [c.id, c]));
@@ -218,7 +220,7 @@ export function normalizePresentation(contract, presentation, labels = {}) {
   }
 
   for (const v of next.views || []) visit(v?.root);
-  return next;
+  return alignQueryScope ? alignPresentationQueryScope(contract, next) : next;
 }
 
 /**

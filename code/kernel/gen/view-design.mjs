@@ -80,6 +80,7 @@ export function viewDirection({ contract, design } = {}) {
     ...(Object.keys(visibility).length && { visibility }),
     checks: commands.length || queries.length ? [
       '检查 480、760 像素面板及 1440 像素窗口，各身份能在首屏开始主要任务。列对齐，长值可读，横向滚动限于局部。',
+      ...(queries.length ? ['列表标题、统计、空态按查询实际可见范围命名；只有规则保证按当前人限定时才称“我的”，不要从眼前数据推断归属。并列比较的关键数值同时可见。'] : []),
       ...(commands.length ? ['用鼠标和键盘分别完成第一步，按实际读回核对结果、焦点和当前可做的下一步。'] : []),
     ] : [],
     practices: Object.entries(visualPractices)

@@ -6,7 +6,7 @@
   const mount = document.getElementById('aisep-root');
   if (!specNode || !mount) return;
   const spec = JSON.parse(specNode.textContent || '{}');
-  const { contract = {}, presentation = {}, labels = {}, lang = 'zh-CN' } = spec;
+  const { contract = {}, presentation = {}, labels = {}, lang = 'zh-CN', creatorRestrictedCommands = [] } = spec;
   const isEn = /^en(?:-|$)/iu.test(lang);
 
   const COLOR_TOKENS = {
@@ -436,6 +436,17 @@
   function findCapCommand(id) { return (ui.caps.commands || []).find((c) => c.id === id); }
   function findContractQuery(id) { return (contract.queries || []).find((q) => q.id === id); }
   function findContractCommand(id) { return (contract.commands || []).find((c) => c.id === id); }
+
+  // A positive capability for a command whose guard requires the creator is
+  // evidence about this row. Missing capability is not evidence of another owner.
+  function isProvenCreator(entity, row) {
+    if (!entity || !Number.isSafeInteger(row?._id) || !row._createdBy) return false;
+    return creatorRestrictedCommands.some(id => {
+      const command = findContractCommand(id), cap = findCapCommand(id);
+      return command?.target?.entity === entity && cap?.availability !== 'unavailable'
+        && Array.isArray(cap?.ids) && cap.ids.includes(row._id);
+    });
+  }
 
   function isCommandAvailable(cmdId, row = null) {
     if (!cmdId) return false;
@@ -1927,6 +1938,7 @@
       const allRows = rowsFor(node.query, node.filter);
       const searchQ = (ui.tableSearch.get(node.id) || '').trim().toLowerCase();
       const cols = node.columns || [];
+      const descriptionField = cols.find(c => !String(c.field).startsWith('_') && c.kind !== 'number' && c.kind !== 'badge')?.field;
       // Keep identifying, descriptive, numerical and status columns in a narrow pane.
       // Every projected field remains available in the record detail.
       const primaryFields = new Set([
@@ -2120,8 +2132,14 @@
               : isCodeLike
                 ? el('span', { class: 'dsl-code-chip', 'data-aisep-field': col.field }, display)
                 : el('span', { 'data-aisep-field': col.field, class: col.kind === 'number' || typeof raw === 'number' ? 'dsl-mono' : '' }, display);
-            const cls = [(isBadgeCell || isCodeLike) ? 'dsl-cell-nowrap' : '', secondary(col)].filter(Boolean).join(' ');
-            return applyOverrides(el('td', { class: cls || undefined }, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
+            const cls = [
+              (isBadgeCell || isCodeLike) ? 'dsl-cell-nowrap' : '', secondary(col),
+              col.field === descriptionField ? 'dsl-primary-column' : '',
+              String(col.field).startsWith('_') ? 'dsl-meta-column' : '',
+            ].filter(Boolean).join(' ');
+            const creatorMark = col.field === '_createdBy' && isProvenCreator(qDef?.entity, r)
+              ? el('span', { class: 'dsl-owner-mark' }, isEn ? 'Yours' : '我的') : null;
+            return applyOverrides(el('td', { class: cls || undefined }, [cell, creatorMark]), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
           }),
           el('td', { class: 'dsl-action-column' }, el('div', { class: 'dsl-row-actions' }, [
             ...btns,
@@ -2129,7 +2147,7 @@
           ])),
         ]);
       }) : [el('tr', {}, el('td', { colspan: cols.length + 1, style: { textAlign: 'center', color: 'var(--muted)', padding: '20px' } }, isEn ? 'No matching rows.' : '无匹配记录'))]);
-      return applyOverrides(el('div', { class: 'dsl-table-container' }, [toolbarEl, el('div', { class: 'dsl-table-wrap' }, el('table', { class: 'dsl-table' }, [thead, tbody]))]), node.id, `Table · ${node.query}`);
+      return applyOverrides(el('div', { class: 'dsl-table-container' }, [toolbarEl, el('div', { class: 'dsl-table-wrap', tabindex: '0', role: 'region', 'aria-label': isEn ? 'Scrollable records' : '可横向滚动的记录' }, el('table', { class: 'dsl-table' }, [thead, tbody]))]), node.id, `Table · ${node.query}`);
     }
 
     if (node.type === 'drawer' || node.type === 'modal') {

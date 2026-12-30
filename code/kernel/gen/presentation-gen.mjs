@@ -22,6 +22,7 @@ import {
   ALLOWED_RADII,
 } from '../dsl/presentation.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
+import { alignPresentationQueryScope } from '../dsl/query-scope.mjs';
 import { formatUiGuidance } from './guidance-prompt.mjs';
 import { deriveScopeEvidence } from './scope-evidence.mjs';
 import { applyNativePatch } from './native-patch.mjs';
@@ -63,7 +64,8 @@ const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契
 3. 依据任务选择导航、容器和布局。若输入明确包含多个子系统，可填写 subsystems 与 view.group。
 4. 行级动作须绑定真实目标；table.rowActions 若使用，必须是完整 button 节点数组。创建动作可根据业务放在合适位置。
 5. 局部修改保留无关页面、已采用样式和规则。参考实践和基底布局均可按业务及用户要求调整，不是固定模板。只返回严格 JSON，不要解释文字。
-6. 仅当已有明确依据表明整数是自当日零点起的分钟数、并适合按时分显示时，表单对应字段可用 widget:"minute-of-day"，对应查询表格列用 kind:"minute-of-day"；时分控件提交仍为原整数，1440 显示为 24:00。不要把时长、计数或无依据的整数当成时刻。`;
+6. 仅当已有明确依据表明整数是自当日零点起的分钟数、并适合按时分显示时，表单对应字段可用 widget:"minute-of-day"，对应查询表格列用 kind:"minute-of-day"；时分控件提交仍为原整数，1440 显示为 24:00。不要把时长、计数或无依据的整数当成时刻。
+7. 核对查询 where、对应角色和操作 guard 及来源，列表标题、统计、空态与操作须描述实际范围；只有规则保证按当前人限定时才称“我的”。不根据样例或当前结果推断归属。`;
 
 const PRESENTATION_PATCH_GUIDE = `你是 AISEP 原生展示层 Presentation (P) 的局部修订器。根据用户的样式/布局要求、可选的「已点选元素 selectedTarget」与当前 Presentation (P)，输出最小局部补丁 JSON（严禁重写整棵树，绝不修改业务规则绑定）：
 
@@ -124,6 +126,9 @@ function slimContractForPresentation(contract) {
       roles: q.roles,
       entity: q.entity,
       fields: q.fields,
+      ...(q.where !== undefined ? { where: q.where } : {}),
+      ...(q.sources?.length ? { sources: q.sources } : {}),
+      ...(q.impl ? { impl: q.impl } : {}),
       ...(q.input?.length ? { input: q.input } : {}),
     })),
     commands: (contract.commands || []).map((c) => ({
@@ -131,7 +136,10 @@ function slimContractForPresentation(contract) {
       roles: c.roles,
       ...(c.target ? { target: c.target } : {}),
       input: c.input || [],
+      ...(c.guard !== undefined ? { guard: c.guard } : {}),
+      ...(c.sources?.length ? { sources: c.sources } : {}),
     })),
+    ...(contract.sources?.length ? { sources: contract.sources } : {}),
   };
 }
 
@@ -776,7 +784,7 @@ export async function generateNativePresentation({
         });
         // An exact selected-target patch changes only its override. Normalizing
         // the entire old tree here can silently alter unrelated valid nodes.
-        const candidate = selectedTarget ? rawCandidate : normalizePresentation(contract, rawCandidate, labels);
+        const candidate = selectedTarget ? rawCandidate : normalizePresentation(contract, rawCandidate, labels, { alignQueryScope: false });
         const check = validatePresentation(contract, candidate);
         if (check.ok) {
           const stabilityReceipt = verifyChangeStability({ beforeContract: previous.contract, afterContract: contract,
@@ -853,7 +861,7 @@ export async function generateNativePresentation({
         }, retry, { effort: 'low', responseFormat: 'json_object' });
         const parsed = parseJsonObject(raw);
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
-        const normalized = normalizePresentation(contract, preserveOverrides(parsed, prevP), labels);
+        const normalized = normalizePresentation(contract, preserveOverrides(parsed, prevP), labels, { alignQueryScope: !prevP });
         const withOverrides = stabilizePresentationShell(
           normalized,
           contract,
@@ -909,7 +917,7 @@ export async function generateNativePresentation({
 
   let stabilityReceipt = null;
   if (previous?.contract && prevP) {
-    const fallback = stabilizePresentationShell(normalizePresentation(contract, basePresentation, labels),
+    const fallback = stabilizePresentationShell(normalizePresentation(contract, basePresentation, labels, { alignQueryScope: false }),
       contract, effectiveSubsystems, effectiveUiHints, subsystemPolicy);
     presentation = preserveUnrelatedViews(presentation, prevP, previous.contract, contract, scope, fallback, {
       request: changeContext?.text || request,
@@ -929,6 +937,7 @@ export async function generateNativePresentation({
     }
   }
 
+  if (!prevP) presentation = alignPresentationQueryScope(contract, presentation);
   const enrichedLabels = backfillLabelsFromPresentation(contract, presentation, labels);
   if (labels && typeof labels === 'object') {
     for (const [grp, entries] of Object.entries(enrichedLabels)) {

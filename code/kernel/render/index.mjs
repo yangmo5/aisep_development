@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { normalizePresentation } from '../dsl/presentation.mjs';
+import { alignQueryLabels, creatorRestrictedCommands } from '../dsl/query-scope.mjs';
 
 const nativeCss = readFileSync(new URL('./native-app.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const nativeRuntime = readFileSync(new URL('./native-runtime.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -31,7 +32,8 @@ function safeJsonScript(value) {
 export function renderPresentationHtml({ contract, presentation, labels = {}, lang = 'zh-CN' }) {
   const normalized = presentation ? normalizePresentation(contract, presentation, labels) : presentation;
   const title = normalized?.brandTitle || normalized?.views?.[0]?.title || 'AISEP Application';
-  const payload = safeJsonScript({ contract, presentation: normalized, labels, lang });
+  const payload = safeJsonScript({ contract, presentation: normalized, labels: alignQueryLabels(contract, labels), lang,
+    creatorRestrictedCommands: creatorRestrictedCommands(contract) });
   return [
     '<!doctype html>',
     `<html lang="${escapeHtml(lang)}">`,

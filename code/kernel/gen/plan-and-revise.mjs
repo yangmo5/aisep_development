@@ -259,12 +259,25 @@ export async function reviseContractForAlignment({
   const reviseHint = isRegression
     ? '\n本次改口后的业务回归检查未通过（BUSINESS_REGRESSION）。请依据 diagnostic 和原规则，仅修复破坏既有已确认行为或历史记录兼容性的规则，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
     : '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。同一对象有多个查询时先核对各自职责及合法读取路径。已有精确长度的合成输入时复用样例值，不重写长串，不从实测倒推预期。' + ordering;
-  const allowSurgicalPatch = Boolean(orchestration && !thin && active?.contract && (active.contract.entities?.length ?? 0) >= 2 && !isRegression);
+  const exactMismatch = disagreements.some(d =>
+    (typeof d.command === 'string' || typeof d.query === 'string') &&
+    Number.isSafeInteger(d.step) && d.step > 0 && Array.isArray(d.sources) && d.sources.length > 0);
+  const allowSurgicalPatch = Boolean(orchestration && !thin && active?.contract && !isRegression &&
+    ((active.contract.entities?.length ?? 0) >= 2 || exactMismatch));
+  if (allowSurgicalPatch) {
+    // The correction is relative to the candidate being verified, not the
+    // previous adopted version or the original, already-applied ruleEdits.
+    request.previous = { contract: active.contract, extern: active.extern ?? {},
+      ...(active.labels && { labels: active.labels }),
+      ...(active.design && { design: active.design }),
+      ...(active.roleContinuity && { roleContinuity: active.roleContinuity }) };
+    delete request.previousOutput;
+  }
   const interfaceRejectedHint = failure?.interfaceRejected
     ? '\n严禁修改任何实体/角色/入参/查询投影签名，仅可改 guard/where/effects/invariants/scenarios 或核对原话后返回 {"ruleEdits":[],"reason":"<依据>"}。'
     : '';
   const surgicalPrompt = allowSurgicalPatch
-    ? '你是 AISEP 契约定向对齐修订器。请对照用户原话 sources 与独立验收分歧 failure，检查 previousOutput 中的当前契约（contract）是否违背原话。\n' +
+    ? '你是 AISEP 契约定向对齐修订器。请对照用户原话 sources 与独立验收分歧 failure，检查 previous 中的当前契约（contract）是否违背原话。from 必须取当前契约的值。\n' +
       '严禁修改实体结构、角色列表、命令输入签名或查询返回列（避免 INTERFACE_CHANGED）。\n' +
       '若当前契约的规则确有漏洞，只返回精简 JSON：{"ruleEdits":[{"at":["commands"|"queries"|"invariants"|"scenarios","<id>",...],"from":<原值>,"to":<新值>}]}。\n' +
       '若你逐行核算用户原话与场景前面步骤的数值/状态后，确认当前契约完全忠实于用户原话、而独立验收的预期存在算术或状态推演失误，请返回 {"ruleEdits":[],"reason":"<一句话说明算术或业务事实依据>"}，宿主将触发黑盒验收复核。' +
@@ -278,7 +291,10 @@ export async function reviseContractForAlignment({
     const lastWasTruncated = lastErr?.code === 'OUTPUT_TRUNCATED' || lastErr?.diagnostic?.code === 'OUTPUT_TRUNCATED';
     const attemptReq = retry === 0
       ? request
-      : { ...request, ...(lastWasTruncated ? {} : { previousOutput: lastRaw }), failure: { ...failure, patchError: lastErr?.diagnostic ?? String(lastErr) } };
+      : { ...request,
+          ...(!allowSurgicalPatch && !lastWasTruncated ? { previousOutput: lastRaw } : {}),
+          failure: { ...failure, patchError: lastErr?.diagnostic ?? String(lastErr),
+            ...(allowSurgicalPatch && !lastWasTruncated ? { previousPatch: lastRaw } : {}) } };
     const attemptOpts = allowSurgicalPatch
       ? {
           effort: 'low',
@@ -294,6 +310,21 @@ export async function reviseContractForAlignment({
       if (allowSurgicalPatch && Array.isArray(parsed?.ruleEdits) && parsed.ruleEdits.length === 0) {
         return { ...active, defended: true, defenseReason: typeof parsed.reason === 'string' ? parsed.reason : '' };
       }
+      if (allowSurgicalPatch && Array.isArray(parsed?.ruleEdits)) {
+        // The checker otherwise anchors a second patch to the adopted version
+        // whenever the first draft was itself a patch. Restore state if the
+        // synchronous checker rejects this attempt.
+        const submitted = state.submitted;
+        const authoredAiDefaults = state.authoredAiDefaults;
+        try {
+          state.submitted = undefined;
+          return check(parsed, 'alignment', active);
+        } catch (error) {
+          state.submitted = submitted;
+          state.authoredAiDefaults = authoredAiDefaults;
+          throw error;
+        }
+      }
       return check(parsed, 'alignment', active);
     } catch (e) {
       if (e.syscall) throw e;
@@ -302,7 +333,7 @@ export async function reviseContractForAlignment({
   }
   const error = lastErr?.code ?? 'CONTRACT_INVALID';
   save(dir, 'alignment-failure.json', { error, failure: lastErr?.diagnostic, previousOutput: lastRaw });
-  return { error };
+  return { error, ...(lastErr?.diagnostic && { diagnostic: lastErr.diagnostic }) };
 }
 
 export async function healPreservationRegression({

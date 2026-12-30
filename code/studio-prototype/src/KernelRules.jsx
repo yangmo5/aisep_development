@@ -239,7 +239,7 @@ function RequestContext({ context }) {
           {' · '}{t('建议未单独核验', 'Suggestion not separately verified')}
           {onTraceDecision && <> {' '}
             <button type="button" className="kr-link" data-testid={`trace-decision-${item.id}`}
-              onClick={() => onTraceDecision({ ...item, kind: 'default', requestId })}>
+              onClick={() => onTraceDecision({ ...item, kind: 'default' })}>
               {t('追踪决定', 'Trace decision')}
             </button>
           </>}

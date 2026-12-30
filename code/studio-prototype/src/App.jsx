@@ -32,6 +32,8 @@ import {
   kernelProject,
   root,
   mergeProjects,
+  readShortProjectOpenings,
+  mergeProjectOpenings,
   issue,
 } from './kernel-client.mjs'
 import { isQaSearch, readProjectLink, readViewLink, withoutProjectParam } from './project-link.mjs'
@@ -174,6 +176,9 @@ export function App() {
             (row) => row?.id === requestedProjectLink.id && row.trialBackend === 'kernel',
           )
         setState((s) => mergeProjects(s, remote, { ...(allowLink ? { projectId } : { projectId: null }) }))
+        readShortProjectOpenings(remote, signal).then((openings) => {
+          if (!signal?.aborted && openings.length) setState((s) => mergeProjectOpenings(s, openings))
+        })
         if (allowLink && requestedProjectLink.present && !linkCanceled.current && !found) {
           setOpeningView(false)
           notify(

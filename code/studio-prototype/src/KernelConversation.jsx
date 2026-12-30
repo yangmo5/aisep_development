@@ -30,6 +30,8 @@ import {
 } from './provider-catalog.mjs'
 import { currentCard, answerBody, failedCardAnswers, isGenerationFailure, isQuestionOptional, issue } from './kernel-client.mjs'
 import { replyForTurn } from './kernel-conversation-reply.mjs'
+import { projectTitle } from './studio-helpers.mjs'
+import { ReplyProse } from './ReplyProse.jsx'
 import { answerValues, questionState, sameReplies, viewFailure } from './kernel-resume.mjs'
 import { renderWorkspaceSummary } from './kernel-summary.mjs'
 import { KernelPlanCard } from './KernelPlanCard.jsx'
@@ -378,76 +380,6 @@ function ThoughtCard({ turn, t, developer = false }) {
         <div className="k-thought-body">{thought.text || thought.summary}</div>
       )}
     </details>
-  )
-}
-
-function renderInlineEmphasis(text) {
-  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/gu)
-  return parts.map((seg, i) => {
-    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
-      return <strong key={i}>{seg.slice(2, -2)}</strong>
-    }
-    return seg
-  })
-}
-
-function formatJsonDiffPayload(raw) {
-  const parts = String(raw || '').split(/\s+→\s+/u)
-  const formatOne = (chunk) => {
-    const trimmed = chunk.trim()
-    if (!/^[{\[]/.test(trimmed)) return trimmed
-    try { return JSON.stringify(JSON.parse(trimmed), null, 2) } catch { return trimmed }
-  }
-  return parts.length > 1 ? parts.map(formatOne).join('\n→\n') : formatOne(raw)
-}
-
-function renderReplyBulletItem(rawLine, key) {
-  const cleaned = rawLine.replace(/^[-•*]\s+/u, '')
-  const match = /^([^:：\n]{2,80})[:：]\s*((?:(?:无|none)\s*→\s*)?[{\[][\s\S]{60,})$/iu.exec(cleaned)
-  if (!match) return <li key={key}>{renderInlineEmphasis(cleaned)}</li>
-  const [, head, payload] = match
-  const isZh = /[\p{Script=Han}]/u.test(head)
-  return (
-    <li key={key}>
-      <span>{renderInlineEmphasis(head)}</span>
-      <details className="k-reply-json">
-        <summary>{isZh ? '查看变更细节' : 'View change details'}</summary>
-        <pre>{formatJsonDiffPayload(payload)}</pre>
-      </details>
-    </li>
-  )
-}
-
-function ReplyProse({ text }) {
-  const blocks = String(text || '').trim().split(/\r?\n\s*\r?\n/u).filter(Boolean)
-  if (!blocks.length) return null
-  return (
-    <div className="reply">
-      {blocks.map((block, idx) => {
-        const lines = block.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean)
-        const bulletLines = lines.filter((l) => /^[-•*]\s+/u.test(l))
-        if (bulletLines.length === lines.length && bulletLines.length > 0) {
-          return (
-            <ul key={idx}>
-              {lines.map((l, li) => renderReplyBulletItem(l, li))}
-            </ul>
-          )
-        }
-        // Mixed intro line followed by bullet lines inside one block
-        const firstBullet = lines.findIndex((l) => /^[-•*]\s+/u.test(l))
-        if (firstBullet > 0 && lines.slice(firstBullet).every((l) => /^[-•*]\s+/u.test(l))) {
-          return (
-            <React.Fragment key={idx}>
-              <p>{renderInlineEmphasis(lines.slice(0, firstBullet).join(' '))}</p>
-              <ul>
-                {lines.slice(firstBullet).map((l, li) => renderReplyBulletItem(l, li))}
-              </ul>
-            </React.Fragment>
-          )
-        }
-        return <p key={idx}>{renderInlineEmphasis(lines.join('\n'))}</p>
-      })}
-    </div>
   )
 }
 
@@ -1531,7 +1463,7 @@ export function KernelConversation({
         <KernelProjectUnderstanding
           {...activeBlueprintPayload}
           interimUnderstanding={!activeBlueprintPayload.isHistory && flight?.requestId && model.interimUnderstanding?.requestId === flight.requestId ? model.interimUnderstanding : null}
-          projectTitle={p.title}
+          projectTitle={projectTitle(p, t)}
           turnEntries={understandingEntries}
           activeEntryKey={activeBlueprintPayload.entryKey}
           onSelectEntry={onSelectUnderstandingEntry}

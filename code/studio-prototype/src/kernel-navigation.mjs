@@ -9,6 +9,12 @@ export const workspaceGroups = [
 
 export const workspaceViews = workspaceGroups.flatMap((group) => group.views)
 
+export function deliveryHeaderLabel(version, checksPassed, t) {
+  return checksPassed
+    ? t(`随包检查通过 V${version}`, `Package checks passed V${version}`)
+    : t(`已打包 V${version}`, `Packaged V${version}`)
+}
+
 export function groupForView(view) {
   return workspaceGroups.find((group) => group.views.includes(view))?.id ?? 'prototype'
 }

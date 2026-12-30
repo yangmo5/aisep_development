@@ -1,4 +1,4 @@
-import { createProject } from './studio-helpers.mjs'
+import { createProject, needsOpeningTitle, openingTitleFromTurns } from './studio-helpers.mjs'
 import { limitProjectTitle } from '../../shared/project-title.js'
 
 export const root = '/api/projects'
@@ -45,7 +45,7 @@ export function mergeProjects(state, remote, options = {}) {
       const row = byId.get(p.remoteId)
       if (!row) return p
       byId.delete(row.id)
-      return { ...p, title: row.title, ...(row.titleSource && { titleSource: row.titleSource }), updatedAt: row.updatedAt }
+      return { ...p, title: row.title, titleSource: row.titleSource, updatedAt: row.updatedAt }
     })
   const found = [...byId.values()].map((row) => ({
     ...kernelProject(),
@@ -79,6 +79,37 @@ export function mergeProjects(state, remote, options = {}) {
     projects: fallbackList,
   }
 }
+
+// Fetch only ambiguous automatic names; the short display title is derived
+// from recorded input and cannot overwrite a rename that happened meanwhile.
+export async function readShortProjectOpenings(remote, signal, read = api) {
+  const candidates = (Array.isArray(remote) ? remote : [])
+    .filter((row) => row?.trialBackend === 'kernel' && !row.archived && needsOpeningTitle(row))
+  const results = []
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(4, candidates.length) }, async () => {
+    while (cursor < candidates.length && !signal?.aborted) {
+      const row = candidates[cursor++]
+      try {
+        const log = await read(`${base(row.id)}/conversation`, { signal })
+        if (signal?.aborted || (log.titleSource && log.titleSource !== row.titleSource) ||
+          (log.projectTitle && log.projectTitle !== row.title)) continue
+        const openingTitle = openingTitleFromTurns(log.turns)
+        if (openingTitle) results.push({ id: row.id, title: row.title, titleSource: row.titleSource, openingTitle })
+      } catch { /* Keep the saved title when the conversation is unavailable. */ }
+    }
+  }))
+  return results
+}
+
+export function mergeProjectOpenings(state, openings) {
+  const byId = new Map(openings.map((item) => [item.id, item]))
+  return { ...state, projects: state.projects.map((project) => {
+    const found = byId.get(project.remoteId)
+    return found && project.title === found.title && project.titleSource === found.titleSource
+      ? { ...project, openingTitle: found.openingTitle } : project
+  }) }
+}
 export async function archiveRemote(id, archived) {
   return api(`${root}/${encodeURIComponent(id)}/archive`, {
     method: 'PUT',
@@ -110,6 +141,7 @@ export async function readProject(id, signal) {
     kernel,
     turns: log.turns,
     title: log.projectTitle || log.prototypeTitle,
+    openingTitle: openingTitleFromTurns(log.turns),
     ...(log.titleSource && { titleSource: log.titleSource }),
   }
 }

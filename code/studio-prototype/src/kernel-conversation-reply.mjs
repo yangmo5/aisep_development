@@ -2,6 +2,7 @@ import { independentStatus } from '../../shared/independent-status.js'
 import { kernelReply } from '../../shared/studio/kernel-understanding.js'
 import { accessScopeOf, ACCESS_SCOPE_CONFLICT, recordedLabel } from './kernel-access-scope.mjs'
 import { isGenerationFailure, issue } from './kernel-client.mjs'
+import { buildProjectUnderstanding } from './project-understanding-model.mjs'
 
 // The journal stores the preview prompt at the end of result.message. The
 // workbench owns its current status, which can change after that turn.
@@ -100,6 +101,7 @@ function stripInternalCompilerNoise(text) {
 // while deriving the actionable status from the currently open version.
 function stripRecordedPreviewAdvice(text, live, developer) {
   const recordedScope = /(?:以下)?候选变化的范围尚未核实[，,]\s*请(?:在|从)右侧(?:查看|核对|试用)后决定是否采用/u.test(text)
+  if (recordedScope && developer) return String(text).trim()
   let cleaned = text
     .replace(
       /(?:以下)?候选变化的范围尚未核实[，,]\s*请(?:在|从)右侧(?:查看|核对|试用)后决定是否采用(?=[：:。！？!?\n]|$)/gu,
@@ -109,11 +111,10 @@ function stripRecordedPreviewAdvice(text, live, developer) {
   if (recordedScope && !developer) {
     // These are generated technical diffs, not business conclusions. Keep the
     // surrounding business text and scope warning; the journal is untouched.
-    const visualPlaceholder = /^\s*[-*]\s*(?:调整页面\s+[A-Za-z][\w.-]*[_:.][\w:.-]*|调整页面外壳\s+[A-Za-z][\w:.-]*[：:]\s*theme\s+具体内容\s*→\s*具体内容|调整控件\s+[A-Za-z][\w:.-]*[：:]\s*位置\s+\d+\s*→\s*\d+)\s*$/u
-    const structuredDiff = /^\s*[-*]\s*(?:调整|新增|移除|删除)(?:页面外壳|页面属性|页面|控件|角色|对象|动作|查询|约束|质量要求|场景|样式)\s+[A-Za-z][\w:.-]*[：:]\s*(?=.*\s→\s)(?=.*[\[{])/u
-    const roleFlagDiff = /^\s*[-*]\s*(?:新增|移除|删除|调整)角色\s+[A-Za-z][\w:.-]*[：:]\s*(?:无|true|false)\s*→\s*(?:无|true|false)\s*$/u
+    const internalDiff = /^\s*[-*]\s*(?:调整|新增|移除|删除)(?:页面外壳|页面属性|页面|控件|角色|对象|动作|查询|约束|质量要求|场景|样式)\s+[A-Za-z_][\w:.-]*(?:\s|[：:]|$)/u
+    const remainingDiffs = /^\s*[-*]\s*另有\s*\d+\s*项变化[，,].*$/u
     cleaned = cleaned.split(/\r?\n/u).filter((line) =>
-      !visualPlaceholder.test(line) && !structuredDiff.test(line) && !roleFlagDiff.test(line),
+      !internalDiff.test(line) && !remainingDiffs.test(line),
     ).join('\n')
     cleaned = cleaned.replace(/(以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:](?=\s*(?:\n\s*\n|$))/gu, '$1。')
     if (/^(?:以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:]\s*$/u.test(cleaned.trim())) {
@@ -121,6 +122,41 @@ function stripRecordedPreviewAdvice(text, live, developer) {
     }
   }
   return cleaned
+}
+
+// Summarise only role and viewing changes derived from this turn's own
+// version. A discarded or unlinked preview has no version to describe.
+function recordedBusinessChanges(turn, kernel, live, t) {
+  const zh = t(true, false)
+  const versions = [...(kernel?.history || []), kernel?.current].filter(Boolean)
+  const spec = live ? kernel?.preview : versions.find((item) => item.request === turn.requestId)
+  const previous = live ? kernel?.current : versions
+    .filter((item) => Number.isFinite(item.number) && item.number < spec?.number)
+    .sort((a, b) => b.number - a.number)[0]
+  if (!spec?.contract || !previous?.contract) return ''
+  const model = buildProjectUnderstanding({ spec, previous, zh, isPreview: live })
+  const readable = (value) => typeof value === 'string' && value.trim() &&
+    !/\b(?:sources|roles|effects|where|modifies)\b|[A-Za-z]+_[A-Za-z0-9_]+|[a-z][A-Z]/u.test(value)
+  const lines = model.changeStories.flatMap((story) => {
+    if (!['role', 'queryScope'].includes(story.kind)) return []
+    const name = story.actionLabel || story.queryLabel
+    const value = story.after?.text
+    if (!readable(name) || !readable(value)) return []
+    if (story.kind !== 'role') return [t(`- ${name}：${value}。`, `- ${name}: ${value}.`)]
+    const action = model.actions.find((item) => item.id === story.actionId)
+    const outcomes = (action?.rows || []).filter((row) => action.roleIds.includes(row.role) &&
+      !row.unavailable && readable(row.roleName) && readable(row.result))
+    if (outcomes.length === action?.roleIds.length && new Set(outcomes.map((row) => row.result)).size > 1) {
+      return [t(`- ${name}：${outcomes.map((row) => `${row.roleName}${row.result}`).join('；')}。`,
+        `- ${name}: ${outcomes.map((row) => `${row.roleName}: ${row.result}`).join('; ')}.`)]
+    }
+    return [t(`- ${name}的参与角色：${value}。`, `- ${name} roles: ${value}.`)]
+  }).slice(0, 3)
+  if (!lines.length) return ''
+  const roleScope = model.changeStories.some((story) => story.kind === 'queryScope')
+    ? t('查看范围按单一角色展示；多人兼有角色时，还需结合实际授权核对。', 'View scopes are shown for one role at a time; combined roles require checking actual authorization.') : ''
+  return [live ? t('预览规则：', 'Preview rules:') : t('该版本的规则：', 'Rules in this version:'),
+    ...lines, ...(roleScope ? ['', roleScope] : [])].join('\n')
 }
 
 // Old recorded replies can describe page generation as a future step even
@@ -211,6 +247,7 @@ export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote =
   const message = localizeTargetLabels(rawMessage, zh)
   if (status === 'note') {
     const livePreview = kernel?.preview?.request === requestId
+    const recordedScope = /候选变化的范围尚未核实/u.test(message)
     const rawNote = stripRecordedPreviewAdvice(message.replace(previewFooter, ''), livePreview, developer)
     const associatedVersion = [...(kernel?.history || []), kernel?.current].some((spec) =>
       spec?.request === requestId || spec?.appearances?.includes(requestId))
@@ -229,7 +266,9 @@ export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote =
       : note && livePreview
         ? t('你可以在右侧试一下，满意后点「采用」即可生效。', 'Try it on the right, and click Adopt whenever it looks good.')
         : kernelReply(turn, kernel, t, turns)
-    return [note, receipt && !note.includes(receipt) ? receipt : ''].filter(Boolean).join('\n\n')
+    const businessChanges = recordedScope && !developer
+      ? recordedBusinessChanges(turn, kernel, livePreview, t) : ''
+    return [note, businessChanges, receipt && !note.includes(receipt) ? receipt : ''].filter(Boolean).join('\n\n')
   }
   if (status === 'prototype') return prototypeReply(turn, kernel, message, t, developer)
   if (status === 'clarification' && !message) {

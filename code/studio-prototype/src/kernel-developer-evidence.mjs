@@ -173,7 +173,15 @@ export function buildDecisionTrace({ decision, spec, revision = null, runs = [],
     .filter((s) => s?.id && s.kind !== 'question' && typeof s.text === 'string' && s.text.trim())
     .map((s) => [s.id, s.text.trim()]))
   const quotes = new Set()
-  const reqId = decision.requestId ?? spec?.request ?? null
+  // The current spec's request is not evidence that an unattributed legacy
+  // decision came from that turn. An explicit decision request is still valid.
+  const sourceTurn = decision.attribution !== 'unknown' && typeof decision.sourceRef === 'string'
+    ? list(turns).find((turn) => turn?.requestId && decision.sourceRef === `${turn.requestId}/turn`)
+    : null
+  const hasRuleSource = specRefs.some((ref) => ref.sources.some((id) => sourceById.has(id)))
+  const unlinkedUnknown = !decision.requestId && !sourceTurn &&
+    (decision.attribution === 'unknown' || !hasRuleSource)
+  const reqId = unlinkedUnknown ? null : decision.requestId ?? sourceTurn?.requestId ?? spec?.request ?? null
   if (decision.attribution !== 'unknown') {
     for (const ref of specRefs) {
       for (const sid of ref.sources) {
@@ -233,11 +241,11 @@ export function buildDecisionTrace({ decision, spec, revision = null, runs = [],
   // Unattributed decisions without a request or revision never borrow an unrelated release.
   let matchingRelease = null
   let runningUrl = null
-  if (revision && revision.state !== 'preview') {
+  if (!unlinkedUnknown && revision && revision.state !== 'preview') {
     const matched = matchCurrentDelivery(releases, revision, runningReleases)
     matchingRelease = matched.packaged
     runningUrl = matched.running?.url ?? null
-  } else if (!revision && !(decision.attribution === 'unknown' && !reqId) && spec?.number != null) {
+  } else if (!revision && !unlinkedUnknown && spec?.number != null) {
     matchingRelease = list(releases).find((rel) =>
       rel &&
       rel.number === spec.number &&

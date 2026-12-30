@@ -55,11 +55,13 @@ export function useKernelProject(p, patch) {
       .then((next) => {
         if (abort.signal.aborted) return
         setData(next)
-        patch(p.id, {
+        patch(p.id, (item) => ({
+          ...item,
           previewing: !!next.kernel.preview,
-          ...(next.title && { title: next.title }),
-          ...(next.titleSource && { titleSource: next.titleSource }),
-        })
+          ...(item.title === p.title && item.titleSource === p.titleSource && next.title && { title: next.title }),
+          ...(item.title === p.title && item.titleSource === p.titleSource && next.titleSource && { titleSource: next.titleSource }),
+          ...(next.openingTitle && { openingTitle: next.openingTitle }),
+        }))
         setLoaded(loadKey)
       })
       .catch((e) => {

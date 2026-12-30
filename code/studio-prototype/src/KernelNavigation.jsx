@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, CheckCircle, Cube, GearSix, Monitor } from '@phosphor-icons/react'
 import { IconButton } from './ui.jsx'
 import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
-import { workspaceGroups } from './kernel-navigation.mjs'
+import { deliveryHeaderLabel, workspaceGroups } from './kernel-navigation.mjs'
 import { api, base } from './kernel-client.mjs'
 import { deliveryPackages } from './kernel-library.mjs'
 import { findAvailableRelease, matchCurrentDelivery } from './kernel-developer-evidence.mjs'
@@ -77,7 +77,7 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
   const effective = deliveryState ?? fetchedState
   const activeLiveApp = !kernel?.preview && effective.running?.url ? effective.running : null
   const packagedRelease = !kernel?.preview ? effective.packaged : null
-  const acceptedRelease = !kernel?.preview && Boolean(effective.accepted)
+  const checkedRelease = !kernel?.preview && Boolean(effective.accepted)
   const currentNum = kernel?.current?.number
 
   function keyboard(e, index) {
@@ -137,17 +137,15 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
               className="outline generate"
               data-testid="exported-view-delivery"
               data-release-id={packagedRelease.id || undefined}
-              data-acceptance-state={acceptedRelease ? 'passed' : 'unverified'}
+              data-acceptance-state={checkedRelease ? 'passed' : 'unverified'}
               style={exportedBadgeStyle}
               onClick={() => choose('delivery')}
-              title={acceptedRelease
-                ? t(`V${currentNum} 已打包且通过自动检查，查看交付包`, `V${currentNum} packaged and checked. View the delivery package.`)
+              title={checkedRelease
+                ? t(`V${currentNum} 已通过随包自动检查；独立验收和真人批准需另看证据。`, `V${currentNum} passed automated package checks; independent acceptance and user approval require separate evidence.`)
                 : t(`V${currentNum} 已打包（尚未通过自动检查），查看交付包`, `V${currentNum} packaged (not yet passed checks). View delivery.`)}
             >
               <CheckCircle size={15} weight="duotone" />
-              {acceptedRelease
-                ? t(`已验收 V${currentNum} · 查看交付`, `Checked V${currentNum} · Delivery`)
-                : t(`已打包 V${currentNum} · 查看交付`, `Packaged V${currentNum} · Delivery`)}
+              {deliveryHeaderLabel(currentNum, checkedRelease, t)} · {t('查看交付', 'Delivery')}
             </button>
           )}
           <button
@@ -157,7 +155,9 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
             data-export-state="exported"
             data-release-id={packagedRelease.id || undefined}
             style={!developer && !activeLiveApp?.url ? exportedBadgeStyle : { padding: '0 8px', gap: 4, height: 32, fontSize: 12.5, marginInlineStart: 2 }}
-            title={locked || t(`V${currentNum} 已打包，点击审阅或重新生成`, `V${currentNum} packaged. Review or generate again.`)}
+            title={locked || (checkedRelease
+              ? t(`V${currentNum} 已通过随包自动检查；独立验收和真人批准需另看证据。点击审阅或重新生成。`, `V${currentNum} passed automated package checks; independent acceptance and user approval require separate evidence. Review or generate again.`)
+              : t(`V${currentNum} 已打包，点击审阅或重新生成`, `V${currentNum} packaged. Review or generate again.`))}
             disabled={!!locked}
             aria-haspopup="dialog"
             onClick={review}
@@ -165,9 +165,7 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
             {!developer && !activeLiveApp?.url ? <CheckCircle size={14} weight="duotone" /> : <Cube size={14} weight="duotone" />}
             {activeLiveApp?.url || developer
               ? t('重新生成', 'Generate again')
-              : acceptedRelease
-                ? t(`已验收 V${currentNum}`, `Checked V${currentNum}`)
-                : t(`已打包 V${currentNum}`, `Packaged V${currentNum}`)}
+              : deliveryHeaderLabel(currentNum, checkedRelease, t)}
           </button>
         </>
       ) : kernel?.current ? (

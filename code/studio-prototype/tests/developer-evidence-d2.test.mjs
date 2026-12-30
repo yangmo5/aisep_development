@@ -138,6 +138,61 @@ test('trace follows the selected page, regardless of release order', () => {
   }
 })
 
+test('an unattributed decision without its own request never borrows the current revision delivery', () => {
+  const revision = { number: 5, hash: 'spec-5', pageHash: 'page-5', state: 'current' }
+  const release = { ...revision, id: 'release-5', integrity: 'verified', matches: true }
+  const spec = { number: 5, request: 'current-turn', contract: { sources: [], commands: [] } }
+  const trace = buildDecisionTrace({
+    decision: { id: 'old-unknown', attribution: 'unknown', ruleRefs: ['commands.oldRule'] },
+    spec, revision, releases: [release],
+    runs: [{ id: 'current-run', requestId: 'current-turn', status: 'completed' }],
+    runningReleases: { 'release-5': { running: true, url: 'http://127.0.0.1:4391' } },
+  })
+  assert.equal(trace.provenance.status, 'unknown')
+  assert.equal(trace.execution.status, 'unrecorded')
+  assert.equal(trace.delivery.status, 'not_exported')
+  assert.equal(trace.delivery.runningUrl, null)
+
+  const linked = buildDecisionTrace({
+    decision: { id: 'older-linked', requestId: 'old-turn', attribution: 'unknown' },
+    spec, revision, releases: [release],
+    runs: [{ id: 'old-run', requestId: 'old-turn', status: 'completed' }],
+  })
+  assert.equal(linked.execution.runId, 'old-run')
+  assert.equal(linked.delivery.releaseId, 'release-5')
+})
+
+test('a matching revision alone does not establish a delivery for an unlinked unknown decision', () => {
+  const revision = { number: 5, hash: 'spec-5', pageHash: 'page-5', state: 'current' }
+  const trace = buildDecisionTrace({
+    decision: { id: 'legacy', attribution: 'unknown' }, spec: { number: 5 }, revision,
+    releases: [{ ...revision, id: 'release-5', integrity: 'verified', matches: true }],
+  })
+  assert.equal(trace.provenance.status, 'unknown')
+  assert.equal(trace.delivery.status, 'not_exported')
+})
+
+test('missing attribution also stays unknown, while a recorded sourceRef follows its own older turn', () => {
+  const revision = { number: 5, hash: 'spec-5', pageHash: 'page-5', state: 'current' }
+  const spec = { number: 5, request: 'current', contract: { sources: [], commands: [] } }
+  const releases = [{ ...revision, id: 'release-5', integrity: 'verified', matches: true }]
+  const runs = [{ id: 'old-run', requestId: 'old-turn', status: 'completed' },
+    { id: 'current-run', requestId: 'current', status: 'completed' }]
+  const turns = [{ requestId: 'old-turn', text: '已记录的旧轮决定' },
+    { requestId: 'current', text: '另一轮用户原话' }]
+  const unknown = buildDecisionTrace({ decision: { id: 'legacy' }, spec, revision, releases, runs, turns })
+  assert.equal(unknown.provenance.status, 'unknown')
+  assert.equal(unknown.execution.status, 'unrecorded')
+  assert.equal(unknown.delivery.status, 'not_exported')
+
+  const linked = buildDecisionTrace({ decision: { id: 'older', attribution: 'recorded', sourceRef: 'old-turn/turn' },
+    spec, revision, releases, runs, turns })
+  assert.equal(linked.decision.requestId, 'old-turn')
+  assert.deepEqual(linked.provenance.quotes, ['已记录的旧轮决定'])
+  assert.equal(linked.execution.runId, 'old-run')
+  assert.equal(linked.delivery.releaseId, 'release-5')
+})
+
 test('running app and package matching stay bound to exact releaseId and never fall back to another running page', async () => {
   const { matchCurrentDelivery } = await import('../src/kernel-developer-evidence.mjs')
   const revA = { number: 2, hash: 'spec2', pageHash: 'pageA', state: 'current' }

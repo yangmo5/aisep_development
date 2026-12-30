@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, CaretDown, ChatCircleText, ClockCo
 import { label, term } from '../../shared/kernel-vocabulary.js'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
 import { actionConditionGroups, buildBusinessLayout, buildProjectUnderstanding, buildTrialReadback } from './project-understanding-model.mjs'
+import { ReplyProse } from './ReplyProse.jsx'
 import './project-understanding.css'
 
 const join = (items, en) => items.join(en ? ', ' : '、')
@@ -261,7 +262,10 @@ export function KernelProjectUnderstanding({
   pending = [], aiDefaults = [], onRevokeDefault, busy, onClose, onCite,
   observations = [], reference, projectTitle, t, en,
 }) {
-  const model = useMemo(() => buildProjectUnderstanding({ spec, previous, turnUnderstanding, isPreview, isHistory, zh: !en }), [spec, previous, turnUnderstanding, isPreview, isHistory, en])
+  const priorForTurn = turnUnderstanding?.phase === 'discussion' && !isPreview ? null : previous
+  const model = useMemo(() => buildProjectUnderstanding({ spec, previous: priorForTurn, turnUnderstanding, isPreview, isHistory, zh: !en }), [spec, priorForTurn, turnUnderstanding, isPreview, isHistory, en])
+  const versionChanges = useMemo(() => !isHistory && priorForTurn === null && previous && spec?.contract
+    ? buildProjectUnderstanding({ spec, previous, zh: !en }) : null, [isHistory, priorForTurn, previous, spec, en])
   const comparison = useMemo(() => isHistory && spec?.contract && comparisonSpec?.contract && comparisonSpec.request !== spec.request
     ? buildProjectUnderstanding({ spec: comparisonSpec, previous: spec, zh: !en }) : null, [isHistory, comparisonSpec, spec, en])
   const [role, setRole] = useState('all')
@@ -351,7 +355,7 @@ export function KernelProjectUnderstanding({
             <strong>{t('本轮进展 · 已核实业务小结', 'In progress · verified business summary')}</strong>
             {interimUnderstanding.topic && !String(interimUnderstanding.summary || '').trim().startsWith(String(interimUnderstanding.topic).trim()) && <span>{interimUnderstanding.topic}</span>}
           </div>
-          <p className="ku-turn-summary">{interimUnderstanding.summary}</p>
+          <ReplyProse className="ku-turn-summary" text={interimUnderstanding.summary} />
           {interimUnderstanding.facts?.length > 0 && (
             <div className="ku-turn-block">
               <small>{t('本轮原话', 'Current input')}</small>
@@ -369,7 +373,7 @@ export function KernelProjectUnderstanding({
           {turnCtx.missingEvidence && (
             <p className="ku-turn-missing">{t('此历史轮次缺少当时的结构化理解记录，以下仅展示已留存的依据。', 'Structured understanding was not recorded for this historical turn; only saved evidence is shown.')}</p>
           )}
-          {turnCtx.summary && <p className="ku-turn-summary">{turnCtx.summary}</p>}
+          {turnCtx.summary && <ReplyProse className="ku-turn-summary" text={turnCtx.summary} />}
           {turnCtx.facts?.length > 0 && (
             <div className="ku-turn-block">
               <small>{t('本轮用户原话与回答', 'Recorded user input & answers')}</small>
@@ -391,8 +395,9 @@ export function KernelProjectUnderstanding({
         </section>
       )}
       {comparison && !comparison.changes.length && <p className="ku-same-version">{t('与当前版本的业务规则相同', 'Business rules match the current version')}</p>}
-      {hasSpec && (comparison || !isHistory) && <ChangePanel model={comparison || model}
-        title={comparison ? t('与当前对比', 'Compared with current') : t('本轮变化', 'Changes in this round')}
+      {hasSpec && (comparison || !isHistory) && <ChangePanel model={comparison || versionChanges || model}
+        title={comparison ? t('与当前对比', 'Compared with current') : phase === 'discussion'
+          ? t('当前版本变化', 'Changes in current version') : t('本轮变化', 'Changes in this round')}
         beforeLabel={comparison ? t(`历史 V${version ?? '?'}`, `History V${version ?? '?'}`) : t('之前', 'Before')}
         afterLabel={comparison ? (comparisonIsPreview ? t('当前预览', 'Current preview') : t(`当前 V${comparison.version ?? '?'}`, `Current V${comparison.version ?? '?'}`)) : t('现在', 'Now')}
         version={comparison ? version : previous?.number}

@@ -14,6 +14,9 @@ function comparable(value) {
 
 const same = (left, right) => JSON.stringify(comparable(left)) === JSON.stringify(comparable(right))
 
+const displayName = (spec, group, id, zh) => term(spec?.labels, group, id, zh,
+  group === 'invariants' ? (zh ? '共同约束（影响待核对）' : 'Shared constraint (impact unconfirmed)') : label(id, zh))
+
 function normalizedSpec(spec) {
   const contract = spec?.contract
   if (!contract) return null
@@ -41,16 +44,16 @@ function changesBetween(spec, previous, zh) {
     for (const [id, item] of after) {
       const prior = before.get(id)
       if (!prior) {
-        result.push({ group, id, kind: 'added', parts: [], label: term(spec.labels, group, id, zh, label(id, zh)) })
+        result.push({ group, id, kind: 'added', parts: [], label: displayName(spec, group, id, zh) })
       } else if (!same(prior, item)) {
         const keys = typeof item === 'object' && typeof prior === 'object'
           ? unique([...Object.keys(prior), ...Object.keys(item)]).filter((key) => key !== 'sources' && !same(prior[key], item[key]))
           : []
-        result.push({ group, id, kind: 'changed', parts: keys, label: term(spec.labels, group, id, zh, label(id, zh)) })
+        result.push({ group, id, kind: 'changed', parts: keys, label: displayName(spec, group, id, zh) })
       }
     }
     for (const [id] of before) if (!after.has(id)) {
-      result.push({ group, id, kind: 'removed', parts: [], label: term(previous.labels, group, id, zh, label(id, zh)) })
+      result.push({ group, id, kind: 'removed', parts: [], label: displayName(previous, group, id, zh) })
     }
   }
   return result
@@ -562,8 +565,11 @@ function hasUnrepresentedCommandChange(change, spec, previous, stories, zh) {
 
 function deriveTurnTopic(turn, spec, zh) {
   const saved = turn?.understanding?.topic
-  if (typeof saved === 'string' && saved.trim()) return saved.trim()
-  const raw = turn?.result?.title || spec?.presentation?.brandTitle || spec?.design?.title || turn?.text || ''
+  const savedText = typeof saved === 'string' ? saved.trim() : ''
+  const original = (typeof turn?.text === 'string' && turn.text.trim()) ||
+    list(turn?.answers).find((answer) => typeof answer?.text === 'string' && answer.text.trim())?.text.trim() || ''
+  if (savedText && ([...savedText].length > 2 || [...original].length <= [...savedText].length)) return savedText
+  const raw = original || savedText || turn?.result?.title || spec?.presentation?.brandTitle || spec?.design?.title || ''
   const cleaned = String(raw).replace(/\s+/gu, ' ').trim()
     .replace(/^(?:我想做一个|想做一个|帮我做一个|做一个|我想做|帮我做|请帮我|请|现在|把)/u, '')
     .replace(/[。！？.!?]+$/u, '')
@@ -788,7 +794,7 @@ export function buildProjectUnderstanding({ spec: input, previous: prior, turnUn
     }
   }
   const contract = spec.contract
-  const names = (group, id) => term(spec.labels, group, id, zh, label(id, zh))
+  const names = (group, id) => displayName(spec, group, id, zh)
   const entities = contract.entities.filter((entry) => entry?.id)
   const known = new Set(entities.map((entry) => entry.id))
   const changes = changesBetween(spec, previous, zh)

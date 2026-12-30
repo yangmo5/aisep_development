@@ -51,3 +51,5 @@
 HTTP 时间是单次请求墙钟，token 是 `usage.jsonl` 已记录值，费用未知。三条分别未出现旧链路后续 `expectation` 调用；样式请求仍需一次实际 UI 生成，否决请求另付一次较小输入的语义核查。旧归档与本次基版、时间及环境不同，上表和此前旧记录不是严格配对的随机成本试验，不能将旧预期调用时间直接当作此次总耗时节省。两张表的 `Message` 均 5 条、`Profile` 均 2 条，摘要在每条前后相同；这不能代替所有角色行为的独立复验。
 
 截图索引：`veto-before.png` / `veto-after.png`；`profile-before.png` / `profile-preview-detail.png` / `profile-discarded.png`；`concise-before.png` / `concise-profile-preview.png`；P 树前后见 `concise-presentation.json`。资料预览已放弃，简洁预览未采用。试验服务结束后关闭，原始种子未启动或修改。真实模型只提供单次证据；同义词误判、自然反悔和角色界面差异仍需更多独立验证。
+
+22:20 后对简洁预览补做无模型身份对照：先在预览中切换成员、教师、班外身份并记录各自首页，然后在临时副本模拟放弃预览，再按相同身份记录当前 V5 首页。成员和教师在这两个首页的可见按钮集合一致，班外身份两次均显示访问受限；`Message` 5 条、`Profile` 2 条的原库摘要相同。教师预览页精简了发布规则，省略当前页“以前发过的留言保持原有审核状态”的说明，故不能把文字和整个预览称为完全保持。该对照没有点击业务操作、遍历其他页面或验证全部角色及数据，不能据此排除所有界面行为差异。未发新对话或生成请求、无模型调用；截图 `preview-member.png`、`preview-teacher.png`、`preview-visitor.png` 及对应 `current-*`，记录 `concise-actors.json` 和 `concise-after-actors-data.json`。简洁预览现也已在临时副本放弃，不是真人批准；服务已关闭。

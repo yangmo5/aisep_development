@@ -153,3 +153,11 @@ node 'tmp/astra-integration/board-next/start.mjs' --sha=90cac835a5dcd0c58b04807d
 
 - 从停服 `seeds/studio-v7-blocked-20261230-2145` 另克隆 `approval-v6-only-2154/studio`，固定 SHA、独立 Chrome、随机端口 `60665`。学生乙审批前页面和 `listMessages` 均有 `#1/#2/#4`、没有 `#6/#7`；教师通过 UI 仅模拟通过 `#7`，待审列表只剩 `#6`；学生乙切回并刷新后，同一 `#7` 出现在页面及查询，旧 `#2/#4` 保留。截图 `approval-v6-only-2154/01-04` 与 `events.json`。模拟审批不是真人批准，该副本已消费 `#7`，不能当演示种子；服务进程 `93524` 于 21:54:58 正常退出。再次只读核对停服展示副本，`#6/#7` 仍为 `pending`。这是 V6 对照，不是 V7 验收。
 - 固定 SHA 的 `kernel/export/server.mjs` 第 47—55 行对无 session 请求首页显示登录，除登录外的 API 返回 `SESSION_REQUIRED`；这与 fresh 实答“所有访客可直接浏览”可能冲突。本轮尚未生成独立包，此项是代码审阅风险而非实测包结果；后续应在真实包用未登录浏览器核对，不以已登录 visitor 账号替代匿名访问。
+
+### 21:50—21:55 Fresh 离线诊断包：匿名直读实测失败
+
+- 以上代码风险现已在**实际独立包**中复现。按负责人额外授权，从原本停服的 `seeds/studio-fresh` 新克隆 `fresh-qa-2150/studio`，31 文件逐字节相同、源稳定，2 个 SQLite 完整性检查通过，无 sidecar；旧种子未启动或修改。使用 Git 归档快照 `dbfba168e433c5468900b7b4fcde764138795f77` 原有 `kernel/export/index.mjs` 的 `exportApplication`，从只读的已模拟采用 V1 读取规格，按同版本 Studio 渲染器生成页面，离线构建 `fresh-qa-2150/package`。**未确认审阅的任何冲突项，未模拟 Studio 导出确认；该包仅供隔离 QA，不是正式交付或用户批准。**
+- 项目 `p_20261230_0317bb` 的业务版本 V1、契约 hash `47ac5bbf9ff4be4a23a6c12a794902f650bb49fcecdc4b8376492be650135695`、页面 hash `8fcab9e57daeac4445db022e56ba9648af2795d257fb29167334302c48d3f7ab`、release hash `bbccc2c64f5359d13a17e1fb10f5e475dee9c2107e1f0d6b92dc56c8230c2d3c` 与导出清单核对一致。无外观覆盖；不能由此证明与修复后的新版 Studio 页面一致。本机记录 `fresh-qa-2150/build-result.json`、`package/release-manifest.json` 和 `HANDOFF.md`。
+- 在单独包副本 `run-package`、独立空库与全新随机测试身份、随机端口 `56291`，Chrome 1280×800 实测：未登录打开首页只出现登录表单，匿名请求 `GET /api/q/listMessages` 得 401 `SESSION_REQUIRED`。这与该项目测试实答“所有访客可直接浏览留言”冲突，**不能称该包通过业务验收**。截图 `fresh-qa-2150/01-anonymous-login-required.png`，完整结果 `browser-result.json`。此时未使用 Studio 试用身份代替匿名请求。
+- 同一独立副本中，登录 member 通过 UI 发布新 `#1`；登录 visitor 刷新后通过 UI 看到同一条，visitor 的诊断发布请求返回 HTTP 403 `denied/ROLE`、前后查询相同。截图 `02-member-published.png`、`03-visitor-after-refresh.png`。测试数据库仅在 `run-package`，不是无账号、无业务数据的 `package` 种子；随机口令只存在测试进程内。服务和 Chrome 已退出。
+- `package` 内执行 `node tests/acceptance.mjs` 退出 0：契约 3 场景 11 步、记录为独立预期 3 场景 16 步，79 次 HTTP，4/4 包内默认质量项通过；生成与预期可能共享依据，且该检查没有覆盖匿名直读要求。报告 `package/checks/acceptance.json`。本次离线打包及验证新增模型调用 0、费用 0；原首轮真实模型成本见前文。已将种子、身份、停服状态与匿名失败明确告知负责本机启动的 Planck；它不是班级留言板 V6/V7 的包。

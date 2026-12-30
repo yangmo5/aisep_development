@@ -16,6 +16,20 @@ export function timeKey(value) {
   return value?.length === 20 ? value.slice(0, -1) + '.000Z' : value;
 }
 
+// Match the UTC time field validation without rewriting the input or stored value.
+// Only integral milliseconds are allowed: Date would otherwise silently truncate.
+function offsetTime(value, milliseconds) {
+  const valid = typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === timeKey(value);
+  if (!valid || !Number.isSafeInteger(milliseconds)) fail();
+  const result = Date.parse(value) + milliseconds;
+  if (!Number.isSafeInteger(result)) fail();
+  const date = new Date(result);
+  if (!Number.isFinite(date.getTime())) fail();
+  const iso = date.toISOString();
+  return /^\d{4}-/.test(iso) ? iso : fail();
+}
+
 // Resolve only the chosen branch, once. An inactive branch never types a text value.
 function operand(part, ctx) {
   while (part.select) part = part.select(ctx);
@@ -96,6 +110,18 @@ function bind(expr, scope, path) {
       return node(fieldType(field), ctx => ctx[outer ? 'outer' : op]?.[key] ?? null, field.type === 'time' ? 'typed' : undefined);
     }
     case 'now': arity(0); return node('string', ctx => ctx.now, 'typed');
+    case 'time.add': {
+      arity(2);
+      const instant = child(0), milliseconds = child(1, 'number');
+      if (instant.type !== 'string' || (!instant.timeKind && !instant.select)) {
+        invalid(at(0), op, '需要 time 字段、UTC 时间字面量或产生 time 的表达式。');
+      }
+      return node('string', ctx => {
+        const selected = operand(instant, ctx);
+        if (!selected.timeKind) fail();
+        return offsetTime(selected.read(ctx), milliseconds.read(ctx));
+      }, 'typed');
+    }
     case 'actor.id': arity(0); return node('string', ctx => ctx.actor.id);
     case 'actor.hasRole':
       arity(1);

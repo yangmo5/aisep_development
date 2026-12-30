@@ -2,6 +2,7 @@ import { validValue } from '../runtime/contract.mjs';
 import { systemFields } from '../runtime/expression.mjs';
 
 export const utcTimeFormat = 'YYYY-MM-DDThh:mm:ssZ 或 YYYY-MM-DDThh:mm:ss.sssZ';
+export const utcTimeArithmeticGuidance = 'rdl-k/1 的时间偏移用 ["time.add", time表达式, 毫秒数值表达式]：正数向后、负数向前，偏移必须是安全整数毫秒（1 分钟为 60000 毫秒），结果是含三位毫秒的 UTC time（如 .000Z），可直接写入 time 字段或与其他 time 比较；已有输入、历史值及其拼写不变。读取计算结果的 expect.rows 要使用结果的实际拼写。不要对 time 用数字 add/sub，不要增加需要用户填写或旧记录补齐的冗余分钟字段。根据原话将时长与间隔换算为毫秒；例如 ["eq",["input","finish"],["time.add",["input","begin"],60000]] 表示精确相差一分钟，["gte",["input","begin"],["time.add",["row","finish"],60000]] 表示不早于另一时间之后一分钟，示例数值须按实际要求替换。可选空时间先短路；非法 UTC 或超出四位年份范围的计算会失败。';
 const systemTime = systemFields.filter(field => field.type === 'time').map(field => ({ ...field, required: true }));
 
 // Called after the schema shape has passed. Use the runtime predicate to explain

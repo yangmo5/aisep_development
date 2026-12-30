@@ -1,3 +1,5 @@
+import { utcTimeArithmeticGuidance } from './contract-time.mjs';
+
 // Single source of truth for cross-agent platform invariants shared across
 // productDraft, productReview, contract, and expectation agents.
 // Keeping these platform-level facts centralized prevents upstream/downstream
@@ -24,6 +26,11 @@ export const PLATFORM_INVARIANTS = Object.freeze({
     id: 'trimText',
     agents: Object.freeze(['contract', 'expectation']),
     rule: 'rdl-k/1 支持 ["trim",字符串表达式]，返回去除两端 Unicode 空白的新值，不改变输入或已存文本。仅在原话、实答或明确暂定条件要求去空白后非空时使用；对应验收检查空串、普通及 Unicode 空白拒绝、无写入和有效文本两端空格原样保留。可选空值须先短路，不为已有文本自动增加限制。',
+  }),
+  timeArithmetic: Object.freeze({
+    id: 'timeArithmetic',
+    agents: Object.freeze(['contract']),
+    rule: utcTimeArithmeticGuidance,
   }),
   verbatimSources: Object.freeze({
     id: 'verbatimSources',

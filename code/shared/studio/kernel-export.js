@@ -163,10 +163,15 @@ export function reviewKernelExport({
   function validReview(review) {
     return review && review.version === current.number && review.hash === hash &&
       typeof review.digest === 'string' && review.digest.length > 0 && Array.isArray(review.items) &&
+      (review.confirmationScope === undefined || review.confirmationScope === 'implemented_working_version') &&
       ((review.status === 'none' && review.items.length === 0) ||
        (review.status === 'review_required' && review.items.length > 0)) &&
       review.items.every(item => item && typeof item.id === 'string' && item.id && typeof item.label === 'string') &&
-      new Set(review.items.map(item => item.id)).size === review.items.length;
+      new Set(review.items.map(item => item.id)).size === review.items.length &&
+      (review.historicalItems === undefined || (Array.isArray(review.historicalItems) &&
+        review.historicalItems.every(item => item && typeof item.id === 'string' && item.id && typeof item.label === 'string' &&
+          item.relevance?.status === 'historical_conflict') &&
+        new Set([...review.items, ...review.historicalItems].map(item => item.id)).size === review.items.length + review.historicalItems.length));
   }
   function hasBlockingRejected(review) {
     if (!review) return false;
@@ -189,9 +194,11 @@ export function reviewKernelExport({
     } else {
       const head = el('div', '', 'ke-review-head');
       head.append(el('span', tr('生成前请确认', 'CONFIRM BEFORE GENERATING'), 'ke-eyebrow'),
-        el('h3', tr('核对这些暂定事项', 'Review these provisional decisions')),
-        el('p', tr('不符合你的意思，可以返回对话修改，再重新打开审阅。',
-          'If anything is wrong, return to the conversation and change it before reopening this review.')));
+        el('h3', tr('核对当前原型和暂定事项', 'Review the prototype and provisional decisions')),
+        el('p', tr('以下是记录过的建议和决定，请对照当前原型核对。不符合你的意思，可以返回对话修改。',
+          'These are recorded suggestions and decisions. Compare them with the current prototype; return to chat to change anything incorrect.')),
+        el('p', tr('未单独核验的建议不会因确认而成为你的同意、已实现功能或验收依据。',
+          'Confirmation does not make an unverified suggestion your approval, an implemented feature, or an acceptance criterion.')));
       const list = el('ul', '', 'ke-defaults');
       for (const item of review.items) {
         const row = el('li', '', 'ke-default');
@@ -230,6 +237,10 @@ export function reviewKernelExport({
         }
         if (item.verification === 'unverified') row.append(el('p', tr('这条建议尚未单独核验。',
           'This suggestion has not been verified separately.')));
+        if (item.implementationEvidence === 'unlinked') row.append(el('p', tr('尚无规则绑定；仅凭此不能判断当前原型是否包含此项。',
+          'No rule is linked; this alone does not establish whether the prototype contains it.')));
+        else if (['declared_in_contract', 'partially_declared'].includes(item.implementationEvidence)) row.append(el('p', tr('关联规则不代表整条建议已实现，请对照原型核对。',
+          'A linked rule does not establish that the entire suggestion is implemented; check the prototype.')));
         for (const prior of item.previousSuggestions ?? []) {
           row.append(el('p', `${tr('之前的建议', 'Earlier suggestion')} ${prior.label}${prior.summary ? ` · ${prior.summary}` : ''}${prior.revocationRequested ? ` · ${tr('曾请求关闭，落实待核对', 'Close requested; implementation unconfirmed')}` : ''}`));
         }
@@ -254,9 +265,28 @@ export function reviewKernelExport({
       consent.type = 'checkbox';
       consent.dataset.testid = 'kernel-export-defaults-approval';
       consent.onchange = setReady;
-      agree.append(consent, el('span', tr('全部保留以上暂定事项，我已核对并同意按当前工作版生成应用。',
-        'Keep all provisional decisions above; I reviewed them and agree to generate from this working version.')));
+      agree.append(consent, el('span', tr('我已核对当前原型中实际存在的业务范围和暂定事项，同意按当前工作版生成应用。',
+        'I reviewed the business scope and provisional decisions actually present in the current prototype, and agree to generate from this working version.')));
       reviewSection.append(head, list, agree);
+    }
+    if (review.historicalItems?.length) {
+      const history = el('details', '', 'ke-history');
+      history.dataset.testid = 'kernel-export-historical-suggestions';
+      history.append(el('summary', tr('未带入本次应用的历史建议', 'Earlier suggestions not carried into this application')));
+      const note = el('p', tr('这些建议保留在历史中，与后来采用的业务规则不一致，不属于上面的确认范围。',
+        'These earlier suggestions conflict with later adopted rules and are not part of the confirmation above.'));
+      const list = el('ul', '', 'ke-defaults');
+      for (const item of review.historicalItems) {
+        const row = el('li', '', 'ke-default');
+        const version = item.relevance.changedVersion;
+        row.append(el('strong', item.label));
+        if (item.summary && item.summary !== item.label) row.append(el('p', item.summary));
+        if (Number.isSafeInteger(version)) row.append(el('p', tr(`自 V${version} 起采用的规则与此建议不一致。`,
+          `The rule adopted in V${version} conflicts with this earlier suggestion.`)));
+        list.append(row);
+      }
+      history.append(note, list);
+      reviewSection.append(history);
     }
     setReady();
   }
@@ -430,7 +460,8 @@ export function reviewKernelExport({
       status.textContent = tr('正在生成交付包并运行检查，请稍候…', 'Generating the delivery package and running checks…');
       const result = await confirm({ ...deliveryBase, confirmed: true,
         defaultsApproval: { confirmed: true, version: reviewed.version, hash: reviewed.hash,
-          reviewDigest: reviewed.digest, reviewedIds: reviewed.items.map(item => item.id) },
+          reviewDigest: reviewed.digest, ...(reviewed.confirmationScope && { confirmationScope: reviewed.confirmationScope }),
+          reviewedIds: reviewed.items.map(item => item.id) },
         harnessId: choice.harness, strategy: choice.strategy,
         executionMode: choice.executionMode, customPrompt: choice.customPrompt, runAcceptance: true });
       snapshot = consent = null;

@@ -121,14 +121,20 @@ export function prepareStudioDelivery({ current, versions, turns }) {
     }
   }
   const canRunNative = !hasExtern && (!executable.length || Boolean(nativeAcceptance) || basis === 'same_source');
-  const items = projectAiDefaults({ spec: current, versions, turns });
-  const blockedRejected = items
+  const projected = projectAiDefaults({ spec: current, versions, turns });
+  const historicalItems = projected.filter(item => item.relevance?.status === 'historical_conflict');
+  const items = projected.filter(item => item.relevance?.status !== 'historical_conflict');
+  const blockedRejected = projected
     .filter(item => item.implementationEvidence === 'still_present_after_revoke' && list(item.blockingRuleRefs).length > 0)
     .map(item => ({ id: item.id, label: item.label, ruleRefs: item.blockingRuleRefs }));
   const hash = digest(current.contract);
-  const review = { status: items.length ? 'review_required' : 'none', version: current.number, hash,
-    digest: digest({ version: current.number, hash, items, ...(blockedRejected.length && { blockedRejected }) }),
-    items, ...(blockedRejected.length && { blockedRejected }) };
+  // Reviewing a list of suggestions does not accept their unverified text as
+  // implemented behavior or as an independent acceptance source.
+  const confirmationScope = 'implemented_working_version';
+  const review = { status: items.length ? 'review_required' : 'none', version: current.number, hash, confirmationScope,
+    digest: digest({ version: current.number, hash, confirmationScope, items, ...(historicalItems.length && { historicalItems }),
+      ...(blockedRejected.length && { blockedRejected }) }),
+    items, ...(historicalItems.length && { historicalItems }), ...(blockedRejected.length && { blockedRejected }) };
   return { review, basis, hasExtern, canRunNative, historicalVersions, ...(nativeAcceptance && { nativeAcceptance }) };
 }
 
@@ -146,6 +152,9 @@ export function defaultsReviewAccepted(review, approval) {
   // Exclusions that alter executable behavior must be applied via a new adopted
   // working version before export; never export with excludedIds still callable.
   if (Array.isArray(approval?.excludedIds) && approval.excludedIds.length > 0) return false;
+  // Old clients may omit the field; the digest still binds them to the server's
+  // limited scope. A client must not claim a broader scope explicitly.
+  if (approval?.confirmationScope !== undefined && approval.confirmationScope !== review.confirmationScope) return false;
   if (approval?.confirmed !== true || approval.version !== review.version || approval.hash !== review.hash ||
       approval.reviewDigest !== review.digest || !Array.isArray(approval.reviewedIds)) return false;
   const ids = approval.reviewedIds;

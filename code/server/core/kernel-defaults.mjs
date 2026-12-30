@@ -3,6 +3,7 @@
 // Separates decision status (provisional/accepted/rejected/superseded),
 // structural implementation evidence in the contract, and verification status.
 import { canonicalizeRuleRef, canonicalRuleRefs, sameBusinessDecision } from '../../kernel/gen/product-review.mjs';
+import { defaultRelevance, possibleExecutableRuleRefs, resolveCanonicalRuleRef } from './kernel-default-relevance.mjs';
 
 const list = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === 'string' ? value.trim() : '';
@@ -20,7 +21,7 @@ export function resolvePresentRuleRefs(contract, ruleRefs) {
     roles: new Set(list(contract.roles).filter(r => typeof r === 'string')),
   };
   for (const raw of list(ruleRefs)) {
-    const canonical = canonicalizeRuleRef(raw);
+    const canonical = resolveCanonicalRuleRef(contract, raw);
     if (!canonical) continue;
     const dot = canonical.indexOf('.');
     const group = canonical.slice(0, dot);
@@ -45,30 +46,35 @@ function blockingExecutableRefs(item, contract, activeSharedRefs) {
   }
   const blocking = [];
   for (const raw of list(item.ruleRefs)) {
-    const canonical = canonicalizeRuleRef(raw);
-    if (!canonical) continue;
-    const dot = canonical.indexOf('.');
-    const group = canonical.slice(0, dot);
-    const id = canonical.slice(dot + 1);
-    // Shared structural declarations (entities, roles, invariants) are not standalone executable rejections.
-    if (group === 'entities' || group === 'roles' || group === 'invariants') continue;
-    if (group === 'commands') {
-      const cmd = list(contract.commands).find(c => c?.id === id);
-      if (!cmd || cmd.guard === false || !list(cmd.roles).length) continue;
-      if (actorIsDeclaredRole) {
-        // Another role's lawful permission on the same command does not conflict with rejecting scopedActor.
-        if (!cmd.roles.includes(scopedActor)) continue;
-      } else if (activeSharedRefs.has(canonical)) {
-        continue;
+    const candidates = possibleExecutableRuleRefs(contract, raw);
+    for (const canonical of candidates) {
+      const dot = canonical.indexOf('.');
+      const group = canonical.slice(0, dot);
+      const id = canonical.slice(dot + 1);
+      if (group === 'commands') {
+        const cmd = list(contract.commands).find(c => c?.id === id);
+        if (!cmd || cmd.guard === false || !list(cmd.roles).length) continue;
+        if (actorIsDeclaredRole) {
+          // Another role's lawful permission on the same command does not conflict with rejecting scopedActor.
+          if (!cmd.roles.includes(scopedActor)) continue;
+        } else if (candidates.length === 1 && activeSharedRefs.has(canonical)) {
+          continue;
+        }
+        blocking.push(canonical);
+      } else if (group === 'queries') {
+        const q = list(contract.queries).find(entry => entry?.id === id);
+        if (!q || q.where === false || !list(q.roles).length) continue;
+        if (actorIsDeclaredRole) {
+          if (!q.roles.includes(scopedActor)) continue;
+          // A shared read used to inspect an independently rejected command is
+          // not itself the rejected behavior. A decision scoped to the query
+          // alone, however, must still block when that role can execute it.
+          if (candidates.length === 1 && activeSharedRefs.has(canonical) && list(item.ruleRefs).some(ref =>
+            possibleExecutableRuleRefs(contract, ref).some(value => value.startsWith('commands.')))) continue;
+        } else if (candidates.length === 1 &&
+            (activeSharedRefs.has(canonical) || (q.entity && activeCommandEntities.has(q.entity)))) continue;
+        blocking.push(canonical);
       }
-      blocking.push(canonical);
-    } else if (group === 'queries') {
-      const q = list(contract.queries).find(entry => entry?.id === id);
-      if (!q || q.where === false || !list(q.roles).length) continue;
-      // Shared queries (used by another active suggestion or by active entity commands) are not exclusive conflicts.
-      if (activeSharedRefs.has(canonical) || (q.entity && activeCommandEntities.has(q.entity))) continue;
-      if (actorIsDeclaredRole && !q.roles.includes(scopedActor)) continue;
-      blocking.push(canonical);
     }
   }
   return [...new Set(blocking)];
@@ -76,7 +82,9 @@ function blockingExecutableRefs(item, contract, activeSharedRefs) {
 
 function classifyImplementationEvidence(item, contract, allItems = []) {
   if (!contract || typeof contract !== 'object') return { implementationEvidence: 'unknown' };
-  const refs = list(item.ruleRefs).filter(ref => typeof ref === 'string' && ref.includes('.'));
+  const refs = list(item.ruleRefs).filter(ref => typeof ref === 'string' &&
+    (canonicalizeRuleRef(ref) || resolveCanonicalRuleRef(contract, ref) ||
+      ((item.revocationRequested === true || item.decisionStatus === 'rejected') && possibleExecutableRuleRefs(contract, ref).length)));
   if (!refs.length) return { implementationEvidence: 'unlinked' };
   const present = resolvePresentRuleRefs(contract, refs);
   const explicitlyRejected = item.revocationRequested === true || item.decisionStatus === 'rejected';
@@ -87,7 +95,10 @@ function classifyImplementationEvidence(item, contract, allItems = []) {
       for (const other of allItems) {
         if (!other || other === item) continue;
         if (other.active === false || other.revocationRequested === true || other.decisionStatus === 'rejected') continue;
-        for (const r of canonicalRuleRefs(other.ruleRefs)) activeSharedRefs.add(r);
+        for (const r of canonicalRuleRefs(other.ruleRefs)) {
+          const resolved = resolveCanonicalRuleRef(contract, r);
+          if (resolved) activeSharedRefs.add(resolved);
+        }
       }
       const blocking = blockingExecutableRefs(item, contract, activeSharedRefs);
       if (blocking.length > 0) {
@@ -292,6 +303,9 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
 
   const projected = [...records.values()];
   return projected
-    .map(item => ({ ...item, ...classifyImplementationEvidence(item, spec.contract, projected) }))
+    .map(item => {
+      const relevance = defaultRelevance(item, { spec, versions, turns });
+      return { ...item, ...classifyImplementationEvidence(item, spec.contract, projected), ...(relevance && { relevance }) };
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
 }

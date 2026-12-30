@@ -371,4 +371,9 @@ for (const orchestration of [true,false]) test(`Studio ${orchestration ? 'coordi
   assert.equal(version(filename).number,1);
   const preview = trial.view().kernel.preview;
   assert.ok(preview);
+  const saved = JSON.parse(readFileSync(join(root,'conversation.json'),'utf8')).preview.at(-1)
+    .spec.verification.preservationInputAuthorityReview;
+  assert.ok(saved?.reviews.length);
+  assert.ok(saved.reviews.every(review => review.quote === words &&
+    saved.input.sources.some(source => source.id === review.source && source.text.includes(review.quote))));
 });

@@ -25,4 +25,5 @@
 
 - 定向回归：64 项通过、0 失败，覆盖 Studio 协调和直接入口、时间与角色保持、全实体重放、他人／历史行、拒绝无写入、无关颜色原话、条件回退、错误引用和候选伪造复核。运行：`cd code` 后 `node --test --test-concurrency=1 kernel/test/preservation-input-narrowing.test.mjs kernel/test/time-evolution-integration.test.mjs kernel/test/time-evolution-preservation.test.mjs kernel/test/role-preservation.test.mjs kernel/test/trial-preservation.test.mjs kernel/test/domain-guard.test.mjs kernel/test/preview-read-preservation.test.mjs kernel/test/preservation-actor-bijection-q7.test.mjs kernel/test/preservation-operation-bridge-q7.test.mjs`。其中审核答复为合成模拟，本批未请求真实模型，也未运行全量测试。
 - 最后一次真实 V7 失败候选、真实独立验收记录及哈希一致的 V6 数据库复制到本任务目录后离线重放：`comparison.aligned=false`，保留 `profileAvatarFlow` 第 1 步 `BUSINESS_REGRESSION`，独立复核调用为 0。结果见 `tmp/2026-12-30-input-authority-review-2240/real-v7-result.json`；原始浏览器记录见 `tmp/astra-integration/board-next/v7-retry-real-2219/status.md`。该真实候选把姓名无条件设为 `actor.id`，而原话要求身份已有姓名优先、缺失时才回退登录账号；不能自行假定身份编号就是账号。尚未证明真实 V7 正确或完成采用。
+- 在模拟 Studio 协调和直接入口中，另核对预览快照实际保存复核逐字引文及对应来源，两项通过；没有进行真实模型来源审查。
 - 下一步需先产生符合原话的候选，再由获授权者进行独立真实复验；模型复核效果、真实姓名属性与账号回退、旧资料保留及后续完整业务流程仍未测。先前 240 步通过只属于来源缺口修复之前的合成回放，不代表这一真实候选通过。

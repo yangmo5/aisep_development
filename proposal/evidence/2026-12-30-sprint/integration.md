@@ -171,3 +171,8 @@ node 'tmp/astra-integration/board-next/start.mjs' --sha=90cac835a5dcd0c58b04807d
 - **整体未通过：**独立未登录 Chrome 在留言存在前后均只看到登录页，真实 `GET /api/q/listMessages` 返回 HTTP 401 `SESSION_REQUIRED`，与该项目原实答“所有访客可直接浏览留言”冲突；截图 `01-anonymous-landing.png`、`06-anonymous-after-publish.png`，记录 `anonymous-after.json`。登录 visitor 成功并不证明匿名可读。Studio 自测通过不能覆盖这个反例，此包不能作为验收通过的正式交付，更不是 V7。
 - 本任务 Studio 进程 `91384` 与应用进程 `95636`、浏览器均已关闭，进程退出码 0（两个 `shutdown.json`）。试用、审阅、生成和本轮包实测新增已记录模型调用 0。测试口令没有写入命令行、日志、截图或 Git；测试数据库只在隔离副本，试用数据未迁入包。
 - 停服后另存 `seeds/studio-fresh-review-fixed-20261230-2202`（80 文件、2 SQLite 完整性检查通过）和仅供诊断的 `packages/fresh-v1-anonymous-fails-20261230-2202`（48 文件、0 数据库）；复制前后源稳定且逐字节一致，复制记录位于同级 `*-copy-result.json`。可复制启动说明为本机 `tmp/astra-integration/board-next/HANDOFF-V7-2207.md`，使用前先克隆；不要启动或修改种子。当前缺口仍是 V7 的保持检查、姓名来源与无名回退，以及 fresh 独立包的匿名访问。
+
+### 22:09—22:11 保持检查修复定向复验与停服种子核对
+
+- 明确提交 `8d914762fc7292cb2b62fb57131bff2e6ff0077c` 处理独立见证支持下旧场景命令输入收窄；归档时复用 `dbfba168` 的隔离依赖 11,568 文件，两份锁文件一致。Git 祖先关系确认 `8de50dad` 和审阅修复 `ed391473` 均为该提交祖先。只在归档快照运行 `node --test kernel/test/preservation-input-narrowing.test.mjs`，Node 子进程退出 0、6 项通过，日志 `tmp/astra-integration/board-next/preservation-input-test-2209.log`；外围 Python 向 GBK 终端打印 Unicode 勾号时发生编码错误，完整测试日志已保存并读回。测试不能证明真实 V7 业务或姓名身份属性已修复。
+- 对 `seeds/studio-v7-blocked-20261230-2145` 使用 SQLite immutable 只读核查：#2/#4 `approved`，#6/#7 `pending`，旧计分器项目存在，完整性通过且无 SQLite sidecar。另将 fresh 诊断包克隆到 `handoff-smoke-2209/bundle`，其 start API 在随机端口 53821 启动后关闭；匿名查询仍返回 401。源种子未启动或写入。最新接力说明为 `HANDOFF-V7-2207.md`，下一步需有姓名身份来源及无名回退的明确修复后，才考虑最多一次真实变更重试。

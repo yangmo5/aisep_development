@@ -1,6 +1,6 @@
 import { kernelTerms, localizedKernelLabels } from './kernel-language.mjs';
 import { buildVisualModel } from './kernel-visual-model.mjs';
-import { projectAiDefaults } from './kernel-defaults.mjs';
+import { projectAiDefaults, resolvePresentRuleRefs } from './kernel-defaults.mjs';
 import { label as fallbackLabel, term } from '../../shared/kernel-vocabulary.js';
 import { readDraftTranslations } from './dsl-translations.mjs';
 import { createTranslator } from '../../shared/i18n.js';
@@ -1775,12 +1775,26 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
       };
+      const revokeDefault = body.revokeDefault;
+      const authorizedRemovals = new Set();
+      if (revokeDefault?.id && Array.isArray(revokeDefault.ruleRefs)) {
+        const groupAliases = { C: 'commands', commands: 'commands', command: 'commands', Q: 'queries', queries: 'queries', query: 'queries', I: 'invariants', invariants: 'invariants', invariant: 'invariants' };
+        for (const rawRef of revokeDefault.ruleRefs) {
+          if (typeof rawRef !== 'string') continue;
+          const dot = rawRef.indexOf('.');
+          if (dot <= 0) continue;
+          const group = groupAliases[rawRef.slice(0, dot).trim()];
+          const refId = rawRef.slice(dot + 1).trim();
+          if (group && refId) authorizedRemovals.add(`${group}.${refId}`);
+        }
+      }
       const originals=[...new Set([text,...(resume?.priorReplies ?? []),resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
       function preserveRules(source, location) {
         const startedAt = new Date().toISOString();
         try {
           const result = preserveBusiness(previous,source,{ originals,
-            beforeExtern:externDir(previous), afterExtern:location, trialReaders:new Set(Object.keys(actors(previous))) });
+            beforeExtern:externDir(previous), afterExtern:location, trialReaders:new Set(Object.keys(actors(previous))),
+            authorizedRemovals });
           writeJsonAtomic(join(dir,'preservation.json'),result.preservation);
           trace?.ledger({ agent:'preservation-guard', kind:'preserve', status:'completed', startedAt,
             finishedAt:new Date().toISOString(), summary:`held=${result.preservation.held}, replaced=${result.preservation.replaced.length}` });
@@ -1825,7 +1839,6 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           return undefined;
         }
       }
-      const revokeDefault = body.revokeDefault;
       const measuredHistory = computeHistoryScope(current, previous, draft?.change.filename ?? file);
       const historyScope = current
         ? { ...measuredHistory, recordScope: 'trial', businessRecordsFromStore: 'unknown' }
@@ -2151,7 +2164,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             if (presentationOnly) turn.result.presentationOnly=true;
             turn.result.verification=presentVerification(next.spec.verification);
             turn.result.preview={base:basis(current), parentRequestId:head(), steps:[...previewSteps().map(entry=>entry.requestId),requestId]};
-            turn.result.message = [note, scopeReview?.message,
+            const remainingRevokedRefs = revokeDefault?.ruleRefs?.length
+              ? resolvePresentRuleRefs(contract, revokeDefault.ruleRefs)
+              : [];
+            let revocationNotice = '';
+            if (revokeDefault?.id && remainingRevokedRefs.length > 0) {
+              turn.result.revocationWarning = { id: revokeDefault.id, remainingRefs: remainingRevokedRefs };
+              revocationNotice = `注意：「${revokeDefault.label || revokeDefault.id}」关联的规则（${remainingRevokedRefs.join('、')}）在候选版本中仍然存在，尚未确认完全撤销，请核对后再决定是否采用。`;
+            }
+            turn.result.message = [note, revocationNotice, scopeReview?.message,
               '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
           }
         }

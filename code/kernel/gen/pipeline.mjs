@@ -143,8 +143,8 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
         : standardPrompt;
     return orchestration ? [turnGuidance,
       includeClarification
-        ? '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。'
-        : '方案或澄清已确认，请直接交可运行的完整业务稿（含 contract、labels、design），严禁再返回 decisions 问题卡。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
+        ? '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层按细粒度列出进入原型的可逆暂定建议 aiDefaults:[{id,label,summary,ruleRefs}]（如头像与本人改名分开列），严禁将其混入 sources。'
+        : '方案或澄清已确认，请直接交可运行的完整业务稿（含 contract、labels、design），严禁再返回 decisions 问题卡。可在顶层按细粒度列出进入原型的可逆暂定建议 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
       planGuidance, uiChoice, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
       previous && !thin && changePreservationGuidance, revokeGuidance, chosenContractPrompt].filter(Boolean).join('\n')
       : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance + uiChoice;

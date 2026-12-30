@@ -126,6 +126,9 @@ export function defaultsReviewAccepted(review, approval) {
   // Older clients may omit approval when there is nothing to review. If an
   // approval was submitted, even an empty review must match that snapshot.
   if (!review.items.length && approval === undefined) return true;
+  // Exclusions that alter executable behavior must be applied via a new adopted
+  // working version before export; never export with excludedIds still callable.
+  if (Array.isArray(approval?.excludedIds) && approval.excludedIds.length > 0) return false;
   if (approval?.confirmed !== true || approval.version !== review.version || approval.hash !== review.hash ||
       approval.reviewDigest !== review.digest || !Array.isArray(approval.reviewedIds)) return false;
   const ids = approval.reviewedIds;

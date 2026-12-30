@@ -97,3 +97,62 @@ test('a new same-id suggestion does not inherit an earlier suggestion’s close 
   assert.equal(item.revocationRequested, undefined);
   assert.equal(item.previousSuggestions[0].revocationRequested, true);
 });
+
+test('accepting one granular capability and rejecting another tracks both independently and verifies command removal', async () => {
+  const { mergeAiDefaults } = await import('../gen/contract-helpers.mjs');
+  const { normalizeAiDefaults } = await import('../gen/product-review.mjs');
+
+  const avatar = { id: 'profile.avatar', subject: 'profile.avatar', label: '更换预设头像', summary: '允许本人选择预设头像。', ruleRefs: ['commands.updateAvatar'], scope: { actor: 'owner' } };
+  const selfRename = { id: 'profile.selfRename', subject: 'profile.selfRename', label: '本人修改昵称', summary: '允许本人修改显示昵称。', ruleRefs: ['commands.renameSelf'], scope: { actor: 'owner' } };
+  const emptyCheck = { id: 'nonEmpty', label: '非空校验', summary: '拒绝空白正文。', ruleRefs: ['commands.create'] };
+
+  // 1) normalizeAiDefaults must not silently drop a 3rd active granular business default
+  const normalized = normalizeAiDefaults([avatar, selfRename, emptyCheck]);
+  assert.deepEqual(normalized.map(item => item.id), ['profile.avatar', 'profile.selfRename', 'nonEmpty']);
+
+  // 2) Rejecting selfRename keeps avatar provisional/active; later automatic re-emission of the same selfRename cannot resurrect it
+  const afterReject = mergeAiDefaults(normalized, [], selfRename);
+  assert.equal(afterReject.find(i => i.id === 'profile.avatar').active, true);
+  assert.equal(afterReject.find(i => i.id === 'profile.selfRename').active, false);
+  assert.equal(afterReject.find(i => i.id === 'profile.selfRename').decisionStatus, 'rejected');
+
+  const afterLaterRetrieval = mergeAiDefaults(afterReject, [selfRename], null);
+  assert.equal(afterLaterRetrieval.find(i => i.id === 'profile.selfRename').active, false, 'a rejected suggestion must not resurrect on later retrieval');
+  assert.equal(afterLaterRetrieval.find(i => i.id === 'profile.selfRename').decisionStatus, 'rejected');
+
+  // 3) Contract inspection distinguishes genuinely removed command vs still-present command
+  const contractWithBoth = example();
+  contractWithBoth.commands.push(
+    { ...contractWithBoth.commands[0], id: 'updateAvatar' },
+    { ...contractWithBoth.commands[0], id: 'renameSelf' },
+  );
+  const contractRemovedRename = structuredClone(contractWithBoth);
+  contractRemovedRename.commands = contractRemovedRename.commands.filter(c => c.id !== 'renameSelf');
+
+  const v1 = { number: 1, request: 'r1', contract: contractWithBoth, aiDefaults: normalized };
+  const v2StillThere = { number: 2, request: 'r2', contract: contractWithBoth, aiDefaults: afterReject };
+  const v2Removed = { number: 2, request: 'r2', contract: contractRemovedRename, aiDefaults: afterReject };
+  const historyTurns = [
+    { requestId: 'r1', initial: true, status: 'prototype', result: { aiDefaults: normalized } },
+    { requestId: 'r2', status: 'note', result: { aiDefaults: afterReject, revokedDefaults: ['profile.selfRename'], preview: { steps: ['r2'] } } },
+  ];
+
+  const badProj = projectAiDefaults({ spec: v2StillThere, versions: [v1, v2StillThere], turns: historyTurns });
+  assert.equal(badProj.find(i => i.id === 'profile.selfRename').implementationEvidence, 'still_present_after_revoke');
+  assert.equal(badProj.find(i => i.id === 'profile.avatar').decisionStatus, 'provisional');
+
+  const goodProj = projectAiDefaults({ spec: v2Removed, versions: [v1, v2Removed], turns: historyTurns });
+  assert.equal(goodProj.find(i => i.id === 'profile.selfRename').implementationEvidence, 'removed_from_contract');
+  assert.equal(goodProj.find(i => i.id === 'profile.selfRename').decisionStatus, 'rejected');
+  assert.equal(goodProj.find(i => i.id === 'profile.avatar').implementationEvidence, 'declared_in_contract');
+  assert.equal(goodProj.find(i => i.id === 'profile.avatar').decisionStatus, 'provisional');
+
+  // 4) Cosmetic appearance preview never converts a provisional decision into accepted
+  const stylePreview = projectAiDefaults({
+    spec: { ...v2Removed, request: 'r3-style', presentationOnly: true },
+    versions: [v1, v2Removed],
+    turns: [...historyTurns, { requestId: 'r3-style', status: 'note', result: { presentationOnly: true } }],
+    previewSteps: [{ requestId: 'r3-style', presentationOnly: true, spec: v2Removed }],
+  });
+  assert.equal(stylePreview.find(i => i.id === 'profile.avatar').decisionStatus, 'provisional');
+});

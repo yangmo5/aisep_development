@@ -754,6 +754,13 @@ export function KernelWorkspace({
         return res
       },
       onAppStarted: (rt) => setLiveApp(rt),
+      onExcludeDefault: model.revokeDefault ? async (defaultId) => {
+        const result = await model.revokeDefault(defaultId, owner)
+        if (result?.ok) notify?.(t('已提出排除请求，请在右侧预览确认后采用，再重新打开审阅。', 'Exclusion requested. Review and adopt the preview, then reopen export review.'))
+        else if (result?.turn?.status === 'blocked') {
+          notify?.(t('未能排除该项默认规则，请查看对话中的原因。', 'Could not exclude this default. See the conversation for details.'))
+        }
+      } : undefined,
       active: () => active.current?.kernel?.session === kernel.session &&
         active.current.kernel.current?.number === kernel.current.number &&
         active.current.kernel.working.hash === kernel.working.hash && !active.current.locked && !active.current.outstanding,

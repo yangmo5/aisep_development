@@ -427,8 +427,13 @@ export function KernelProjectUnderstanding({
       {aiDefaults.some((item) => item?.id) && <details className="ku-defaults"><summary>{t('暂定事项', 'Provisional suggestions')}<CaretDown size={14} /></summary>
         <div>{aiDefaults.filter((item) => item?.id).map((item) => <div className="ku-default" key={item.id}>
           <div><strong>{item.label || item.id}</strong>{item.summary && <p>{item.summary}</p>}
-            <p>{item.attribution === 'unknown' ? t('来源待核对', 'Source uncertain') : item.revocationRequested
-              ? t('已请求关闭，是否落实待核对', 'Close requested; implementation unconfirmed')
+            <p>{item.attribution === 'unknown' ? t('来源待核对', 'Source uncertain')
+              : item.implementationEvidence === 'still_present_after_revoke'
+                ? t('已请求关闭，是否落实待核对（关联规则仍在当前版本）', 'Close requested; implementation unconfirmed (referenced rule still present)')
+              : item.implementationEvidence === 'removed_from_contract' && (item.revocationRequested || item.active === false)
+                ? t('已请求关闭（关联规则已从契约移除）', 'Close requested (referenced rule removed from contract)')
+              : item.revocationRequested
+                ? t('已请求关闭，是否落实待核对', 'Close requested; implementation unconfirmed')
               : item.active === false ? t('记录标为关闭，是否落实待核对', 'Recorded as closed; implementation unconfirmed')
               : t('建议是否落实尚待核对', 'Whether this suggestion was implemented is unconfirmed')}
               {' · '}{t('尚未针对这条建议验证', 'This suggestion has not been verified')}</p>

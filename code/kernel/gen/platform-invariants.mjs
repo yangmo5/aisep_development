@@ -7,8 +7,8 @@ export const PLATFORM_INVARIANTS = Object.freeze({
   hostManagedAuth: Object.freeze({
     id: 'hostManagedAuth',
     agents: Object.freeze(['productDraft', 'productReview', 'contract']),
-    rule: '宿主已统一提供账号、登录、会话切换与角色身份；除非原话明确要求建设账号或人员名录管理，否则不讨论、不追问账号如何建立，也不将账号维护写入 gaps。',
-    compact: '宿主已统一提供账号、登录与角色身份，除非原话要求账号管理，否则不讨论或追问账号如何建立，聚焦业务对象本身。',
+    rule: '宿主已统一提供登录认证、会话切换与角色指派；除非原话明确要求建设账号或人员名录管理，否则不讨论、不追问账号注册或登录如何建立，也不将账号维护写入 gaps。注意：这仅指宿主认证，不限制按业务相关性设计个人资料、头像或作者署名展示（按稳定主体键关联，遵守匿名与名录限制）。',
+    compact: '宿主已负责登录与角色指派，不追问账号如何建立；这不影响按业务相关性设计资料、头像或署名展示。',
   }),
   defaultOrderById: Object.freeze({
     id: 'defaultOrderById',

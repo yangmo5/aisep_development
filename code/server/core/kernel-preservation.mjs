@@ -396,7 +396,7 @@ function hasObservableChange(rule, evidence) {
 
 // The independent pass reads the current user sources and public signatures.
 // A citation added by the rule author cannot by itself excuse a regression.
-export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set() }) {
+export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set(), authorizedRemovals = new Set() }) {
   const verification = structuredClone(after.verification);
   const scope = diffRules(before, after);
   const readScopes = readScopeChanges(scope, after.contract);
@@ -481,10 +481,12 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       ignoredFields:item.ignoredFields ?? {},preservedHistory:true}))];
   const replacedQueries = new Map();
   for (const {group, id, before:old, after:next} of scope) {
-    if (group==='invariants' && old && !next && !hasObservableChange({...old,id},evidence)) blocked(`${group}.${id}`, undefined, 'RULE_REMOVED');
+    const ruleKey = `${group}.${id}`;
+    if (group==='invariants' && old && !next && !authorizedRemovals.has(ruleKey) && !hasObservableChange({...old,id},evidence)) blocked(ruleKey, undefined, 'RULE_REMOVED');
     if (!['queries','commands'].includes(group)) continue;
-    const checks = evidence.filter(e => e.key === `${group}.${id}`);
+    const checks = evidence.filter(e => e.key === ruleKey);
     if (!next) {
+      if (authorizedRemovals.has(ruleKey)) continue;
       if (group === 'queries' && old) {
         const replacements = after.contract.queries.filter(q => q.entity === old.entity &&
           !before.contract.queries.some(pq => pq.id === q.id) &&
@@ -493,9 +495,9 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
           replacedQueries.set(id, replacements.map(q => q.id));
           continue;
         }
-        blocked(`${group}.${id}`, undefined, 'QUERY_REMOVED');
+        blocked(ruleKey, undefined, 'QUERY_REMOVED');
       }
-      blocked(`${group}.${id}`, undefined, 'RULE_REMOVED');
+      blocked(ruleKey, undefined, 'RULE_REMOVED');
     }
     const oldRoles = old?.roles ?? [];
     const positive=checks.filter(e=>e.expected.status==='ok' && (group==='commands' || e.expected.rows?.length));
@@ -905,6 +907,9 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     carried.add(key(scenario));
     let observed = observe(after, scenario, sources, verification.now, afterExtern, readScopes);
     if (!observed) {
+      if (authorizedRemovals.size && scenario.steps.some(step => authorizedRemovals.has(keyOf(step)))) {
+        continue;
+      }
       const usesRemovedRole = scenario.steps.some(step => step.actor.roles.some(role => !after.contract.roles.includes(role)));
       const usesReplacedQuery = scenario.steps.some(step => step.query && replacedQueries.has(step.query));
       if (usesRemovedRole && newContractRoles.length) {

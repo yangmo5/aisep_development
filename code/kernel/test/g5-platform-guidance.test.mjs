@@ -13,3 +13,11 @@ test('contract and independent expectation guidance describe the supported, opt-
   }
   assert.ok(Buffer.byteLength(productDraftPrompt, 'utf8') < 1800);
 });
+
+test('host auth guidance separates login management from business profile and author display', () => {
+  for (const agent of ['productDraft', 'productReview', 'contract']) {
+    const guidance = sharedPlatformGuidance(agent);
+    assert.match(guidance, /账号|登录/u);
+    assert.match(guidance, /资料|头像|署名/u);
+  }
+});

@@ -328,3 +328,326 @@ test('U4 HTTP and Chrome keep adopted, discarded, historic and review evidence a
     history: state.history[0].aiDefaults, review: review.deliveryReview, boardDefaults: boardState.current.aiDefaults,
     boardSourceHashes: sourceBefore, boardSqliteBackups: databases, pageErrors: errors }, null, 2))
 })
+
+test('same-name classmates keep avatar, draft and delete isolation, and excluding self-rename removes the command across reload', { timeout: 120_000 }, async t => {
+  const { startTrial } = await import('../../kernel/gen/change.mjs')
+  const { openKernel } = await import('../../kernel/runtime/runtime.mjs')
+
+  const temp = mkdtempDisposableSync(join(tmpdir(), 'aisep-b2-classmates-'))
+  const { outputFiles } = await build({ absWorkingDir: studio, entryPoints: ['src/main.jsx'], bundle: true,
+    outdir: 'assets', platform: 'browser', write: false, loader: { '.woff2': 'dataurl' } })
+  const assets = new Map(outputFiles.map(file => ['/assets/' + basename(file.path), file.contents]))
+  const doc = readFileSync(join(studio, 'index.html'), 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+    .replace('/src/main.jsx', '/assets/main.js')
+
+  const avatarDefault = { id: 'profile.avatar', subject: 'profile.avatar', label: '更换预设头像', summary: '允许本人选择预设头像。', ruleRefs: ['commands.updateAvatar'], scope: { actor: 'owner' } }
+  const renameDefault = { id: 'profile.selfRename', subject: 'profile.selfRename', label: '本人修改昵称', summary: '允许本人修改显示昵称。', ruleRefs: ['commands.renameSelf'], scope: { actor: 'owner' } }
+
+  const makeContract = (allowRename) => ({
+    version: 'rdl-k/1',
+    roles: ['student'],
+    entities: [
+      { id: 'Profile', fields: [
+        { id: 'displayName', type: 'text', default: '林夏' },
+        { id: 'avatar', type: 'text', default: 'initial' },
+      ] },
+      { id: 'Post', fields: [{ id: 'body', type: 'text' }] },
+    ],
+    commands: [
+      {
+        id: 'initProfile', roles: ['student'],
+        input: [{ id: 'displayName', type: 'text', required: true }, { id: 'avatar', type: 'text', required: true }],
+        guard: ['not', ['exists', 'Profile', ['eq', ['row', '_createdBy'], ['actor.id']]]],
+        effects: [{ op: 'insert', entity: 'Profile', set: { displayName: ['input', 'displayName'], avatar: ['input', 'avatar'] } }],
+        modifies: ['Profile.displayName', 'Profile.avatar'], ensures: [], sources: ['src_board'],
+      },
+      {
+        id: 'updateAvatar', roles: ['student'],
+        input: [{ id: 'id', type: 'integer', required: true }, { id: 'avatar', type: 'text', required: true }],
+        target: { entity: 'Profile', by: 'id' },
+        guard: ['eq', ['row', '_createdBy'], ['actor.id']],
+        effects: [{ op: 'update', entity: 'Profile', set: { avatar: ['input', 'avatar'] } }],
+        modifies: ['Profile.avatar'], ensures: [], sources: ['src_board'],
+      },
+      ...(allowRename ? [{
+        id: 'renameSelf', roles: ['student'],
+        input: [{ id: 'id', type: 'integer', required: true }, { id: 'displayName', type: 'text', required: true }],
+        target: { entity: 'Profile', by: 'id' },
+        guard: ['eq', ['row', '_createdBy'], ['actor.id']],
+        effects: [{ op: 'update', entity: 'Profile', set: { displayName: ['input', 'displayName'] } }],
+        modifies: ['Profile.displayName'], ensures: [], sources: ['src_board'],
+      }] : []),
+      {
+        id: 'postMessage', roles: ['student'],
+        input: [{ id: 'body', type: 'text', required: true }],
+        guard: ['gt', ['len', ['trim', ['input', 'body']]], 0],
+        effects: [{ op: 'insert', entity: 'Post', set: { body: ['input', 'body'] } }],
+        modifies: ['Post.body'], ensures: [], sources: ['src_board'],
+      },
+      {
+        id: 'deleteMessage', roles: ['student'],
+        input: [{ id: 'id', type: 'integer', required: true }],
+        target: { entity: 'Post', by: 'id' },
+        guard: ['eq', ['row', '_createdBy'], ['actor.id']],
+        effects: [{ op: 'delete', entity: 'Post' }],
+        modifies: ['Post.body'], ensures: [], sources: ['src_board'],
+      },
+    ],
+    queries: [
+      { id: 'profiles', roles: ['student'], entity: 'Profile', input: [], where: true, fields: ['_id', '_createdBy', 'displayName', 'avatar'], sources: ['src_board'] },
+      { id: 'myProfile', roles: ['student'], entity: 'Profile', input: [], where: ['eq', ['row', '_createdBy'], ['actor.id']], fields: ['_id', '_createdBy', 'displayName', 'avatar'], sources: ['src_board'] },
+      { id: 'posts', roles: ['student'], entity: 'Post', input: [], where: true, fields: ['_id', '_createdBy', 'body'], sources: ['src_board'] },
+    ],
+    invariants: [],
+    gaps: [],
+    sources: [{ id: 'src_board', text: '我想做一个轻量的留言板软件' }],
+    scenarios: [{
+      id: 'same_name_isolation', sources: ['src_board'],
+      steps: [
+        { actor: { id: 'student-1', roles: ['student'] }, command: 'initProfile', input: { displayName: '林夏', avatar: 'initial' }, expect: { status: 'ok', id: 1 } },
+        { actor: { id: 'student-2', roles: ['student'] }, command: 'initProfile', input: { displayName: '林夏', avatar: 'initial' }, expect: { status: 'ok', id: 2 } },
+        { actor: { id: 'student-1', roles: ['student'] }, command: 'postMessage', input: { body: '第一条' }, expect: { status: 'ok', id: 1 } },
+        { actor: { id: 'student-2', roles: ['student'] }, command: 'deleteMessage', input: { id: 1 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'deleteMessage' } },
+      ],
+    }],
+  })
+
+  const makePageHtml = (allowRename) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>班级留言板</title></head><body><main>
+<h1>班级留言板</h1>
+<form id="postForm" data-aisep-command="postMessage">
+  <input id="postBody" name="body" data-aisep-input="body" placeholder="写一句留言">
+  <button id="postSubmit" type="submit">发布</button>
+</form>
+<div id="avatarControls">
+  <button id="avatarLeaf" type="button" data-avatar="leaf">换头像：新叶</button>
+  <button id="avatarPlanet" type="button" data-avatar="planet">换头像：星环</button>
+</div>
+${allowRename ? '<form id="renameForm" data-aisep-command="renameSelf"><input id="newName" name="displayName"><button id="renameBtn" type="submit">改名</button></form>' : '<p id="renameDisabled">昵称由学校统一管理</p>'}
+<p id="statusText"></p>
+<ul id="feed" data-aisep-query="posts"></ul>
+<script>
+async function refresh() {
+  const [profRes, postRes] = await Promise.all([aisep.query('profiles'), aisep.query('posts')]);
+  const byActor = new Map((profRes.rows || []).map(p => [p._createdBy, p]));
+  const ul = document.getElementById('feed');
+  ul.replaceChildren(...(postRes.rows || []).map(row => {
+    const p = byActor.get(row._createdBy) || { displayName: row._createdBy, avatar: 'initial' };
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'Post';
+    li.dataset.aisepId = String(row._id);
+    li.dataset.author = row._createdBy;
+    li.dataset.avatar = p.avatar;
+    const txt = document.createElement('span');
+    txt.textContent = p.displayName + '[' + p.avatar + ']: ' + row.body;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del-btn';
+    del.textContent = '删除';
+    del.onclick = async () => {
+      try {
+        await aisep.command('deleteMessage', { id: row._id });
+        document.getElementById('statusText').textContent = 'DELETED';
+        await refresh();
+      } catch (err) {
+        document.getElementById('statusText').textContent = err.code || 'DENIED';
+      }
+    };
+    li.append(txt, del);
+    return li;
+  }));
+}
+async function ensureMyProfile() {
+  const profRes = await aisep.query('myProfile');
+  return (profRes.rows || [])[0] || null;
+}
+document.getElementById('postForm').onsubmit = async e => {
+  e.preventDefault();
+  const body = document.getElementById('postBody').value;
+  await aisep.command('postMessage', { body });
+  document.getElementById('postBody').value = '';
+  document.getElementById('statusText').textContent = 'POSTED';
+  await refresh();
+};
+for (const btn of document.querySelectorAll('#avatarControls button')) {
+  btn.onclick = async () => {
+    const mine = await ensureMyProfile();
+    if (!mine) return;
+    await aisep.command('updateAvatar', { id: mine._id, avatar: btn.dataset.avatar });
+    document.getElementById('statusText').textContent = 'AVATAR:' + btn.dataset.avatar;
+    await refresh();
+  };
+}
+const rf = document.getElementById('renameForm');
+if (rf) rf.onsubmit = async e => {
+  e.preventDefault();
+  const mine = await ensureMyProfile();
+  if (!mine) return;
+  await aisep.command('renameSelf', { id: mine._id, displayName: document.getElementById('newName').value });
+  await refresh();
+};
+refresh();
+</script></main></body></html>`
+
+  const calls = []
+  const modelClient = {
+    async chat(messages) {
+      const data = JSON.parse(messages.at(-1).content)
+      calls.push({ keys: Object.keys(data), failure: data.failure })
+      if (data.sources) {
+        return {
+          content: JSON.stringify({
+            actors: { s1: { roles: ['student'] }, s2: { roles: ['student'] } },
+            scenarios: [{
+              id: 'same_name_isolation',
+              sources: [data.sources[0].id],
+              steps: [
+                { actor: 's1', command: 'initProfile', input: { displayName: '林夏', avatar: 'initial' }, expect: { id: 1 } },
+                { actor: 's2', command: 'initProfile', input: { displayName: '林夏', avatar: 'initial' }, expect: { id: 2 } },
+                { actor: 's1', command: 'postMessage', input: { body: '第一条' }, expect: { id: 1 } },
+                { actor: 's1', query: 'posts', expect: { rows: [{ _id: 1, _createdBy: 's1', body: '第一条' }] } },
+                { actor: 's2', command: 'deleteMessage', input: { id: 1 }, expect: { reject: 'GUARD' } },
+              ],
+            }],
+          }),
+          usage: { total_tokens: 1 },
+        }
+      }
+      if (data.direction || data.request || data.previousHtml || data.currentHtml || (data.contract && !data.previous && !data.brief)) {
+        return { content: makePageHtml(false), usage: { total_tokens: 1 } }
+      }
+      const nextContract = makeContract(false)
+      if (data.text) nextContract.sources.push({ id: 'src_revoke', text: data.text })
+      return { content: JSON.stringify({ contract: nextContract, aiDefaults: [avatarDefault, { ...renameDefault, active: false }] }), usage: { total_tokens: 1 } }
+    },
+  }
+
+  const app = studioKernel({
+    options: { dataRoot: temp.path, engine: 'v2', loadEnv: false, env: {}, newTrialBackend: 'kernel', kernelAuthoring: 'rdl', enableTitleGeneration: false, port: 0 },
+    modelClient,
+  })
+  const server = createServer((req, res) => app.handler(req, res, () => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(doc)
+    if (assets.has(path)) return res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }).end(assets.get(path))
+    res.writeHead(path === '/favicon.ico' ? 204 : 404).end()
+  }))
+  server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  let browser
+  t.after(async () => { await browser?.close(); await app.close(); await new Promise(done => server.close(done)); temp.remove() })
+  const origin = `http://127.0.0.1:${server.address().port}`
+
+  const created = await postJson(origin + '/api/projects', { title: '同名同学资料与排除验收' }).then(r => r.json())
+  const pid = created.project.id, endpoint = `${origin}/api/projects/${pid}/requirement-space`
+  const kdir = join(temp.path, 'projects', pid, 'kernel'), kfile = join(kdir, 'working.sqlite')
+  mkdirSync(kdir, { recursive: true })
+  const v1Contract = makeContract(true)
+  const db = openKernel(v1Contract, { filename: kfile })
+  assert.equal(db.command('initProfile', { id: 'student-1', roles: ['student'] }, { displayName: '林夏', avatar: 'initial' }).status, 'ok')
+  assert.equal(db.command('initProfile', { id: 'student-2', roles: ['student'] }, { displayName: '林夏', avatar: 'initial' }).status, 'ok')
+  db.close()
+  startTrial(kfile, { contract: v1Contract, html: makePageHtml(true), aiDefaults: [avatarDefault, renameDefault] })
+  writeFileSync(join(kdir, 'conversation.json'), JSON.stringify({
+    authoring: 'rdl',
+    turns: [{
+      requestId: 'r1-board', initial: true, intent: 'requirements', status: 'prototype',
+      text: '我想做一个轻量的留言板软件',
+      result: { title: '班级留言板', aiDefaults: [avatarDefault, renameDefault] },
+    }],
+  }, null, 2))
+
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block' })
+  await context.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort())
+  const page = await context.newPage(), errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  page.setDefaultTimeout(15_000)
+
+  await page.goto(`${origin}/?project=${pid}`)
+  const frame = page.frameLocator('iframe[data-kernel-frame]')
+  await frame.locator('#postBody').waitFor()
+  const switchActor = async (actorId) => {
+    const cur = await page.getByTestId('kernel-actor').inputValue()
+    if (cur === actorId) return
+    await page.locator('.k-people > button').click()
+    const idx = actorId === 'student-1' ? 0 : 1
+    await page.locator('.k-people .dropdown button').nth(idx).click()
+    await page.waitForFunction(expected => document.querySelector('[data-testid="kernel-actor"]')?.value === expected, actorId)
+  }
+
+  // Student A posts M1
+  await switchActor('student-1')
+  await frame.locator('#postBody').fill('甲的旧留言')
+  await frame.locator('#postSubmit').click()
+  await frame.locator('#feed li').filter({ hasText: '甲的旧留言' }).waitFor()
+
+  // Student B posts M2 and keeps an unsent draft
+  await switchActor('student-2')
+  await frame.locator('#postBody').fill('乙的留言')
+  await frame.locator('#postSubmit').click()
+  await frame.locator('#feed li').filter({ hasText: '乙的留言' }).waitFor()
+  await frame.locator('#postBody').fill('乙未发送的草稿')
+
+  // Student A changes avatar -> M1 reflects updated avatar; Student B's avatar, draft, and delete boundary stay intact
+  await switchActor('student-1')
+  await frame.locator('#avatarLeaf').click()
+  await frame.locator('#feed li[data-author="student-1"][data-avatar="leaf"]').waitFor()
+  assert.equal(await frame.locator('#feed li[data-author="student-2"]').getAttribute('data-avatar'), 'initial')
+
+  await switchActor('student-2')
+  assert.equal(await frame.locator('#postBody').inputValue(), '乙未发送的草稿')
+  assert.equal(await frame.locator('#feed li[data-author="student-2"]').getAttribute('data-avatar'), 'initial')
+  // Student B tries to delete Student A's post -> GUARD denied, post preserved!
+  await frame.locator('#feed li[data-author="student-1"] button.del-btn').click()
+  await frame.locator('#statusText').getByText('GUARD', { exact: true }).waitFor()
+  assert.equal(await frame.locator('#feed li[data-author="student-1"]').count(), 1)
+  // Student B deletes own post -> succeeds
+  await frame.locator('#feed li[data-author="student-2"] button.del-btn').click()
+  await frame.locator('#statusText').getByText('DELETED', { exact: true }).waitFor()
+  assert.equal(await frame.locator('#feed li[data-author="student-2"]').count(), 0)
+
+  // Open delivery review -> exclude ONLY `profile.selfRename` -> adopt real preview V2
+  await page.getByRole('button', { name: '生成应用', exact: true }).click()
+  const dialog = page.getByTestId('kernel-export-review')
+  await dialog.getByText('本人修改昵称', { exact: true }).waitFor()
+  assert.equal(await dialog.getByTestId('kernel-export-defaults-approval').isChecked(), false)
+  await dialog.getByTestId('ke-exclude-default-profile.selfRename').click()
+  await page.getByTestId('kernel-adopt').waitFor({ timeout: 20_000 })
+  await page.getByTestId('kernel-adopt').click()
+  await page.getByTestId('kernel-adopt').waitFor({ state: 'hidden' })
+
+  // Verify V2: renameSelf is genuinely NOT callable in Kernel while updateAvatar STILL works!
+  const wbV2 = (await (await fetch(endpoint + '/workbench')).json()).kernel
+  assert.equal(wbV2.current.number, 2)
+  assert.equal(wbV2.current.aiDefaults.find(i => i.id === 'profile.selfRename').implementationEvidence, 'removed_from_contract')
+  assert.equal(wbV2.current.aiDefaults.find(i => i.id === 'profile.selfRename').decisionStatus, 'rejected')
+  assert.equal(wbV2.current.aiDefaults.find(i => i.id === 'profile.avatar').implementationEvidence, 'declared_in_contract')
+  const deniedRenameRes = await postJson(endpoint + '/kernel', {
+    method: 'command', session: wbV2.session, actor: 'student-1', id: 'renameSelf', input: { id: 1, displayName: '非法改名' },
+  })
+  const deniedRename = await deniedRenameRes.json()
+  assert.notEqual(deniedRename.status, 'ok', `excluded renameSelf command must not succeed in V2, got ${JSON.stringify(deniedRename)}`)
+  assert.ok(deniedRename.code || deniedRename.error, 'Kernel must report explicit error code when calling excluded command')
+
+  // Student A can STILL change avatar to planet!
+  await switchActor('student-1')
+  await frame.locator('#renameDisabled').waitFor()
+  await frame.locator('#avatarPlanet').click()
+  await frame.locator('#feed li[data-author="student-1"][data-avatar="planet"]').waitFor()
+
+  // Reload and re-verify persisted avatar, isolation, and unavailability of renameSelf
+  await page.reload()
+  await frame.locator('#feed li[data-author="student-1"][data-avatar="planet"]').waitFor()
+  assert.match(await frame.locator('#feed li[data-author="student-1"]').innerText(), /林夏\[planet\]: 甲的旧留言/u)
+  await switchActor('student-2')
+  await frame.locator('#feed li[data-author="student-1"] button.del-btn').click()
+  await frame.locator('#statusText').getByText('GUARD', { exact: true }).waitFor()
+  assert.equal(await frame.locator('#feed li[data-author="student-1"]').count(), 1)
+  const wbReload = (await (await fetch(endpoint + '/workbench')).json()).kernel
+  const deniedAfterReload = await postJson(endpoint + '/kernel', {
+    method: 'command', session: wbReload.session, actor: 'student-1', id: 'renameSelf', input: { id: 1, displayName: '重载改名' },
+  }).then(r => r.json())
+  assert.notEqual(deniedAfterReload.status, 'ok', `excluded renameSelf command must stay unavailable after reload, got ${JSON.stringify(deniedAfterReload)}`)
+  assert.deepEqual(errors, [])
+  t.diagnostic(`Chrome ${browser.version()} · Batch 2 same-name classmate avatar/draft/delete/exclude/reload verified`)
+})

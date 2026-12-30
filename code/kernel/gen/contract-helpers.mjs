@@ -330,24 +330,45 @@ export function missingTargetProjections(contract) {
   return missing;
 }
 
+function sameSuggestionContent(a, b) {
+  if (!a || !b) return false;
+  return a.label === b.label && a.summary === b.summary &&
+    JSON.stringify(a.ruleRefs ?? []) === JSON.stringify(b.ruleRefs ?? []);
+}
+
 export function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault) {
   const byId = new Map();
-  for (const item of normalizeAiDefaults(previousDefaults, { limit: 16 })) {
+  for (const item of normalizeAiDefaults(previousDefaults, { limit: 32 })) {
     byId.set(item.id.toLowerCase(), { ...item });
   }
-  for (const item of normalizeAiDefaults(authoredDefaults, { limit: 16 })) {
-    byId.set(item.id.toLowerCase(), { ...item });
+  for (const item of normalizeAiDefaults(authoredDefaults, { limit: 32 })) {
+    const key = item.id.toLowerCase();
+    const existing = byId.get(key);
+    // Once a user explicitly rejected a suggestion, a later automatic retrieval
+    // emitting the same suggestion must never resurrect it without explicit user acceptance.
+    const wasRejected = existing && (existing.active === false || existing.decisionStatus === 'rejected');
+    const explicitlyReaccepted = item.origin === 'user' && item.decisionStatus === 'accepted';
+    if (wasRejected && sameSuggestionContent(existing, item) && !explicitlyReaccepted) {
+      byId.set(key, { ...existing, active: false, decisionStatus: 'rejected' });
+      continue;
+    }
+    byId.set(key, { ...item });
   }
   if (revokeDefault?.id) {
     const key = String(revokeDefault.id).trim().toLowerCase();
     const existing = byId.get(key);
-    if (existing) existing.active = false;
-    else if (typeof revokeDefault.id === 'string' && revokeDefault.id.trim()) {
+    if (existing) {
+      existing.active = false;
+      existing.decisionStatus = 'rejected';
+    } else if (typeof revokeDefault.id === 'string' && revokeDefault.id.trim()) {
       const normalized = normalizeAiDefaults([{
         id: revokeDefault.id,
         label: revokeDefault.label || revokeDefault.id,
         summary: revokeDefault.summary || revokeDefault.label || revokeDefault.id,
         ruleRefs: revokeDefault.ruleRefs ?? [],
+        ...(revokeDefault.subject && { subject: revokeDefault.subject }),
+        ...(revokeDefault.scope && { scope: revokeDefault.scope }),
+        decisionStatus: 'rejected',
         active: false,
       }], { limit: 1 });
       if (normalized[0]) byId.set(key, normalized[0]);

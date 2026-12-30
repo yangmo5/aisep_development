@@ -5,6 +5,7 @@ import { understanding } from './kernel-understanding.js';
 // and items; closing, errors and a changed snapshot discard any consent.
 export function reviewKernelExport({
   kernel, hash, tr, trigger, requestReview, confirm, deliveryAction, onAppStarted,
+  onExcludeDefault,
   harnesses = [], active, developer = false, renderUnderstanding = understanding,
   blockedMessage = '', blockedQuotes = [],
 }) {
@@ -190,14 +191,31 @@ export function reviewKernelExport({
         const row = el('li', '', 'ke-default');
         const name = el('div', '', 'ke-default-name');
         name.append(el('strong', item.label));
-        if (item.attribution === 'unknown' || item.applicability === 'unknown' || item.active === false || item.revocationRequested) {
+        if (item.implementationEvidence === 'removed_from_contract' && (item.revocationRequested || item.active === false)) {
+          name.append(el('span', tr('已排除（契约已移除）', 'Excluded (removed from contract)'), 'ke-tag'));
+        } else if (item.attribution === 'unknown' || item.applicability === 'unknown' || item.active === false || item.revocationRequested) {
           name.append(el('span', item.attribution === 'unknown'
             ? tr('来源待核对', 'Source uncertain') : item.revocationRequested
               ? tr('关闭请求待核对', 'Close request unconfirmed')
               : tr('是否适用待核对', 'Applicability uncertain'), 'ke-uncertain'));
         } else name.append(el('span', tr('暂定', 'Provisional'), 'ke-tag'));
+        if (typeof onExcludeDefault === 'function' && item.active !== false && !item.revocationRequested && item.reversible !== false) {
+          const excludeBtn = button(tr('排除此项', 'Exclude item'), 'ke-exclude-btn');
+          excludeBtn.dataset.testid = `ke-exclude-default-${item.id}`;
+          excludeBtn.title = tr('返回对话生成变更预览以移除此项能力，采用后再重新审阅', 'Return to chat and create a change preview to remove this item before regenerating');
+          excludeBtn.onclick = () => {
+            if (building) return;
+            close();
+            onExcludeDefault(item.id);
+          };
+          name.append(excludeBtn);
+        }
         row.append(name);
         if (item.summary && item.summary !== item.label) row.append(el('p', item.summary));
+        if (item.implementationEvidence === 'still_present_after_revoke' && item.remainingRuleRefs?.length) {
+          row.append(el('p', tr(`关联规则仍在当前版本中（${item.remainingRuleRefs.join('、')}），请确认是否需要继续移除。`,
+            `Referenced rules still exist in this version (${item.remainingRuleRefs.join(', ')}); confirm whether to remove them.`)));
+        }
         if (item.verification === 'unverified') row.append(el('p', tr('这条建议尚未单独核验。',
           'This suggestion has not been verified separately.')));
         for (const prior of item.previousSuggestions ?? []) {
@@ -210,8 +228,8 @@ export function reviewKernelExport({
       consent.type = 'checkbox';
       consent.dataset.testid = 'kernel-export-defaults-approval';
       consent.onchange = setReady;
-      agree.append(consent, el('span', tr('我已核对以上事项，同意按当前工作版生成应用。',
-        'I reviewed these decisions and agree to generate from this working version.')));
+      agree.append(consent, el('span', tr('全部保留以上暂定事项，我已核对并同意按当前工作版生成应用。',
+        'Keep all provisional decisions above; I reviewed them and agree to generate from this working version.')));
       reviewSection.append(head, list, agree);
     }
     setReady();

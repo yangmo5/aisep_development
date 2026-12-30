@@ -193,6 +193,8 @@ function buildModuleCoverage(pack, workflow) {
       active: Boolean(uiHints.patternId || uiHints.themePreset || uiGuidelines.length || uiPatterns.length),
       count: uiGuidelines.length + uiPatterns.length + (uiHints.patternId ? 1 : 0),
       patternId: uiHints.patternId ?? null,
+      layoutMode: uiHints.layoutMode ?? (uiHints.preservedLayout ? 'user-preserved' : 'suggested'),
+      ...(uiHints.preservedLayout ? { preservedLayout: uiHints.preservedLayout } : {}),
       lockShell: uiHints.lockShell === true,
       themePreset: uiHints.themePreset ?? null,
       accent: uiHints.accent ?? null,

@@ -1,7 +1,7 @@
-// Composable Desktop UI Pattern Library (L^(v) visual shell baselines)
+// Composable Desktop UI Pattern Library (L^(v) advisory visual shell references)
 // Synchronously verifies manifest.json SHA-256 hashes at load time.
-// Deterministically selects a commercial desktop shell from formal metrics M,
-// while strictly honoring L1 user-explicit style preferences (lockShell = false).
+// Ranks desktop layout references by task, action frequency, read/write scope, and constraints,
+// keeping suggestions advisory (lockShell = false) and separating user-preserved layout preferences.
 
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -73,8 +73,12 @@ const EXPLICIT_STYLE_PATTERNS = [
 const EXPLICIT_SUBSYSTEM_RE = /子系统|【子系统|\bsubsystems?\b/iu;
 const LIVE_CONSOLE_TEXT_RE = /计分|记分|计数器|计时器|秒表|实时加分|按钮加分|打比赛|操作台|\b(?:scoreboard|scorekeeper|counter|timer|stopwatch|live\s+console)\b/iu;
 const REVIEW_WORKFLOW_TEXT_RE = /审批|审核|复核|质检|盲审|双盲|盲检|仲裁|评委|评审|驳回|退回|升级处理|多级审批|会签|\b(?:approvals?|review\s+workflow|blind\s+(?:review|inspection)|independent\s+reviews?|arbitration|escalat(?:e|ion)|multi[- ]?stage\s+review)\b/iu;
+const OPERATIONAL_CONSOLE_TEXT_RE = /控制台|调度|值班|工位|在线\/离线|切换.{0,6}状态|\b(?:dispatch|console|station|toggle\s+status|online\/offline)\b/iu;
+const SCHEDULE_BOOKING_TEXT_RE = /预约|预订|排期|排班|时间段|时段|间隔\s*\d+|\b(?:bookings?|schedules?|time\s*slots?|appointments?|reservations?)\b/iu;
+const SPATIAL_CANVAS_TEXT_RE = /平面图|货架.{0,10}拖|拖(?:动|拽).{0,8}(?:位置|平面|画布|货架)|坐标|画布|空间排布|不能重叠|防重叠|\b(?:floorplan|canvas|spatial|drag\s+(?:and\s+drop|position)|coordinates?|non[- ]?overlapping)\b/iu;
 const MULTI_ROLE_TEXT_RE = /不同角色|多角色|两名|双人|主管|经理|审批人|审核人|复核人|质检员|管理员|申请人|提交人|采购员|仓管|财务|评委|裁判|操作员|\b(?:multi[- ]?role|roles?|reviewers?|approvers?|inspectors?|supervisors?|managers?|admins?|requesters?|operators?)\b/iu;
 const STATEFUL_TEXT_RE = /状态|流转|待审批|待审核|待复核|待处理|已通过|已驳回|已完成|终态|锁定|开启|关闭|启用|停用|\b(?:status|states?|transitions?|workflow|lifecycle|pending|approved|rejected|locked|terminal)\b/iu;
+const NEGATED_STYLE_CHANGE_RE = /(?:不要|别|不|无需|保持原)(?:改|变|动|换).{0,6}(?:界面风格|风格|样式|主题|配色|布局)|\b(?:keep\s+(?:the\s+)?(?:existing|current)\s+(?:style|theme|layout)|do\s+not\s+change\s+(?:the\s+)?(?:style|theme|layout))\b/iu;
 const SUBSYSTEM_DOMAIN_GROUPS = [
   /供应商|\bsuppliers?\b/iu,
   /采购|\bprocurements?|purchase\s+(?:orders?|requests?)\b/iu,
@@ -89,15 +93,71 @@ const list = (v) => (Array.isArray(v) ? v : []);
 
 export function detectExplicitUserStyle(text = '', design = null) {
   const input = String(text ?? '').normalize('NFKC');
+  const positiveText = input.replace(NEGATED_STYLE_CHANGE_RE, ' ');
   const signals = [];
   if (design?.explicitStyle === true) signals.push('design-explicit-flag');
+  if (design?.preservedLayout && typeof design.preservedLayout === 'object' && Object.keys(design.preservedLayout).length > 0) {
+    signals.push('design-preserved-layout');
+  }
   for (const [label, re] of EXPLICIT_STYLE_PATTERNS) {
-    if (re.test(input)) signals.push(label);
+    if (re.test(positiveText)) signals.push(label);
   }
   return {
     userExplicitStyle: signals.length > 0,
     explicitStyleSignals: signals,
   };
+}
+
+export function extractExplicitLayoutPreferences(text = '', design = null) {
+  const input = String(text ?? '').normalize('NFKC').replace(NEGATED_STYLE_CHANGE_RE, ' ');
+  const prefs = {};
+
+  const fromDesign = design?.preservedLayout && typeof design.preservedLayout === 'object' ? design.preservedLayout : null;
+  if (fromDesign) {
+    if (ALLOWED_NAVIGATION.has(fromDesign.navigation)) prefs.navigation = fromDesign.navigation;
+    if (ALLOWED_PRESETS.has(fromDesign.themePreset)) prefs.themePreset = fromDesign.themePreset;
+    if (ALLOWED_ACCENTS.has(fromDesign.accent)) prefs.accent = fromDesign.accent;
+    if (ALLOWED_DENSITIES.has(fromDesign.density)) prefs.density = fromDesign.density;
+    if (ALLOWED_RADII.has(fromDesign.radius)) prefs.radius = fromDesign.radius;
+  }
+
+  // Navigation preference
+  if (/(?:顶部导航|顶部标签|顶部\s*tab|\btop[- ]tabs?\s*nav(?:igation)?\b)/iu.test(input)) {
+    prefs.navigation = 'top-tabs';
+  } else if (/(?:单页布局|单页模式|(?:不要|不用|去掉|取消|隐藏).{0,6}(?:侧边栏|左侧栏|左侧导航)|\bsingle[- ]page\s+layout\b)/iu.test(input)) {
+    prefs.navigation = 'single';
+  } else if (/(?:侧边栏导航|左侧导航|\bsidebar\s+nav(?:igation)?\b)/iu.test(input)) {
+    prefs.navigation = 'sidebar';
+  }
+
+  // Theme preset preference
+  if (/(?:社论风|杂志风|报刊风|\beditorial\s+(?:theme|style)\b)/iu.test(input)) {
+    prefs.themePreset = 'editorial';
+  } else if (/(?:\bcompact[- ]erp\b)/iu.test(input)) {
+    prefs.themePreset = 'compact-erp';
+  } else if (/(?:\bclean[- ]saas\b)/iu.test(input)) {
+    prefs.themePreset = 'clean-saas';
+  }
+
+  // Accent preference (only parsed in explicit style/color context to avoid matching business nouns)
+  const colorContext = /(?:主题色?|配色|主色调?|强调色|色调|界面|风格|\b(?:theme|accent|color|palette|style)\b)/iu.test(input);
+  if (colorContext) {
+    if (/(?:玫红|玫瑰红?|\brose\b)/iu.test(input)) prefs.accent = 'rose';
+    else if (/(?:靛蓝|\bindigo\b)/iu.test(input)) prefs.accent = 'indigo';
+    else if (/(?:翠绿|浅绿|绿色|\bemerald\b)/iu.test(input)) prefs.accent = 'emerald';
+    else if (/(?:琥珀|暖橙|\bamber\b)/iu.test(input)) prefs.accent = 'amber';
+    else if (/(?:石板灰|极简黑白|\bslate\b)/iu.test(input)) prefs.accent = 'slate';
+    else if (/(?:蓝色|\bblue\b)/iu.test(input)) prefs.accent = 'blue';
+  }
+
+  // Density & corner radius preferences
+  if (/(?:紧凑布局|紧凑风格|\bcompact\s+(?:density|layout)\b)/iu.test(input)) prefs.density = 'compact';
+  else if (/(?:宽松布局|\bcomfortable\s+(?:density|layout)\b)/iu.test(input)) prefs.density = 'comfortable';
+
+  if (/(?:直角|锐角|无圆角|\bsharp\s+corners?\b)/iu.test(input)) prefs.radius = 'sharp';
+  else if (/(?:大圆角|\b(?:soft|rounded)\s+corners?\b)/iu.test(input)) prefs.radius = 'soft';
+
+  return Object.keys(prefs).length > 0 ? prefs : null;
 }
 
 function hasReviewCommandPattern(contract) {
@@ -117,6 +177,9 @@ function isZeroExtraInputCommand(cmd) {
 function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
   const input = String(text ?? '').normalize('NFKC');
   const liveConsoleTextCue = LIVE_CONSOLE_TEXT_RE.test(input);
+  const operationalConsoleCue = OPERATIONAL_CONSOLE_TEXT_RE.test(input);
+  const scheduleBookingCue = SCHEDULE_BOOKING_TEXT_RE.test(input);
+  const spatialCanvasCue = SPATIAL_CANVAS_TEXT_RE.test(input);
   const rolesArr = list(contract?.roles);
   const entitiesArr = list(contract?.entities);
   const commandsArr = list(contract?.commands);
@@ -143,7 +206,7 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
       hasReviewCommandPattern(contract) ||
       guardedCommands >= 2
     );
-    const multiRoleWorkflow = roles >= 2 && (enumFields >= 1 || guardedCommands >= 1 || hasReviewWorkflow);
+    const multiRoleWorkflow = roles >= 2 && (hasReviewWorkflow || (enumFields >= 1 && (operationalConsoleCue || guardedCommands >= 1)));
     return {
       roles,
       entities,
@@ -155,6 +218,9 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
       guardedCommands,
       zeroExtraInputCommands,
       liveConsoleTextCue,
+      operationalConsoleCue,
+      scheduleBookingCue,
+      spatialCanvasCue,
       hasReviewWorkflow,
       multiRoleWorkflow,
       source: 'contract',
@@ -174,7 +240,7 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
   const roles = multiRoleCue || reviewCue ? 2 : 1;
   const enumFields = statefulCue || reviewCue ? 1 : 0;
   const hasReviewWorkflow = roles >= 2 && reviewCue;
-  const multiRoleWorkflow = roles >= 2 && (enumFields >= 1 || hasReviewWorkflow);
+  const multiRoleWorkflow = roles >= 2 && (hasReviewWorkflow || (enumFields >= 1 && operationalConsoleCue));
 
   return {
     roles,
@@ -187,6 +253,9 @@ function deriveUiMetrics({ text = '', contract = null, design = null } = {}) {
     guardedCommands: 0,
     zeroExtraInputCommands: 0,
     liveConsoleTextCue,
+    operationalConsoleCue,
+    scheduleBookingCue,
+    spatialCanvasCue,
     hasReviewWorkflow,
     multiRoleWorkflow,
     source: 'text-estimate',
@@ -207,6 +276,7 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
   const input = String(text ?? '').normalize('NFKC');
   const metrics = deriveUiMetrics({ text: input, contract, design });
   const { userExplicitStyle, explicitStyleSignals } = detectExplicitUserStyle(input, design);
+  const preservedLayout = extractExplicitLayoutPreferences(input, design);
   const explicitSubsystems = EXPLICIT_SUBSYSTEM_RE.test(input);
   const subsystemPolicy = explicitSubsystems
     ? 'design'
@@ -214,54 +284,84 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
       ? 'flat'
       : 'fk-tier';
 
+  const liveConsoleMatched = metrics.entities === 1 && !metrics.hasReviewWorkflow && (
+    (
+      metrics.source === 'contract' &&
+      metrics.integerFields >= 2 &&
+      metrics.commands >= 2 &&
+      (metrics.zeroExtraInputCommands >= 2 || (metrics.enumFields >= 1 && metrics.liveConsoleTextCue))
+    ) ||
+    (metrics.source === 'text-estimate' && metrics.liveConsoleTextCue === true)
+  );
+
   let selectedId = 'record-ledger-crud';
-  let reason = 'Standard multi-record desktop workspace without multi-role review workflow.';
+  let taskArchetype = 'record-ledger';
+  let reason = 'Task-ranked multi-record desktop workspace without multi-role review workflow.';
 
   if (metrics.entities >= 6 || metrics.subsystems >= 2) {
     selectedId = 'multi-subsystem-platform';
-    reason = `Matched formal scale threshold (entities=${metrics.entities}, subsystems=${metrics.subsystems}).`;
+    taskArchetype = 'multi-subsystem';
+    reason = `Task scale suggests multi-subsystem grouping (entities=${metrics.entities}, subsystems=${metrics.subsystems}).`;
   } else if (
-    metrics.roles >= 2 &&
-    (metrics.enumFields >= 1 || metrics.hasReviewWorkflow) &&
-    metrics.entities <= 5 &&
-    (metrics.hasReviewWorkflow || metrics.entities >= 3 || metrics.roles >= 3)
+    metrics.hasReviewWorkflow &&
+    metrics.entities <= 5
   ) {
     selectedId = 'role-workflow-review';
-    reason = `Matched multi-role workflow/review structure (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}, hasReviewWorkflow=${metrics.hasReviewWorkflow}).`;
-  } else if (metrics.entities <= 2 && metrics.enumFields >= 1 && metrics.roles >= 2) {
-    selectedId = 'stateful-console';
-    reason = `Matched compact two-role stateful console (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}).`;
-  } else if (
-    metrics.roles <= 1 &&
-    metrics.entities === 1 &&
-    !metrics.multiRoleWorkflow &&
-    (
-      (
-        metrics.source === 'contract' &&
-        metrics.integerFields >= 2 &&
-        metrics.commands >= 2 &&
-        (metrics.zeroExtraInputCommands >= 2 || (metrics.enumFields >= 1 && metrics.liveConsoleTextCue))
-      ) ||
-      (metrics.source === 'text-estimate' && metrics.liveConsoleTextCue === true)
-    )
-  ) {
+    taskArchetype = 'review-workbench';
+    reason = `Task involves multi-role review/approval queue (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}).`;
+  } else if (liveConsoleMatched) {
     selectedId = 'live-interactive-console';
-    reason = `Matched live interactive console (roles=${metrics.roles}, entities=${metrics.entities}, integerFields=${metrics.integerFields}, zeroExtraInputCommands=${metrics.zeroExtraInputCommands}, liveConsoleTextCue=${metrics.liveConsoleTextCue}).`;
-  } else if (metrics.roles <= 1 && metrics.entities <= 2 && !metrics.multiRoleWorkflow) {
+    taskArchetype = 'live-console';
+    reason = `Task involves high-frequency live direct actions (entities=${metrics.entities}, integerFields=${metrics.integerFields}, zeroExtraInputCommands=${metrics.zeroExtraInputCommands}).`;
+  } else if (
+    metrics.entities <= 2 &&
+    metrics.enumFields >= 1 &&
+    metrics.roles >= 2 &&
+    (metrics.operationalConsoleCue || metrics.scheduleBookingCue || metrics.guardedCommands >= 1)
+  ) {
+    selectedId = 'stateful-console';
+    taskArchetype = metrics.scheduleBookingCue ? 'schedule-booking' : 'stateful-console';
+    reason = `Task involves multi-role live state or schedule switching (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}).`;
+  } else if (metrics.entities <= 2 && !metrics.hasReviewWorkflow) {
     selectedId = 'single-user-utility';
-    reason = `Matched compact single-operator utility (roles=${metrics.roles}, entities=${metrics.entities}).`;
+    taskArchetype = metrics.spatialCanvasCue
+      ? 'spatial-canvas'
+      : metrics.scheduleBookingCue
+        ? 'schedule-booking'
+        : 'focused-workspace';
+    reason = `Task centers on a focused 1-2 entity workspace (entities=${metrics.entities}, roles=${metrics.roles}); role additions do not force style flips.`;
+  } else if (metrics.entities <= 5 && metrics.roles >= 2 && metrics.enumFields >= 1 && metrics.entities >= 3) {
+    selectedId = 'role-workflow-review';
+    taskArchetype = 'review-workbench';
+    reason = `Task spans multi-entity stateful multi-role records (roles=${metrics.roles}, entities=${metrics.entities}, enumFields=${metrics.enumFields}).`;
   } else if (metrics.entities <= 3 && !metrics.multiRoleWorkflow) {
     selectedId = 'record-ledger-crud';
-    reason = `Matched record-ledger CRUD layout (entities=${metrics.entities}, multiRoleWorkflow=false).`;
+    taskArchetype = 'record-ledger';
+    reason = `Task fits a multi-entity record ledger reference (entities=${metrics.entities}).`;
   }
 
   const pattern = patternById.get(selectedId) ?? patternById.get('record-ledger-crud');
+  const layoutMode = userExplicitStyle || preservedLayout ? 'user-preserved' : 'suggested';
+  const suggestedLayout = {
+    patternId: pattern.id,
+    taskArchetype,
+    navigation: pattern.navigation,
+    themePreset: pattern.themePreset,
+    accent: pattern.accent,
+    density: pattern.density,
+    radius: pattern.radius,
+    createPlacement: pattern.createPlacement,
+    rowActionPlacement: pattern.rowActionPlacement,
+    advisory: true,
+  };
+
   return {
     pattern: { ...pattern, layoutGuidelines: [...pattern.layoutGuidelines] },
     patternId: pattern.id,
     version: pattern.version,
     title: pattern.title,
     titleEn: pattern.titleEn,
+    taskArchetype,
     navigation: pattern.navigation,
     themePreset: pattern.themePreset,
     accent: pattern.accent,
@@ -270,7 +370,10 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
     createPlacement: pattern.createPlacement,
     rowActionPlacement: pattern.rowActionPlacement,
     layoutGuidelines: [...pattern.layoutGuidelines],
-    lockShell: !userExplicitStyle,
+    layoutMode,
+    suggestedLayout,
+    ...(preservedLayout ? { preservedLayout } : {}),
+    lockShell: false,
     explicitSubsystems,
     subsystemPolicy,
     userExplicitStyle,

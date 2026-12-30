@@ -22,7 +22,7 @@ export const productReviewPrompt = `按 text 独立复核。draft 和 open 是�
 输出一个 JSON 对象。
 decisions 是数组，无需追问时用 []。每题有 text、options（2 到 4 个互斥的字符串）和 reason（一句首项的业务好处或影响）。首项用普通用户看得懂的话给出适用的业内最佳实践或合理建议。有直接适用实践时系统标为“推荐”，其余标为 AI 建议。所有选项均待用户选择。
 choices 按 open 的编号 n 各交代一次去向。提问用 {"n":1,"question":1}，题号从 1 起，重复分歧可指向同一题，也可补问遗漏。原话已决定用 {"n":2,"disposition":"given","quote":"完整原话分句"}，quote 保留条件、否定和单位，可补 reason。其他用 design（可逆界面选择）、outside（额外设想或明确排除）或 deferred（可暂缓且不影响主流程），给具体 reason，省略 quote。实际影响权限、计量或流程结果的未决项不能借此跳过。没有 open 时用 []。
-inferences 和 suggestions 分别用字符串数组记录推导与界面建议。aiDefaults 列出本次引入且可撤销的暂定业务建议（按细粒度分项，例如“更换预设头像”与“本人修改昵称”分别独立以便逐项取舍，不要把互不依赖的可选能力打包成一项，也不要擅自加未提及的驳回、申诉、多级审批），每项含 id、label、summary、ruleRefs（可选 scope、subject），与原话和提问区分。removed 可选数组列出删掉的额外功能。
+inferences 和 suggestions 用字符串数组记推导与界面建议。aiDefaults 分小项列可撤销暂定建议（独立能力分开以便取舍，不擅自加驳回、申诉或多级审批），每项含 id、label、summary、ruleRefs（可选 scope、subject）。removed 可选列删掉的额外功能。
 outcomes 数组：{"quote":"完整原话分句","kind":"event|cumulative|permission|other","effect":"业务后果","when":"时点","condition":"条件或例外","scope":"累计对象"}。未知项省略；quote 须为完整原话分句并保留条件、否定和单位，同一句可重复引用。可累计的结果标 cumulative 并写明已知 scope；effect 只写有依据的后果。没有明确后果用 []。
 brief 独立写各选项共同成立的主流程、明确条件、例外和一个贴合任务的体验亮点。用原话的业务术语，不引用题号或代答，不把草案假设写成已定规则。计算结果是核心时，brief 要用原话中的输入写出通用公式及输入和结果的单位。
 

@@ -437,6 +437,7 @@ export function assembleGuidancePack({
     version: uiSelection.version,
     title: uiSelection.title,
     titleEn: uiSelection.titleEn,
+    taskArchetype: uiSelection.taskArchetype,
     navigation: uiSelection.navigation,
     themePreset: uiSelection.themePreset,
     accent: uiSelection.accent,
@@ -444,7 +445,10 @@ export function assembleGuidancePack({
     radius: uiSelection.radius,
     createPlacement: uiSelection.createPlacement,
     rowActionPlacement: uiSelection.rowActionPlacement,
-    lockShell: uiSelection.lockShell,
+    layoutMode: uiSelection.layoutMode,
+    suggestedLayout: uiSelection.suggestedLayout,
+    ...(uiSelection.preservedLayout ? { preservedLayout: uiSelection.preservedLayout } : {}),
+    lockShell: false,
     subsystemPolicy: uiSelection.subsystemPolicy,
     explicitSubsystems: uiSelection.explicitSubsystems,
     userExplicitStyle: uiSelection.userExplicitStyle,
@@ -482,6 +486,10 @@ export function assembleGuidancePack({
     }),
     uiHints: {
       patternId: uiSelection.patternId,
+      taskArchetype: uiSelection.taskArchetype,
+      layoutMode: uiSelection.layoutMode,
+      suggestedLayout: uiSelection.suggestedLayout,
+      ...(uiSelection.preservedLayout ? { preservedLayout: uiSelection.preservedLayout } : {}),
       navigationHint: uiSelection.navigation,
       themePreset: uiSelection.themePreset,
       accent: uiSelection.accent,
@@ -489,9 +497,8 @@ export function assembleGuidancePack({
       radius: uiSelection.radius,
       createPlacement: uiSelection.createPlacement,
       rowActionPlacement: uiSelection.rowActionPlacement,
-      lockShell: uiSelection.lockShell,
+      lockShell: false,
       subsystemPolicy: uiSelection.subsystemPolicy,
-      ...(uiSelection.lockShell ? { canonicalViews: true } : {}),
       patterns: matchedUiPractices.map((p) => p.id),
       layoutGuidelines: uiSelection.layoutGuidelines.slice(0, 4),
     },
@@ -505,7 +512,14 @@ export function assembleGuidancePack({
 
   const specNumber = Number.isInteger(activeSpec?.number) ? activeSpec.number : 0;
   const contractHash = contract ? sha256(contract) : null;
-  const packHash = sha256({ slices, matchedTemplates: matchedTemplates.map((t) => t.id), patternId: uiSelection.patternId, lockShell: uiSelection.lockShell });
+  const packHash = sha256({
+    slices,
+    matchedTemplates: matchedTemplates.map((t) => t.id),
+    patternId: uiSelection.patternId,
+    layoutMode: uiSelection.layoutMode,
+    preservedLayout: uiSelection.preservedLayout ?? null,
+    lockShell: false,
+  });
 
   const adaptationSummary = adaptationState.current?.diff?.summary
     ? {
@@ -525,7 +539,7 @@ export function assembleGuidancePack({
     precedence: [...GUIDANCE_PRECEDENCE],
     sources: {
       templatesEdition: templateSummary.edition,
-      practicesEdition: currentPractices[0]?.version ?? '2.2.0',
+      practicesEdition: currentPractices[0]?.version ?? '2.3.0',
       engineeringMethodsVersion: engineeringMethods.version,
       engineeringMethodsHash,
       retrievalTextHash: sha256(effectiveText),
@@ -644,7 +658,8 @@ export function summarizeGuidancePack(pack) {
     round: pack.round,
     specNumber: pack.specNumber,
     patternId: pack.slices?.uiHints?.patternId ?? null,
-    lockShell: pack.slices?.uiHints?.lockShell ?? true,
+    layoutMode: pack.slices?.uiHints?.layoutMode ?? (pack.slices?.uiHints?.preservedLayout ? 'user-preserved' : 'suggested'),
+    lockShell: pack.slices?.uiHints?.lockShell === true,
     matchedTemplates: list(pack.layers?.L2?.matchedTemplates).map((t) => t.id),
     matchedPractices: list(pack.layers?.L2?.matchedPractices).map((p) => p.id),
     slicesActive,

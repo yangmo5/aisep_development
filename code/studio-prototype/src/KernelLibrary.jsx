@@ -419,7 +419,9 @@ export function GuidancePackPanel({ guidancePack, templateCatalog, uiPatternCata
                     <span className="kl-matrix-code">{row.code}</span>
                     <strong>{t(row.labelZh, row.labelEn)}</strong>
                     {row.key === 'ui' && row.patternId && <code>{row.patternId}</code>}
-                    {row.key === 'ui' && row.lockShell && <Pill tone="accent">{t('壳层锁定', 'Shell locked')}</Pill>}
+                    {row.key === 'ui' && (row.layoutMode === 'user-preserved' || row.preservedLayout
+                      ? <Pill tone="good">{t('用户保留布局', 'User-preserved layout')}</Pill>
+                      : <Pill>{t('建议布局', 'Suggested layout')}</Pill>)}
                   </span>
                   <Pill tone={row.active ? 'good' : ''}>
                     {row.active ? t(`生效 · ${row.count} 项`, `Active · ${row.count}`) : t('未触发', 'Inactive')}
@@ -570,7 +572,9 @@ export function GuidancePackPanel({ guidancePack, templateCatalog, uiPatternCata
               <div className="kl-badges">
                 {matchedUiPattern.navigation && <Pill tone="accent">{matchedUiPattern.navigation}</Pill>}
                 {matchedUiPattern.themePreset && <Pill>{matchedUiPattern.themePreset}</Pill>}
-                {guidancePack.slices?.uiHints?.lockShell && <Pill tone="good">{t('壳层锁定', 'Locked')}</Pill>}
+                {guidancePack.slices?.uiHints?.layoutMode === 'user-preserved' || guidancePack.slices?.uiHints?.preservedLayout
+                  ? <Pill tone="good">{t('用户保留布局', 'User-preserved layout')}</Pill>
+                  : <Pill>{t('建议布局', 'Suggested layout')}</Pill>}
               </div>
             </div>
           </div>

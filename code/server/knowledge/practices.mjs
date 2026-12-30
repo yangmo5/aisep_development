@@ -230,7 +230,14 @@ const matches={
   'form-errors':/表单|录入|登记|管理|清单|列表|记录|账本|记账|台账|通讯录|便签|待办|看板|计算器|报价|新增|添加|填写|表格|订单|收货|入库|调拨|报销|提交|编辑|借用|打卡|跟踪|追踪|备忘|收藏|笔记|\b(?:forms?|to[ -]?do|lists?|checklist|tracker|records?|contacts?|journal|log|notes?|kanban|board|tasks?|expenses?|register|add|manage|manager|calculator|submit|orders?|transfers?)\b/iu,
   'board-move':/(?<!数据|指标|统计)看板|拖[动拽](?:任务|卡片)|\b(?:kanban|(?<!message |discussion |notice |white )board|drag (?:a |the )?card)\b/iu,
   'stock-retry':/调拨|收货|过账|入库|出库|扣库存|\b(?:warehouse transfers?|stock (?:movements?|transfers?|posting)|goods receipt|post(?:ing)? (?:a )?transfer)\b/iu,
+  'identity-profile':/头像|昵称|个人资料|成员资料|名录|通讯录|员工名录|\b(?:avatars?|member profiles?|user profiles?|nicknames?|display names?|staff directory|member directory)\b/iu,
+  'author-display':/作者|发布者|留言人|发帖人|署名|显示(?:是谁|发帖人|作者)|\b(?:author(?:ship| attribution)?|posted by|byline|who posted)\b/iu,
+  'search-filter':/检索|搜索|筛选|过滤|默认(?:只看|筛选)|\b(?:search(?:ing)?|filter(?:s|ing)?|default filter)\b/iu,
+  'entry-feedback':/回执|读回|提交后.{0,6}提示|即时反馈|失败保留输入|\b(?:submission receipt|readback|immediate feedback|preserve input)\b/iu,
+  'historical-state':/存量|历史(?:记录|数据|单据|留言|订单)|旧(?:单|记录|留言|数据)|原有(?:记录|库存|单据)|生效(?:时间|边界)|\b(?:historical records?|existing (?:records?|orders?|stock|posts?)|stock state|effective boundary)\b/iu,
+  'import-preview':/批量导入|导入预览|导入冲突|坏行|去重导入|(?:csv|excel).{0,8}导入|\b(?:import preview|bulk import|csv import|import conflicts?|dry[- ]?run import)\b/iu,
 };
+const anonymousIdentityRe = /匿名|隐去身份|不显示(?:提交者|作者|姓名|头像|身份)|看不到(?:提交者|作者)|\b(?:anonymous|anonymity|hide (?:submitter|author))\b/iu;
 // The first turn only has a request. Use a value *and* an operation in the
 // same sentence. A typed plan, draft or compiled space can refine that guess.
 const price=/金额|单价|价格|售价|总价|价款|原价|应收款|\b(?:prices?|pricing|monetary amounts?)\b/iu;
@@ -362,11 +369,13 @@ function explicitVisibility(text){
   });
 }
 function matchingPractices(text,facts) {
+  const anonymous = anonymousIdentityRe.test(text);
   return currentPractices.filter(p=>{
     if(p.id==='game-scoring-rules')return scoringReferenceApplies(text);
     if(p.id==='scoped-visibility')return explicitVisibility(text)&&matches[p.id].test(facts.scope);
     if(p.id==='money-boundaries')return facts.semantics.includes('money');
     if(p.id==='form-errors')return facts.form;
+    if((p.id==='identity-profile'||p.id==='author-display')&&anonymous)return false;
     return facts.requested.get(p.id)??matches[p.id]?.test(facts.scope);
   });
 }
@@ -382,11 +391,13 @@ const initialOnlyRead = /(?:默认|初始|打开时|进入时)(?:显示)?(?:只|
 // Product review can widen discovery without widening the original selector.
 export function reviewPracticeScope(text) {
   const facts=assessment(text,{});
+  const anonymous = anonymousIdentityRe.test(text);
   const matched=new Set(matchingPractices(text,facts).map(p=>p.id));
   const excluded=new Set(currentPractices.filter(({id})=>{
     if(matched.has(id))return false;
     const pattern=matches[id];
     return facts.requested.get(id)===false ||
+      ((id==='identity-profile'||id==='author-display')&&anonymous) ||
       (pattern?.test(text)&&!pattern.test(facts.scope)) ||
       (id==='money-boundaries'&&facts.blocked) ||
       (id==='form-errors'&&facts.formExcluded) ||

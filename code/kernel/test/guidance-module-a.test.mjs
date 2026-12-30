@@ -160,8 +160,17 @@ test('guidance-prompt formatters stay empty when absent and strictly enforce cha
   assert.ok(c.length > 0 && c.length <= 900);
   assert.ok(w.length > 0 && w.length <= 300);
   assert.ok(v.length > 0 && v.length <= 900);
-  assert.ok(u.length > 0 && u.length <= 500);
-  assert.match(u, /锁定壳层基准.*navigation=sidebar/u);
+  assert.equal(u.length > 0 && u.length <= 500, true);
+  assert.match(u, /建议布局参考.*navigation=sidebar/u);
+  assert.doesNotMatch(u, /锁定壳层基准/u);
+  const preservedPrompt = formatUiGuidance(makeSampleGuidancePack({
+    uiHints: {
+      ...pack.slices.uiHints,
+      layoutMode: 'user-preserved',
+      preservedLayout: { navigation: 'top-tabs', accent: 'rose' },
+    },
+  }));
+  assert.match(preservedPrompt, /用户要求保留的布局\/风格.*navigation=top-tabs.*accent=rose/u);
 
   // Oversized inputs remain strictly within budgets
   const huge = makeSampleGuidancePack({
@@ -521,9 +530,9 @@ test('native UI deterministic base + viewDirection + L3 shell locking eliminates
   assert.deepEqual(createModals[0].content.fields.map((field) => field.name), ['serial']);
   assert.equal(validatePresentation(contract, base).ok, true);
 
-  // 2. When lockShell=true, drifting LLM theme/nav/subsystems are locked back to L3 while preserving LLM brandTitle refinement
+  // 2a. With advisory suggestion only (no preservedLayout), LLM task-fit theme/nav refinements are respected while subsystemPolicy='flat' strips hallucinated subsystems
   let seenPayload = null;
-  const lockedOut = await generateNativePresentation({
+  const advisoryOut = await generateNativePresentation({
     contract,
     labels,
     guidancePack: pack,
@@ -541,11 +550,36 @@ test('native UI deterministic base + viewDirection + L3 shell locking eliminates
   });
   assert.ok(seenPayload.basePresentation);
   assert.deepEqual(seenPayload.uiPractices, [{ id: 'state-feedback', use: '状态在原对象更新一次。' }]);
-  assert.equal(lockedOut.presentation.brandTitle, '精修后的双盲质检工作台');
-  assert.equal(lockedOut.presentation.navigation, 'sidebar');
-  assert.deepEqual(lockedOut.presentation.theme, { preset: 'clean-saas', accent: 'indigo', density: 'comfortable', radius: 'medium' });
-  assert.equal(lockedOut.presentation.subsystems, undefined);
-  assert.equal(lockedOut.presentation.views[0].group, undefined);
+  assert.equal(advisoryOut.presentation.brandTitle, '精修后的双盲质检工作台');
+  assert.equal(advisoryOut.presentation.navigation, 'top-tabs');
+  assert.equal(advisoryOut.presentation.theme.preset, 'editorial');
+  assert.equal(advisoryOut.presentation.theme.accent, 'rose');
+  assert.equal(advisoryOut.presentation.subsystems, undefined);
+  assert.equal(advisoryOut.presentation.views[0].group, undefined);
+
+  // 2b. When user explicitly requested preservedLayout, drifting LLM theme/nav is restored to user-preserved values while keeping LLM brandTitle refinement
+  const preservedPack = makeSampleGuidancePack({
+    uiHints: {
+      ...pack.slices.uiHints,
+      layoutMode: 'user-preserved',
+      preservedLayout: { navigation: 'sidebar', themePreset: 'clean-saas', accent: 'indigo', density: 'comfortable', radius: 'medium' },
+    },
+  });
+  const preservedOut = await generateNativePresentation({
+    contract,
+    labels,
+    guidancePack: preservedPack,
+    async ask(_stage, _prompt, data) {
+      const drifted = structuredClone(data.basePresentation);
+      drifted.brandTitle = '精修后的双盲质检工作台';
+      drifted.navigation = 'top-tabs';
+      drifted.theme = { preset: 'editorial', accent: 'rose', density: 'compact', radius: 'sharp' };
+      return JSON.stringify(drifted);
+    },
+  });
+  assert.equal(preservedOut.presentation.brandTitle, '精修后的双盲质检工作台');
+  assert.equal(preservedOut.presentation.navigation, 'sidebar');
+  assert.deepEqual(preservedOut.presentation.theme, { preset: 'clean-saas', accent: 'indigo', density: 'comfortable', radius: 'medium' });
 
   // 3. When lockShell=false (user explicit style L1 > L3), LLM theme/nav changes are respected
   const unlockedPack = makeSampleGuidancePack({

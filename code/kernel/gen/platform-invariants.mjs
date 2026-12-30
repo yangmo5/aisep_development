@@ -7,13 +7,13 @@ export const PLATFORM_INVARIANTS = Object.freeze({
   hostManagedAuth: Object.freeze({
     id: 'hostManagedAuth',
     agents: Object.freeze(['productDraft', 'productReview', 'contract']),
-    rule: '宿主已统一提供登录认证、会话切换与角色指派；除非原话明确要求建设账号或人员名录管理，否则不讨论、不追问账号注册或登录如何建立，也不将账号维护写入 gaps。注意：这仅指宿主认证，不限制按业务相关性设计个人资料、头像或作者署名展示（按稳定主体键关联，遵守匿名与名录限制）。',
+    rule: '宿主提供登录认证与角色指派；除非原话要求建账号/名录管理，否则不追问账号建立也不写入 gaps。此约束仅限宿主认证，不影响按业务设计资料、头像或署名（按稳定键关联，守匿名与名录边界）。',
     compact: '宿主已负责登录与角色指派，不追问账号如何建立；这不影响按业务相关性设计资料、头像或署名展示。',
   }),
   defaultOrderById: Object.freeze({
     id: 'defaultOrderById',
     agents: Object.freeze(['productReview', 'contract', 'expectation']),
-    rule: '原话未明确指定排序字段时，新列表默认按 _id 升序排列；严禁在 aiDefaults、契约或独立验收中自行按编号、名称、时间等业务字段脑补排序。',
+    rule: '原话未指定排序字段时，新列表默认按 _id 升序；严禁在 aiDefaults、契约或验收中按业务字段脑补排序。',
   }),
   singleQueryById: Object.freeze({
     id: 'singleQueryById',

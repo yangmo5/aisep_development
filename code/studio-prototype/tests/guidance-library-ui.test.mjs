@@ -240,7 +240,8 @@ function sampleKnowledgeFixture() {
         accent: 'indigo',
         density: 'comfortable',
         navigationHint: 'sidebar',
-        lockShell: true,
+        layoutMode: 'suggested',
+        lockShell: false,
         patterns: ['role-handoff'],
         layoutGuidelines: ['Keep submission form in modal and row actions inline.'],
       },
@@ -302,6 +303,8 @@ test('GuidancePackPanel renders L1-L4 provenance, 5-module matrix, matches/exclu
   assert.match(htmlZh, /Module A-4/)
   assert.match(htmlZh, /Module B\/C/)
   assert.match(htmlZh, /role-workflow-review/)
+  assert.match(htmlZh, /建议布局/)
+  assert.doesNotMatch(htmlZh, /壳层锁定/)
   assert.match(htmlZh, /ARCH-SECURITY → QA-QUALITY/)
   assert.match(htmlZh, /mobile_app/)
   assert.match(htmlZh, /data-testid="guidance-revisions-section"/)
@@ -313,6 +316,8 @@ test('GuidancePackPanel renders L1-L4 provenance, 5-module matrix, matches/exclu
   assert.match(htmlEn, /End-to-end 5-module coverage matrix/)
   assert.match(htmlEn, /Matched items &amp; explicit exclusions/)
   assert.match(htmlEn, /Guidance pack evolution/)
+  assert.match(htmlEn, /Suggested layout/)
+  assert.doesNotMatch(htmlEn, /Shell locked/)
 })
 
 test('Catalog renders practices, templates (59), and UI pattern cards (5) sub-views', () => {

@@ -34,7 +34,7 @@ function reviewedAlready({options,reason},practice) {
 // Only a maintained business choice can reopen intake. UI and retry practices
 // are useful at implementation time but do not, by themselves, warrant a question.
 // Checks clarify a policy without prescribing an answer (e.g. overlap may be valid).
-const implementationOnly = new Set(['form-errors','stock-retry']);
+const implementationOnly = new Set(['form-errors','stock-retry','entry-feedback']);
 const businessCandidates = practices.filter(({id})=>!implementationOnly.has(id));
 const policyChecks = new Set(['interval-policy','allocation-total']);
 function businessPractices(text) {

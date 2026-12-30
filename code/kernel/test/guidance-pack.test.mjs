@@ -142,7 +142,7 @@ test('mobile_app is strictly blocked from automatic selection and negated templa
   assert.ok(mobileRes.excluded.some((e) => e.id === 'contract_review' && e.reason === 'excluded-by-text'));
 });
 
-test('UI pattern catalog verifies manifest SHA-256 and deterministically selects all 6 cards + L1 style unlock', () => {
+test('UI pattern catalog verifies manifest SHA-256 and selects all 6 advisory cards + explicit user-preserved layout', () => {
   const catalog = getUiPatternCatalog();
   assert.equal(catalog.current, '1.0.0');
   assert.equal(catalog.patterns.length, 6);
@@ -163,7 +163,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p1.accent, 'blue');
   assert.equal(p1.density, 'comfortable');
   assert.equal(p1.radius, 'medium');
-  assert.equal(p1.lockShell, true);
+  assert.equal(p1.lockShell, false);
+  assert.equal(p1.layoutMode, 'suggested');
 
   // 2. record-ledger-crud
   const p2 = selectUiPattern({
@@ -177,7 +178,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p2.patternId, 'record-ledger-crud');
   assert.equal(p2.navigation, 'sidebar');
   assert.equal(p2.accent, 'blue');
-  assert.equal(p2.lockShell, true);
+  assert.equal(p2.lockShell, false);
+  assert.equal(p2.layoutMode, 'suggested');
 
   // 3. role-workflow-review (Sample 1)
   const p3 = selectUiPattern({ text: SAMPLE_1_TEXT, contract: SAMPLE_1_CONTRACT });
@@ -186,7 +188,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p3.themePreset, 'clean-saas');
   assert.equal(p3.accent, 'indigo');
   assert.equal(p3.density, 'comfortable');
-  assert.equal(p3.lockShell, true);
+  assert.equal(p3.lockShell, false);
+  assert.equal(p3.layoutMode, 'suggested');
   assert.equal(p3.userExplicitStyle, false);
 
   // 4. multi-subsystem-platform (Sample 2)
@@ -200,7 +203,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p4.themePreset, 'compact-erp');
   assert.equal(p4.accent, 'blue');
   assert.equal(p4.density, 'compact');
-  assert.equal(p4.lockShell, true);
+  assert.equal(p4.lockShell, false);
+  assert.equal(p4.layoutMode, 'suggested');
 
   // 5. stateful-console
   const p5 = selectUiPattern({
@@ -214,7 +218,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p5.patternId, 'stateful-console');
   assert.equal(p5.navigation, 'top-tabs');
   assert.equal(p5.accent, 'emerald');
-  assert.equal(p5.lockShell, true);
+  assert.equal(p5.lockShell, false);
+  assert.equal(p5.layoutMode, 'suggested');
 
   // 6. live-interactive-console (contract + cold-start text-estimate)
   const p6Contract = selectUiPattern({
@@ -242,7 +247,8 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p6Contract.accent, 'emerald');
   assert.equal(p6Contract.createPlacement, 'inline-console');
   assert.equal(p6Contract.rowActionPlacement, 'console-buttons');
-  assert.equal(p6Contract.lockShell, true);
+  assert.equal(p6Contract.lockShell, false);
+  assert.equal(p6Contract.layoutMode, 'suggested');
 
   const p6Text = selectUiPattern({
     text: '帮我做一个乒乓球计分器，两个人打比赛，能实时加分和开新一局。',
@@ -251,15 +257,18 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   assert.equal(p6Text.navigation, 'single');
   assert.equal(p6Text.createPlacement, 'inline-console');
   assert.equal(p6Text.rowActionPlacement, 'console-buttons');
-  assert.equal(p6Text.lockShell, true);
+  assert.equal(p6Text.lockShell, false);
 
-  // Explicit user style overrides lockShell (L1 > L3)
+  // Explicit user style is captured into preservedLayout without locking L3 defaults
   const explicitZh = selectUiPattern({
     text: `${SAMPLE_1_TEXT} 界面主题色用玫红色，导航改成顶部标签。`,
     contract: SAMPLE_1_CONTRACT,
   });
   assert.equal(explicitZh.userExplicitStyle, true);
   assert.equal(explicitZh.lockShell, false);
+  assert.equal(explicitZh.layoutMode, 'user-preserved');
+  assert.equal(explicitZh.preservedLayout.accent, 'rose');
+  assert.equal(explicitZh.preservedLayout.navigation, 'top-tabs');
 
   const explicitEn = selectUiPattern({
     text: 'Build a role review workbench with an editorial theme and amber accent.',
@@ -267,6 +276,9 @@ test('UI pattern catalog verifies manifest SHA-256 and deterministically selects
   });
   assert.equal(explicitEn.userExplicitStyle, true);
   assert.equal(explicitEn.lockShell, false);
+  assert.equal(explicitEn.layoutMode, 'user-preserved');
+  assert.equal(explicitEn.preservedLayout.themePreset, 'editorial');
+  assert.equal(explicitEn.preservedLayout.accent, 'amber');
 });
 
 test('Sample 1 deterministic retrieval hits security_review, enterprise_workflow_app, compliance_evidence + independent-reviews & blind-review rules', () => {
@@ -284,9 +296,11 @@ test('Sample 1 deterministic retrieval hits security_review, enterprise_workflow
   assert.equal(pack.schema, GUIDANCE_PACK_SCHEMA);
   assert.deepEqual(pack.precedence, [...GUIDANCE_PRECEDENCE]);
   assert.equal(pack.layers.L1.totalTemplates, 59);
+  assert.equal(pack.layers.L1.totalPractices, 24);
   assert.equal(pack.layers.L1.totalUiPatterns, 6);
   assert.equal(pack.layers.L2.matchedUiPattern.patternId, 'role-workflow-review');
-  assert.equal(pack.slices.uiHints.lockShell, true);
+  assert.equal(pack.slices.uiHints.lockShell, false);
+  assert.equal(pack.slices.uiHints.layoutMode, 'suggested');
   assert.equal(pack.slices.uiHints.accent, 'indigo');
 
   const contractRuleText = pack.slices.contractRules.map((r) => `${r.sourceId}:${r.text}`).join('\n');
@@ -341,7 +355,8 @@ test('Sample 2 deterministic retrieval hits inventory_management, procurement_ap
   assert.equal(pack.slices.uiHints.themePreset, 'compact-erp');
   assert.equal(pack.slices.uiHints.density, 'compact');
   assert.equal(pack.slices.uiHints.navigationHint, 'sidebar');
-  assert.equal(pack.slices.uiHints.lockShell, true);
+  assert.equal(pack.slices.uiHints.lockShell, false);
+  assert.equal(pack.slices.uiHints.layoutMode, 'suggested');
   assert.ok(pack.slices.processHints.templateEdges.some((e) => e.sourceComponent === 'ARCH-DOMAIN' && e.targetComponent === 'BE-ENGINE'));
   assert.ok(pack.slices.processHints.templateEdges.some((e) => e.sourceComponent === 'ARCH-WORKFLOW' && e.targetComponent === 'QA-SCENARIOS'));
 });
@@ -403,22 +418,24 @@ test('readOrAssembleGuidancePack never creates kernel/ directory on empty projec
   assert.ok(summary.matchedTemplates.includes('security_review'));
 });
 
-test('uiHints sets deterministic subsystemPolicy (flat / fk-tier / design) and canonicalViews under lockShell', () => {
-  // 1. <= 5 entities without explicit subsystem wording -> flat + canonicalViews
+test('uiHints sets deterministic subsystemPolicy (flat / fk-tier / design) without forced canonicalViews or lockShell', () => {
+  // 1. <= 5 entities without explicit subsystem wording -> flat + advisory layout (no forced lockShell / canonicalViews)
   const s1Sel = selectUiPattern({ text: SAMPLE_1_TEXT, contract: SAMPLE_1_CONTRACT });
   assert.equal(s1Sel.explicitSubsystems, false);
   assert.equal(s1Sel.subsystemPolicy, 'flat');
   const s1Pack = assembleGuidancePack({ text: SAMPLE_1_TEXT, spec: { number: 1, contract: SAMPLE_1_CONTRACT } });
   assert.equal(s1Pack.slices.uiHints.subsystemPolicy, 'flat');
-  assert.equal(s1Pack.slices.uiHints.canonicalViews, true);
+  assert.equal(s1Pack.slices.uiHints.lockShell, false);
+  assert.equal(s1Pack.slices.uiHints.canonicalViews, undefined);
 
-  // 2. >= 6 entities without explicit subsystem wording -> fk-tier + canonicalViews
+  // 2. >= 6 entities without explicit subsystem wording -> fk-tier + advisory layout
   const s2Sel = selectUiPattern({ text: SAMPLE_2_TEXT, contract: SAMPLE_2_CONTRACT });
   assert.equal(s2Sel.explicitSubsystems, false);
   assert.equal(s2Sel.subsystemPolicy, 'fk-tier');
   const s2Pack = assembleGuidancePack({ text: SAMPLE_2_TEXT, spec: { number: 1, contract: SAMPLE_2_CONTRACT } });
   assert.equal(s2Pack.slices.uiHints.subsystemPolicy, 'fk-tier');
-  assert.equal(s2Pack.slices.uiHints.canonicalViews, true);
+  assert.equal(s2Pack.slices.uiHints.lockShell, false);
+  assert.equal(s2Pack.slices.uiHints.canonicalViews, undefined);
 
   // 3. Explicit subsystem wording (zh or en) -> design (preserves design.subsystems)
   const explicitZh = selectUiPattern({
@@ -435,11 +452,38 @@ test('uiHints sets deterministic subsystemPolicy (flat / fk-tier / design) and c
   assert.equal(explicitEn.explicitSubsystems, true);
   assert.equal(explicitEn.subsystemPolicy, 'design');
 
-  // 4. Explicit user style unlocks shell (lockShell=false -> canonicalViews omitted)
-  const unlockedPack = assembleGuidancePack({
+  // 4. Explicit user style records preservedLayout while leaving lockShell false
+  const explicitPack = assembleGuidancePack({
     text: `${SAMPLE_1_TEXT} 界面主题色用玫红色。`,
     spec: { number: 1, contract: SAMPLE_1_CONTRACT },
   });
-  assert.equal(unlockedPack.slices.uiHints.lockShell, false);
-  assert.equal(unlockedPack.slices.uiHints.canonicalViews, undefined);
+  assert.equal(explicitPack.slices.uiHints.lockShell, false);
+  assert.equal(explicitPack.slices.uiHints.layoutMode, 'user-preserved');
+  assert.equal(explicitPack.slices.uiHints.preservedLayout?.accent, 'rose');
+  assert.equal(explicitPack.slices.uiHints.canonicalViews, undefined);
+});
+
+test('practice edition 2.3.0 retrieves general software topics by task and excludes profile practices for anonymous boxes', () => {
+  const dirPack = assembleGuidancePack({
+    text: '做一个公司内部通讯录，姓名取自组织名录，头像允许个人调整，支持检索筛选。',
+  });
+  assert.equal(dirPack.sources.practicesEdition, '2.3.0');
+  assert.equal(dirPack.layers.L1.totalPractices, 24);
+  const dirIds = dirPack.layers.L2.matchedPractices.map((p) => p.id);
+  assert.ok(dirIds.includes('identity-profile'), `Expected identity-profile in ${JSON.stringify(dirIds)}`);
+  assert.ok(dirIds.includes('search-filter'), `Expected search-filter in ${JSON.stringify(dirIds)}`);
+
+  const anonPack = assembleGuidancePack({
+    text: '我们内部想要个匿名意见箱，强调浏览时不能看到提交者的身份和头像。',
+  });
+  const anonIds = anonPack.layers.L2.matchedPractices.map((p) => p.id);
+  assert.ok(!anonIds.includes('identity-profile'), 'anonymous request must not inject identity-profile');
+  assert.ok(!anonIds.includes('author-display'), 'anonymous request must not inject author-display');
+
+  const importPack = assembleGuidancePack({
+    text: '支持批量 CSV 导入并先做导入预览和冲突核对，同时保留历史存量数据不变。',
+  });
+  const importIds = importPack.layers.L2.matchedPractices.map((p) => p.id);
+  assert.ok(importIds.includes('import-preview'), `Expected import-preview in ${JSON.stringify(importIds)}`);
+  assert.ok(importIds.includes('historical-state'), `Expected historical-state in ${JSON.stringify(importIds)}`);
 });

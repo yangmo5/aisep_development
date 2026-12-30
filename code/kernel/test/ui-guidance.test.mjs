@@ -11,6 +11,9 @@ import { changePrompt, contractPrompt, uiInteractionGuidance, uiPrompt, uiVisual
 import { planGuidance } from '../gen/route-turn.mjs';
 import { viewDirection } from '../gen/view-design.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
+import { formatUiGuidance } from '../gen/guidance-prompt.mjs';
+import { selectUiPattern } from '../../server/knowledge/ui-pattern-library.mjs';
+import { assembleGuidancePack, summarizeGuidancePack } from '../../server/knowledge/guidance-pack.mjs';
 import { tempFile } from './database.mjs';
 import { alice, bob, example } from './example.mjs';
 
@@ -158,4 +161,102 @@ test('the shared design brief requires discoverable mouse and keyboard actions i
   assert.match(designInstructions, /入口.*可见.*鼠标单击.*键盘.*长按.*震动/);
   for (const prompt of [thinPrompt, contractPrompt]) assert.ok(prompt.includes(designInstructions));
   assert.doesNotMatch(uiPrompt, /长按|震动/);
+});
+
+test('same entity/role structure with different tasks selects different advisory layouts without forced lockShell', () => {
+  const readingContract = {
+    version: 'rdl-k/1',
+    roles: ['author', 'reader'],
+    entities: [{ id: 'note', fields: [{ id: 'body', type: 'text', required: true }] }],
+    commands: [
+      { id: 'postNote', roles: ['author', 'reader'], input: [{ id: 'body', type: 'text', required: true }], guard: true, effects: [{ op: 'insert', entity: 'note' }] },
+      { id: 'deleteOwnNote', roles: ['author', 'reader'], target: { entity: 'note', by: 'id' }, input: [{ id: 'id', type: 'ref(note)', required: true }], guard: true, effects: [{ op: 'delete', entity: 'note' }] },
+    ],
+    queries: [{ id: 'listNotes', roles: ['author', 'reader'], entity: 'note', fields: ['_id', 'body'] }],
+  };
+  const reviewContract = {
+    version: 'rdl-k/1',
+    roles: ['requester', 'reviewer'],
+    entities: [{
+      id: 'submission',
+      fields: [
+        { id: 'summary', type: 'text', required: true },
+        { id: 'status', type: 'enum', values: ['pending', 'approved', 'rejected'], default: 'pending' },
+      ],
+    }],
+    commands: [
+      { id: 'submitItem', roles: ['requester'], input: [{ id: 'summary', type: 'text', required: true }], guard: true, effects: [{ op: 'insert', entity: 'submission' }] },
+      { id: 'approveItem', roles: ['reviewer'], target: { entity: 'submission', by: 'id' }, input: [{ id: 'id', type: 'ref(submission)', required: true }], guard: ['eq', ['row', 'status'], 'pending'], effects: [{ op: 'update', entity: 'submission' }] },
+      { id: 'rejectItem', roles: ['reviewer'], target: { entity: 'submission', by: 'id' }, input: [{ id: 'id', type: 'ref(submission)', required: true }], guard: ['eq', ['row', 'status'], 'pending'], effects: [{ op: 'update', entity: 'submission' }] },
+    ],
+    queries: [{ id: 'listSubmissions', roles: ['requester', 'reviewer'], entity: 'submission', fields: ['_id', 'summary', 'status'] }],
+  };
+  const liveScoreContract = {
+    version: 'rdl-k/1',
+    roles: ['scorer', 'spectator'],
+    entities: [{
+      id: 'match',
+      fields: [
+        { id: 'leftPoints', type: 'integer', default: 0 },
+        { id: 'rightPoints', type: 'integer', default: 0 },
+        { id: 'status', type: 'enum', values: ['live', 'finished'], default: 'live' },
+      ],
+    }],
+    commands: [
+      { id: 'scoreLeft', roles: ['scorer'], target: { entity: 'match', by: 'id' }, input: [{ id: 'id', type: 'ref(match)', required: true }], guard: true, effects: [{ op: 'update', entity: 'match' }] },
+      { id: 'scoreRight', roles: ['scorer'], target: { entity: 'match', by: 'id' }, input: [{ id: 'id', type: 'ref(match)', required: true }], guard: true, effects: [{ op: 'update', entity: 'match' }] },
+      { id: 'newMatch', roles: ['scorer'], input: [], guard: true, effects: [{ op: 'insert', entity: 'match' }] },
+    ],
+    queries: [{ id: 'listMatches', roles: ['scorer', 'spectator'], entity: 'match', fields: ['_id', 'leftPoints', 'rightPoints', 'status'] }],
+  };
+
+  const reading = selectUiPattern({ text: '团队内部共享发布动态并阅读内容，每人可删自己的记录。', contract: readingContract });
+  const review = selectUiPattern({ text: '集中审批工作台：申请人提交单据，审核人批量审批通过或驳回。', contract: reviewContract });
+  const scoring = selectUiPattern({ text: '双人实时计分台，观众查看比分，裁判一键加分并重开新局。', contract: liveScoreContract });
+
+  assert.equal(reading.lockShell, false, 'unrequested style must not force lockShell');
+  assert.equal(review.lockShell, false, 'unrequested style must not force lockShell');
+  assert.equal(scoring.lockShell, false, 'unrequested style must not force lockShell');
+  assert.equal(reading.layoutMode, 'suggested');
+  assert.equal(review.layoutMode, 'suggested');
+  assert.equal(scoring.layoutMode, 'suggested');
+
+  assert.notEqual(reading.patternId, review.patternId, 'same 2-role 1-entity structure with different tasks must select different layout references');
+  assert.equal(reading.navigation, 'single');
+  assert.equal(review.patternId, 'role-workflow-review');
+  assert.equal(review.navigation, 'sidebar');
+  assert.equal(scoring.patternId, 'live-interactive-console');
+  assert.equal(scoring.createPlacement, 'inline-console');
+
+  const pack = assembleGuidancePack({ text: '团队内部共享发布动态并阅读内容。', spec: { number: 1, contract: readingContract } });
+  assert.equal(pack.slices.uiHints.lockShell, false);
+  assert.equal(pack.slices.uiHints.canonicalViews, undefined);
+  assert.equal(pack.slices.uiHints.layoutMode, 'suggested');
+  assert.equal(summarizeGuidancePack(pack).lockShell, false);
+  assert.doesNotMatch(formatUiGuidance(pack), /锁定壳层基准/u);
+  assert.match(formatUiGuidance(pack), /建议布局参考|参考壳层基准/u);
+});
+
+test('adding a participant role to the same task does not arbitrarily flip visual style', () => {
+  const singleRoleContract = {
+    version: 'rdl-k/1',
+    roles: ['member'],
+    entities: [{ id: 'entry', fields: [{ id: 'content', type: 'text', required: true }] }],
+    commands: [{ id: 'createEntry', roles: ['member'], input: [{ id: 'content', type: 'text', required: true }], guard: true, effects: [{ op: 'insert', entity: 'entry' }] }],
+    queries: [{ id: 'listEntries', roles: ['member'], entity: 'entry', fields: ['_id', 'content'] }],
+  };
+  const twoRoleContract = {
+    ...singleRoleContract,
+    roles: ['member', 'viewer'],
+    queries: [{ id: 'listEntries', roles: ['member', 'viewer'], entity: 'entry', fields: ['_id', 'content'] }],
+  };
+
+  const before = selectUiPattern({ text: '团队共享记录本，发布和浏览记录。', contract: singleRoleContract });
+  const after = selectUiPattern({ text: '团队共享记录本，发布和浏览记录，新增只读访客角色。', contract: twoRoleContract });
+  assert.equal(after.patternId, before.patternId);
+  assert.equal(after.navigation, before.navigation);
+  assert.equal(after.themePreset, before.themePreset);
+  assert.equal(after.accent, before.accent);
+  assert.equal(after.density, before.density);
+  assert.equal(after.radius, before.radius);
 });

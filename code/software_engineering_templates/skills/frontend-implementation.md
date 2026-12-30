@@ -54,7 +54,7 @@ reject the action is a defect, not a UX improvement.
 
 ## Agent Behavior Contract
 
-For visual design, read the AISEP reference at `agent-v1/skills/visualize/SKILL.md` when working from the repository. Apply its page hierarchy, component, responsive layout and interaction patterns to new screens. Use the approved design, data fields, actions and states as the implementation contract.
+For visual design, read the AISEP references at `code/docs/ui/DESIGN.md` and `code/docs/ui/generated-app.md` when working from the repository. Apply their page hierarchy, component, responsive layout and interaction patterns to new screens. Use the approved design, data fields, actions and states as the implementation contract.
 
 1. **The backend contract is the source of truth.** No endpoint shape, field
    name, or error code invented on the frontend; no response parsed

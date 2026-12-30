@@ -3,7 +3,7 @@ import { currentPractices, practiceDisplay, reviewPracticeScope, uniqueDecisionB
 const practiceLimit = 4;
 const conceptLimit = 12;
 const conceptLength = 80;
-const implementationOnly = new Set(['form-errors', 'stock-retry']);
+const implementationOnly = new Set(['form-errors', 'stock-retry', 'entry-feedback']);
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const stopWords = new Set((
   'a an and as at be by can for from in is of on or that the to when where which who will with each one other same two their then this into only before should must your ' +
@@ -162,7 +162,7 @@ const checks = [
     id: 'visibility',
     title: ['角色权限与可见范围', 'Role permissions and visibility'],
     pattern: /权限|保密|隐私|公开范围|可见范围|匿名|不同(?:角色|身份)|\b(?:permissions?|confidential(?:ity)?|privacy|visibility|anonymity|(?:access|read) (?:control|polic(?:y|ies))|different (?:roles?|actors?))\b/iu,
-    practices: ['scoped-visibility', 'guarded-transitions'],
+    practices: ['scoped-visibility', 'guarded-transitions', 'identity-profile', 'author-display', 'search-filter'],
     text: '有不同参与者时，核对谁创建、修改或完成，谁能看哪些信息，归属或状态变更后是否还可见、可操作。初始筛选与读取权限分别理解。',
   },
   {
@@ -190,7 +190,7 @@ const checks = [
     id: 'correction',
     title: ['撤销、更正与历史', 'Reversals, corrections, and history'],
     pattern: /撤销|作废|冲正|回滚|更正|追溯|取消(?:后|申请|操作)|\b(?:revok\w*|reversals?|undo|retroactiv\w*|cancellation|historical corrections?)\b/iu,
-    practices: ['change-history', 'reserve-release', 'snapshot-membership'],
+    practices: ['change-history', 'reserve-release', 'snapshot-membership', 'historical-state'],
     text: '撤销或更正影响已办结果时，核对谁可操作、恢复哪些占用或数量、已履行的部分与历史如何处理。用户只要求记录时，不增设业务撤销流程。',
   },
   {

@@ -172,13 +172,40 @@ function mergeNewBindings(oldNode, candidateNode, newCommands, newQueries) {
   return result;
 }
 
-function preserveUnrelatedViews(presentation, previous, beforeContract, afterContract, scope, fallback) {
+const NEGATED_RESTYLE_RE = /(?:不要|别|不|无需|保持原)(?:改|变|动|换).{0,6}(?:界面风格|风格|样式|主题|配色|布局)|\b(?:keep\s+(?:the\s+)?(?:existing|current)\s+(?:style|theme|layout)|do\s+not\s+change\s+(?:the\s+)?(?:style|theme|layout))\b/iu;
+const EXPLICIT_LAYOUT_OR_STYLE_RE = /主题色?|配色|风格|换色|改色|换布局|改布局|重排|重设|重新组织|布局|排版|导航|侧边栏|顶部标签|顶部导航|单页模式|单页布局|紧凑|宽松|圆角|面板|\b(?:theme|style|restyle|color|palette|accent|layout|navigation|sidebar|top[- ]tabs?|density|radius|redesign|reorganize)\b/iu;
+
+function wantsShellOrStyleChange(request, uiHints) {
+  if (uiHints?.layoutMode === 'user-preserved' || uiHints?.preservedLayout) return true;
+  const raw = String(request ?? '').normalize('NFKC').replace(NEGATED_RESTYLE_RE, ' ');
+  return EXPLICIT_LAYOUT_OR_STYLE_RE.test(raw);
+}
+
+function preserveAdoptedShell(presentation, previous, { request = '', uiHints = null, allowShellChange = false } = {}) {
+  if (!previous || allowShellChange || wantsShellOrStyleChange(request, uiHints)) return presentation;
+  const next = structuredClone(presentation);
+  if (previous.theme && typeof previous.theme === 'object') {
+    next.theme = structuredClone(previous.theme);
+  }
+  if (typeof previous.navigation === 'string' && ALLOWED_NAVIGATION.has(previous.navigation)) {
+    const viewCount = Array.isArray(next.views) ? next.views.length : 0;
+    if (previous.navigation !== 'single' || viewCount <= 1) {
+      next.navigation = previous.navigation;
+    }
+  }
+  if (typeof previous.brandTitle === 'string' && previous.brandTitle.trim() && !next.brandTitle) {
+    next.brandTitle = previous.brandTitle;
+  }
+  return next;
+}
+
+function preserveUnrelatedViews(presentation, previous, beforeContract, afterContract, scope, fallback, options = {}) {
   if (!previous) return presentation;
   if (scope.status === 'unknown') {
     // Reuse an old view when the candidate merely repeats the generated base
     // and all its actual dependencies are unchanged. Other changes remain
     // visible for review instead of being mistaken for unrelated content.
-    const next = structuredClone(presentation);
+    let next = structuredClone(presentation);
     for (const oldView of previous.views || []) {
       const at = next.views?.findIndex(view => view.id === oldView.id) ?? -1;
       const base = fallback?.views?.find(view => view.id === oldView.id);
@@ -191,6 +218,11 @@ function preserveUnrelatedViews(presentation, previous, beforeContract, afterCon
           (afterContract[group] || []).find(item => item.id === id))));
       if (unchanged) next.views[at] = structuredClone(oldView);
     }
+    next = preserveAdoptedShell(next, previous, {
+      request: options.request,
+      uiHints: options.uiHints,
+      allowShellChange: Boolean(scope.allowShellChange),
+    });
     return next;
   }
   const next = structuredClone(presentation);
@@ -593,17 +625,23 @@ function stabilizePresentationShell(presentation, contract, effectiveSubsystems,
     }
   }
 
-  // Deterministically lock L3 pattern shell tokens while preserving LLM business refinements.
-  if (uiHints && typeof uiHints === 'object' && uiHints.lockShell === true) {
-    if (typeof uiHints.navigationHint === 'string' && ALLOWED_NAVIGATION.has(uiHints.navigationHint)) {
-      next.navigation = (next.views?.length ?? 0) > 1 ? uiHints.navigationHint : 'single';
+  // Enforce ONLY explicitly user-requested / preserved layout preferences.
+  // Advisory L3 pattern suggestions never override model task-fit choices.
+  const preserved = uiHints && typeof uiHints === 'object' && uiHints.preservedLayout && typeof uiHints.preservedLayout === 'object'
+    ? uiHints.preservedLayout
+    : null;
+  if (preserved) {
+    if (typeof preserved.navigation === 'string' && ALLOWED_NAVIGATION.has(preserved.navigation)) {
+      next.navigation = (next.views?.length ?? 0) > 1 || preserved.navigation === 'single'
+        ? preserved.navigation
+        : 'single';
     }
-    const lockedTheme = { ...(next.theme || {}) };
-    if (typeof uiHints.themePreset === 'string' && ALLOWED_PRESETS.has(uiHints.themePreset)) lockedTheme.preset = uiHints.themePreset;
-    if (typeof uiHints.accent === 'string' && ALLOWED_ACCENTS.has(uiHints.accent)) lockedTheme.accent = uiHints.accent;
-    if (typeof uiHints.density === 'string' && ALLOWED_DENSITIES.has(uiHints.density)) lockedTheme.density = uiHints.density;
-    if (typeof uiHints.radius === 'string' && ALLOWED_RADII.has(uiHints.radius)) lockedTheme.radius = uiHints.radius;
-    next.theme = lockedTheme;
+    const nextTheme = { ...(next.theme || {}) };
+    if (typeof preserved.themePreset === 'string' && ALLOWED_PRESETS.has(preserved.themePreset)) nextTheme.preset = preserved.themePreset;
+    if (typeof preserved.accent === 'string' && ALLOWED_ACCENTS.has(preserved.accent)) nextTheme.accent = preserved.accent;
+    if (typeof preserved.density === 'string' && ALLOWED_DENSITIES.has(preserved.density)) nextTheme.density = preserved.density;
+    if (typeof preserved.radius === 'string' && ALLOWED_RADII.has(preserved.radius)) nextTheme.radius = preserved.radius;
+    next.theme = nextTheme;
   }
 
   return next;
@@ -873,7 +911,10 @@ export async function generateNativePresentation({
   if (previous?.contract && prevP) {
     const fallback = stabilizePresentationShell(normalizePresentation(contract, basePresentation, labels),
       contract, effectiveSubsystems, effectiveUiHints, subsystemPolicy);
-    presentation = preserveUnrelatedViews(presentation, prevP, previous.contract, contract, scope, fallback);
+    presentation = preserveUnrelatedViews(presentation, prevP, previous.contract, contract, scope, fallback, {
+      request: changeContext?.text || request,
+      uiHints: effectiveUiHints,
+    });
     stabilityReceipt = verifyChangeStability({
       beforeContract: previous.contract,
       afterContract: contract,

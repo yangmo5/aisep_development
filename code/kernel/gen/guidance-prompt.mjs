@@ -85,6 +85,19 @@ export function formatUiGuidance(guidancePack) {
   const hints = guidancePack?.slices?.uiHints;
   if (!hints || typeof hints !== 'object') return '';
   const lines = [];
+  const preserved = hints.preservedLayout && typeof hints.preservedLayout === 'object' ? hints.preservedLayout : null;
+  if (preserved) {
+    const preservedParts = [
+      cleanText(preserved.navigation) ? `navigation=${cleanText(preserved.navigation)}` : '',
+      cleanText(preserved.themePreset) ? `preset=${cleanText(preserved.themePreset)}` : '',
+      cleanText(preserved.accent) ? `accent=${cleanText(preserved.accent)}` : '',
+      cleanText(preserved.density) ? `density=${cleanText(preserved.density)}` : '',
+      cleanText(preserved.radius) ? `radius=${cleanText(preserved.radius)}` : '',
+    ].filter(Boolean);
+    if (preservedParts.length) {
+      lines.push(`用户要求保留的布局/风格：${preservedParts.join('、')}`);
+    }
+  }
   const shellParts = [
     cleanText(hints.navigationHint) ? `navigation=${cleanText(hints.navigationHint)}` : '',
     cleanText(hints.themePreset) ? `preset=${cleanText(hints.themePreset)}` : '',
@@ -93,7 +106,7 @@ export function formatUiGuidance(guidancePack) {
     cleanText(hints.radius) ? `radius=${cleanText(hints.radius)}` : '',
   ].filter(Boolean);
   if (shellParts.length) {
-    lines.push(`${hints.lockShell ? '锁定壳层基准' : '参考壳层基准'}：${shellParts.join('、')}`);
+    lines.push(`建议布局参考（可按任务调整）：${shellParts.join('、')}`);
   }
   const patterns = Array.isArray(hints.patterns) ? [...new Set(hints.patterns.map(cleanText).filter(Boolean))] : [];
   if (patterns.length) {
@@ -104,6 +117,6 @@ export function formatUiGuidance(guidancePack) {
     : [];
   for (const guide of guidelines) lines.push(guide);
   if (!lines.length) return '';
-  const header = '【界面与表现层指导 T_p（用户显式风格要求优先于 L3）】';
+  const header = '【界面与表现层参考 T_p（按任务自主设计；用户显式要求与已采用设计优先）】';
   return buildBoundedBlock(header, lines, 500);
 }

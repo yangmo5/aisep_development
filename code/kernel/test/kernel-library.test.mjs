@@ -45,8 +45,12 @@ test('library reads published editions and exact project history with no trial r
   assert.ok(!existsSync(join(app.app.store.projectDir(project.id), 'kernel')));
   const fixture = seedLibrary(app.app.store.projectDir(project.id));
   const { catalog, rounds } = await app.read(project, { view:'knowledge' });
-  assert.deepEqual(catalog.editions, ['2.2.0','2.1.0','2.0.0','1.1.0','1.0.0']);
-  assert.equal(catalog.current, '2.2.0');
+  assert.deepEqual(catalog.editions, ['2.3.0','2.2.0','2.1.0','2.0.0','1.1.0','1.0.0']);
+  assert.equal(catalog.current, '2.3.0');
+  for (const id of ['identity-profile', 'author-display', 'search-filter', 'entry-feedback', 'historical-state', 'import-preview']) {
+    assert.ok(catalog.entries.some(r => r.id === id && r.version === '2.3.0'), `Missing 2.3.0 practice ${id}`);
+  }
+  assert.ok(catalog.entries.some(r => r.id === 'money-boundaries' && r.version === '2.2.0'), 'Historical 2.2.0 pins must remain readable');
   assert.ok(searchPractices(catalog, '金额 精度', 'current').some(r => r.id === 'money-boundaries'));
   assert.ok(searchPractices(catalog, 'exclusive maximum', 'all').length < catalog.entries.length);
   assert.ok(searchPractices(catalog, 'WCAG 3.3.1', 'all').some(r => r.id === 'form-errors' && r.version === '1.0.0'));

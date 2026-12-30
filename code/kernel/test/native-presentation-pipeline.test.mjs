@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { openKernel } from '../runtime/runtime.mjs';
 import { generateUi } from '../gen/pipeline.mjs';
+import { generateNativePresentation } from '../gen/presentation-gen.mjs';
+import { assembleGuidancePack } from '../../server/knowledge/guidance-pack.mjs';
 import { startTrial, previewChange, version } from '../gen/change.mjs';
 import { exportApplication } from '../export/index.mjs';
 import { applyNativeUpgrade, applyStyleOverrideRemoval } from '../../server/core/kernel-native-view.mjs';
@@ -191,4 +193,103 @@ test('native generateUi -> startTrial -> cosmetic selectedTarget patch -> adopt 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('advisory layout lets model choose freely, explicit layout is preserved, and adopted design survives non-restyle edits', async () => {
+  const readingContract = {
+    ...contractV1,
+    entities: [contractV1.entities[0]],
+    queries: [contractV1.queries[0]],
+    commands: [contractV1.commands[0]],
+    scenarios: contractV1.scenarios,
+  };
+
+  // 1. Advisory suggestion (no explicit user layout): model choice is NOT overwritten by L3 defaults
+  const suggestedPack = assembleGuidancePack({
+    text: '团队内部资料共享与录入。',
+    spec: { number: 1, contract: readingContract },
+  });
+  assert.equal(suggestedPack.slices.uiHints.lockShell, false);
+  const freeChoice = await generateNativePresentation({
+    contract: readingContract,
+    labels: { entities: { item: '资料' } },
+    guidancePack: suggestedPack,
+    ask: async (_stage, _prompt, data) => {
+      const custom = structuredClone(data.basePresentation);
+      custom.navigation = 'single';
+      custom.theme = { preset: 'editorial', accent: 'amber', density: 'comfortable', radius: 'soft' };
+      return JSON.stringify(custom);
+    },
+  });
+  assert.equal(freeChoice.presentation.theme.preset, 'editorial');
+  assert.equal(freeChoice.presentation.theme.accent, 'amber');
+  assert.equal(freeChoice.presentation.theme.radius, 'soft');
+  assert.equal(freeChoice.presentation.navigation, 'single');
+
+  // 2. Explicit user layout/style request IS preserved even if the model drifts away
+  const explicitPack = assembleGuidancePack({
+    text: '团队库存与审批工作台，导航改成顶部标签，主题色用玫红色，风格偏社论风。',
+    spec: { number: 1, contract: contractV1 },
+  });
+  assert.equal(explicitPack.slices.uiHints.layoutMode, 'user-preserved');
+  assert.equal(explicitPack.slices.uiHints.preservedLayout?.navigation, 'top-tabs');
+  assert.equal(explicitPack.slices.uiHints.preservedLayout?.accent, 'rose');
+  assert.equal(explicitPack.slices.uiHints.preservedLayout?.themePreset, 'editorial');
+
+  const preservedExplicit = await generateNativePresentation({
+    contract: contractV1,
+    labels: { entities: { item: 'Stock', request: 'Requests' } },
+    guidancePack: explicitPack,
+    ask: async (_stage, _prompt, data) => {
+      const drifted = structuredClone(data.basePresentation);
+      drifted.navigation = 'sidebar';
+      drifted.theme = { preset: 'clean-saas', accent: 'blue', density: 'comfortable', radius: 'medium' };
+      return JSON.stringify(drifted);
+    },
+  });
+  assert.equal(preservedExplicit.presentation.navigation, 'top-tabs');
+  assert.equal(preservedExplicit.presentation.theme.accent, 'rose');
+  assert.equal(preservedExplicit.presentation.theme.preset, 'editorial');
+
+  // 3. Adopted design (theme, navigation, overrides) survives non-restyle business evolution (adding a role)
+  const adoptedV1 = {
+    contract: contractV1,
+    labels: { entities: { item: 'Stock', request: 'Requests' } },
+    presentation: {
+      ...preservedExplicit.presentation,
+      overrides: [
+        {
+          id: 'ovr_custom',
+          target: 'app::brand',
+          targetLabel: 'Brand',
+          style: { color: 'amber', fontWeight: 'bold' },
+        },
+      ],
+    },
+  };
+  const evolvedContract = structuredClone(contractV1);
+  evolvedContract.roles = ['staff', 'approver', 'auditor'];
+  evolvedContract.queries[0].roles = ['staff', 'approver', 'auditor'];
+  const nonRestylePack = assembleGuidancePack({
+    text: '增加审计员只读查看库存，不要改界面风格。',
+    spec: { number: 2, contract: evolvedContract, presentation: adoptedV1.presentation },
+  });
+  const evolved = await generateNativePresentation({
+    contract: evolvedContract,
+    labels: adoptedV1.labels,
+    previous: adoptedV1,
+    request: '增加审计员只读查看库存',
+    guidancePack: nonRestylePack,
+    ask: async (_stage, _prompt, data) => {
+      const drifted = structuredClone(data.basePresentation);
+      drifted.navigation = 'sidebar';
+      drifted.theme = { preset: 'compact-erp', accent: 'indigo', density: 'compact', radius: 'sharp' };
+      return JSON.stringify(drifted);
+    },
+  });
+  assert.equal(evolved.presentation.navigation, 'top-tabs', 'adopted navigation must survive non-restyle business edit');
+  assert.equal(evolved.presentation.theme.preset, 'editorial', 'adopted preset must survive non-restyle business edit');
+  assert.equal(evolved.presentation.theme.accent, 'rose', 'adopted accent must survive non-restyle business edit');
+  assert.equal(evolved.presentation.overrides.length, 1, 'adopted overrides must survive non-restyle business edit');
+  assert.equal(evolved.presentation.overrides[0].target, 'app::brand');
 });

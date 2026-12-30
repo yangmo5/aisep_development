@@ -141,9 +141,9 @@ export function summarizeGuidanceLayers(guidancePack, templateCatalog, uiPattern
   return {
     L1: {
       totalTemplates: l1.totalTemplates ?? templateCatalog?.total ?? (Array.isArray(templateCatalog?.entries) ? templateCatalog.entries.length : 59),
-      totalPractices: l1.totalPractices ?? 18,
+      totalPractices: l1.totalPractices ?? 24,
       totalUiPractices: l1.totalUiPractices ?? 4,
-      totalUiPatterns: l1.totalUiPatterns ?? (patternList.length || 5),
+      totalUiPatterns: l1.totalUiPatterns ?? (patternList.length || 6),
       totalSkills: l1.totalSkills ?? 13,
     },
     L2: {
@@ -220,6 +220,8 @@ export function summarizeGuidanceMatrix(guidancePack) {
       active: cov?.ui?.active ?? Boolean(uiHints.patternId || uiHints.themePreset || uiItems.length || uiPatterns.length),
       count: cov?.ui?.count ?? (uiItems.length + uiPatterns.length + (uiHints.patternId ? 1 : 0)),
       patternId: cov?.ui?.patternId ?? uiHints.patternId ?? null,
+      layoutMode: cov?.ui?.layoutMode ?? uiHints.layoutMode ?? (uiHints.preservedLayout ? 'user-preserved' : 'suggested'),
+      preservedLayout: cov?.ui?.preservedLayout ?? uiHints.preservedLayout ?? null,
       lockShell: cov?.ui?.lockShell ?? (uiHints.lockShell === true),
       themePreset: cov?.ui?.themePreset ?? uiHints.themePreset ?? null,
       accent: cov?.ui?.accent ?? uiHints.accent ?? null,

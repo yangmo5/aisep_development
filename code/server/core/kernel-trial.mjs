@@ -23,7 +23,7 @@ import { renderPresentationHtml } from '../../kernel/render/index.mjs';
 import { walkPresentationNode } from '../../kernel/dsl/presentation.mjs';
 import { runDelivery } from '../../kernel/gen/coordinator.mjs';
 import { exportApplication, writeHandoffBundle } from '../../kernel/export/index.mjs';
-import { verificationSummary } from '../../kernel/gen/expectation.mjs';
+import { reviewCandidateRoleContinuity, verificationSummary } from '../../kernel/gen/expectation.mjs';
 import { createCoordLedger } from '../../kernel/gen/coord-ledger.mjs';
 import { turnExecution } from '../../kernel/gen/route-plan.mjs';
 import { healPreservationRegression } from '../../kernel/gen/plan-and-revise.mjs';
@@ -1893,12 +1893,21 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       // Independent role review may cite only actual user statements. Recover
       // historical source text from the journal, not model-authored questions
       // or contract text alone, and preserve repeated statements in order.
-      const priorSourceTexts = new Set((previous?.contract?.sources ?? []).map(source => source.text));
+      const priorSourceTexts = new Set([
+        ...(previous?.contract?.sources ?? []),
+        ...(previous?.verification?.sources ?? []).filter(source => source?.kind !== 'question'),
+      ].map(source => source?.text).filter(value => typeof value === 'string'));
       const roleContinuitySources = {
-        history: state.turns.flatMap(item => item.intent === 'revoke-default' ? [] :
-          [item.text, ...(item.answers ?? []).map(answer => answer?.text)])
+        history: state.turns.flatMap(item => {
+          if (item.intent === 'revoke-default') return [];
+          const replies=(item.answers ?? []).map(answer=>answer?.text);
+          const joined=replies.length>1 && replies.every(value=>typeof value==='string' && value.trim())
+            ? [replies.join('\n')] : [];
+          return [item.text,...replies,...joined];
+        })
           .filter(value => typeof value === 'string' && value.trim() && priorSourceTexts.has(value)),
-        current: [text, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? [])]
+        current: [text, ...(resume?.priorReplies ?? []), ...(resume?.replies ?? []),
+          ...((resume?.replies?.length ?? 0)>1 && resume.answer===resume.replies.join('\n') ? [resume.answer] : [])]
           .filter(value => typeof value === 'string' && value.trim()),
       };
       const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: turnReviewContext, guidancePack,
@@ -1916,6 +1925,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         designReview:useDesignReview, parallelUi:(useDesignReview || Boolean(approvedPlan)) ? {inspect:inspectPage} : undefined,
         conversation:true, authoring:mode, sources:decisionSources(current, previous, previousDefaults),
         previous: previous && { ...previous, aiDefaults: mergeAiDefaults([], previousDefaults) }, selection, resume, dir,
+        ...(current && guarded && !trace && {roleContinuitySources}),
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),
         onProgressSummary: summary => {
@@ -2070,6 +2080,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               unlocated:0,revision:current.number,retryKey};
             finish();
             fail(UNVERIFIED_CHANGE);
+          }
+          // A restored checkpoint retains only verification evidence. Validate
+          // its candidate binding again before preservation uses a role relationship.
+          if (cached) {
+            const reviewed = await reviewCandidateRoleContinuity({ask,previous,candidate:source,
+              trustedSources:roleContinuitySources,
+              ...(cached && {trustedReview:source.verification?.roleContinuityReview})});
+            checkTurnBase();
+            source = {...reviewed.candidate,verification:{...source.verification,
+              ...(reviewed.review && {roleContinuityReview:reviewed.review})}};
+            verification = source.verification;
           }
           let protectedChange = generated.preservation;
           if (!protectedChange && diffRules(current,source).length) {
@@ -2282,7 +2303,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         meter=undefined;
         const code = closed ? 'RUN_INTERRUPTED' : 'REQUEST_STOPPED';
         error=Object.assign(new Error(code), { code });
-      } else if (requestScope) requests.update(requestId, 'failed', { error:error.code ?? 'RUN_FAILED' });
+      } else {
+        if (error?.code === 'ROLE_CONTINUITY_REVIEW_REQUIRED') {
+          const reason = error.diagnostic?.reason;
+          const knownReasons = new Set(['ROLE_RELATION_UNKNOWN','ROLE_REVIEW_INVALID','ROLE_REVIEW_INPUT_INVALID',
+            'ROLE_CONTINUITY_CONFLICT','ROLE_CONTINUITY_UNRESOLVED','ROLE_CONTINUITY_SOURCE_NOT_SENT',
+            'ROLE_CONTINUITY_SOURCES_UNAVAILABLE','ROLE_CONTINUITY_HISTORY_UNTRUSTED']);
+          error = Object.assign(new Error('BUSINESS_REGRESSION'), {code:'BUSINESS_REGRESSION',
+            diagnostic:{rule:'roles',reason:knownReasons.has(reason) ? reason : 'ROLE_CONTINUITY_UNRESOLVED'}});
+        }
+        if (requestScope) requests.update(requestId, 'failed', { error:error.code ?? 'RUN_FAILED' });
+      }
       if (!controller.signal.aborted && supersedeInterrupted && state.interruptedView && !['VIEW_INTERRUPTED', 'UI_INVALID'].includes(error.code)) {
         delete state.interruptedView;
         try { persist(); } catch { /* ignore cleanup error on failure */ }

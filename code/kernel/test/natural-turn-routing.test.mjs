@@ -550,7 +550,9 @@ test('guarded production role review receives chronological user statements and 
   const original = contract.sources[0].text;
   const answer = 'A member may change only their own record.';
   const question = 'Should everyone edit every record?';
-  contract.sources.push({ id: 'answer', text: answer }, { id: 'question', text: question });
+  // The old contract may omit an actual answer that independent verification
+  // did retain; the generated question itself is not a user statement.
+  contract.sources.push({ id: 'question', text: question });
   contract.scenarios = [{ id: 'createItem', sources: ['request'], steps: [
     { actor: alice, command: 'create', input: { qty: 3 }, expect: { status: 'ok', id: 1 } },
   ] }];

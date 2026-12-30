@@ -756,6 +756,8 @@ export async function generateContract(options) {
   const verify = send => verifyExpectations({
     ask: send, dir, candidate: initial, sources, previous: options.previous,
     orchestration: options.orchestration, revise: (failure, current) => revise(failure, send, current),
+    ...(options.roleContinuitySources !== undefined && { roleContinuitySources: options.roleContinuitySources }),
+    ...(options.trustedRoleContinuityReview !== undefined && { trustedRoleContinuityReview: options.trustedRoleContinuityReview }),
     guidancePack: options.guidancePack,
   });
   const render = ({ contract, labels, design, externDir }, target, send) =>

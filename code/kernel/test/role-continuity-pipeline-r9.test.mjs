@@ -36,6 +36,7 @@ function baseline() {
 test('a changed established role is independently reviewed and a missing revocation gets one correction', async t => {
   const {previous,candidate,corrected}=baseline();
   const calls=[], fixes=[];
+  let expectationCalls=0;
   const existingPlan={now,sources:[{id:'s1',text:original}],scenarios:[{
     id:'base',sources:['s1'],steps:structuredClone(previous.contract.scenarios[0].steps),
   }]};
@@ -47,9 +48,11 @@ test('a changed established role is independently reviewed and a missing revocat
         calls.push({stage,input:structuredClone(input)});
         return JSON.stringify({roleContinuity:corrected});
       }
-      return JSON.stringify({actors:{a:{roles:['member']}},scenarios:[{id:'base',sources:['s1'],steps:[
-        {actor:'a',command:'create',input:{qty:2},expect:{id:1}},
-        {actor:'a',query:'own',expect:{rows:[{_id:1,qty:2}]}},
+      expectationCalls++;
+      return JSON.stringify({actors:{a:{roles:['member']},v:{roles:['viewer']}},scenarios:[{id:'base',sources:['s1'],actor:'a',steps:[
+        {command:'create',input:{qty:2},expect:{id:1}},
+        {query:'own',expect:{rows:[{_id:1,qty:2}]}},
+        {actor:'v',command:'create',input:{qty:2},expect:{reject:'ROLE'}},
       ]}]});
     },
     revise:async(failure,current)=>{
@@ -58,6 +61,7 @@ test('a changed established role is independently reviewed and a missing revocat
       return {...current,roleContinuity:structuredClone(corrected)};
     }});
   assert.equal(fixes.length,1);
+  assert.equal(expectationCalls,1,'an unbound historical plan requires a new independent expectation');
   assert.equal(calls.length,2,'the corrected classification is independently reviewed again');
   assert.deepEqual(calls.map(call=>call.input.roles),[['reviewer'],['reviewer']]);
   assert.equal(result.verification.aligned,true);

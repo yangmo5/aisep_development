@@ -5,8 +5,12 @@ import { systemFields } from '../../kernel/runtime/expression.mjs';
 
 const equalRoles = (a, b) => same([...a].sort(), [...b].sort());
 const has = (object, key) => Object.hasOwn(object ?? {}, key);
-const actorValue = (expression, actor) => expression?.[0] === 'actor.attr' && expression.length === 2
-  && has(actor.attrs, expression[1]) ? actor.attrs[expression[1]] : undefined;
+const identityExpression = expression => Array.isArray(expression) && (
+  (expression[0] === 'actor.id' && expression.length === 1) ||
+  (expression[0] === 'actor.attr' && expression.length === 2));
+const actorValue = (expression, actor) => expression?.[0] === 'actor.id' && expression.length === 1
+  ? actor?.id : expression?.[0] === 'actor.attr' && expression.length === 2 && has(actor?.attrs, expression[1])
+    ? actor.attrs[expression[1]] : undefined;
 const sourceText = (scenario, sources, originals) => (scenario.sources ?? [])
   .map(id => sources.find(source => source.id === id))
   .filter(source => source && source.kind !== 'question' && originals.includes(source.text))
@@ -61,7 +65,7 @@ function mappingFor(oldRule, newRule, removed) {
       if (!same(expr, ['input', field]) || effect.op !== 'insert') continue;
       const replacement = (newRule.effects ?? []).find(next => next.op === effect.op && next.entity === effect.entity);
       const value = replacement?.set?.[column];
-      if (value?.[0] === 'actor.attr' && value.length === 2) candidates.push({ field, entity: effect.entity, column, value });
+      if (identityExpression(value)) candidates.push({ field, entity: effect.entity, column, value });
     }
     if (candidates.length !== 1) return;
     mappings.push(candidates[0]);

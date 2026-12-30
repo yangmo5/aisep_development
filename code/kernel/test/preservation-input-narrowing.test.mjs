@@ -136,3 +136,50 @@ test('production preservation retains the adapted steps and source evidence in t
   assert.doesNotThrow(() => preserveBusiness({ contract: f.after, verification: first.verification },
     { contract: structuredClone(f.after), verification: structuredClone(f.verification) }, { originals: f.originals }));
 });
+
+function actorIdFixture() {
+  const f = fixture();
+  f.after.commands[0].effects[0].set.origin = ['actor.id'];
+  for (const step of f.verification.scenarios[0].steps) step.actor = { id: 'proof-fixture', roles: ['member'] };
+  f.verification.scenarios[0].steps[1].expect.rows[0].origin = 'proof-fixture';
+  return f;
+}
+
+test('preserves an old input replaced directly by the authenticated actor id without extra attributes', () => {
+  const f = actorIdFixture();
+  const result = adapt(f);
+  assert.ok(result);
+  assert.deepEqual(result.scenario.steps[0].actor, { id: 'proof-fixture', roles: ['member'] });
+  assert.deepEqual(result.scenario.steps[0].input, { qty: 2 });
+  assert.deepEqual(result.scenario.steps[1].expect.rows, [{ _id: 1, owner: 'proof-fixture', origin: 'proof-fixture', qty: 2 }]);
+  assert.deepEqual(result.scenario.steps[4].expect, { status: 'denied', code: 'ROLE', ruleId: 'create' });
+  assert.equal(replay(testContract(f.after, { scenarios: [result.scenario], sources: f.sources }), undefined,
+    { now: f.verification.now }).passed, true);
+  const preserved = preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
+    { originals: f.originals });
+  assert.equal(preserved.preservation.adaptedCalls.length, 2);
+});
+
+test('actor-id adaptation keeps hidden old rows and rejects unrelated changes or missing evidence', () => {
+  const f = actorIdFixture();
+  f.scenario.initial = { item: [{ _id: 1, _rev: 1, _createdAt: '2026-12-21T00:00:00.000Z',
+    _createdBy: 'earlier-owner', qty: 4, active: true, owner: 'earlier-owner', origin: 'earlier-origin' }] };
+  f.scenario.steps[0].expect.id = 2;
+  f.scenario.steps[1].expect.rows[0]._id = 2;
+  f.scenario.steps[2].input.id = 2;
+  f.scenario.steps[2].expect.id = 2;
+  f.scenario.steps[3].expect.rows[0]._id = 2;
+  assert.ok(adapt(f));
+  for (const alter of [
+    x => { x.originals = ['unrelated source']; },
+    x => { x.verification.passedIds = []; },
+    x => { x.after.commands[0].effects[0].set.qty = 1; },
+    x => { x.after.commands[0].roles.push('viewer'); },
+    x => { x.after.commands[1].effects[0].set.origin = ['input', 'delta']; },
+    x => { x.scenario.initial.item[0].owner = 'proof-fixture'; },
+  ]) {
+    const changed = structuredClone(f);
+    alter(changed);
+    assert.equal(adapt(changed), undefined);
+  }
+});

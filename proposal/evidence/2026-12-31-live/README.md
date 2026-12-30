@@ -1,6 +1,6 @@
 # 2026-12-31 AISEP 现场版本交付与实测回执
 
-> **交付范围**：严格按 [05 现场开发与交付实施计划](../../docs/05-live-studio-delivery.md)、[主提案 v06](../../2026-12-30-aisep-proposal-v06.md)、[Astra 独立审阅](../2026-12-30-refactor/astra-review.md) 与 [12 月 31 日现场操作卡](../../presentation/2026-12-31-studio-live-card.md) 完成。
+> **交付范围**：严格按 [05 现场开发与交付实施计划](../../docs/05-live-studio-delivery.md)、当时的主提案 v06（Git `8a52dbe6`，现见[主提案 v07](../../2026-12-30-aisep-proposal-v07.md)）、[Astra 独立审阅](../2026-12-30-refactor/astra-review.md) 与 [12 月 31 日现场操作卡](../../presentation/2026-12-31-studio-live-card.md) 完成。
 > **严守边界**：离线夹具回归、真实在线 DeepSeek 生成、`kernel-native` 本机导出、`deepseek-harness` 工程生成、独立黑盒验收与真人批准六类证据严格分列；本回执不含任何 `.env`、API 密钥、账号口令、原始提示词或模型内部推理。
 
 ---

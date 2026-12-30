@@ -6,7 +6,7 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-30 v06](../proposal/2026-12-30-aisep-proposal-v06.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
+- [主提案 2026-12-30 v07](../proposal/2026-12-30-aisep-proposal-v07.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
 - [01 · 产品与交互](../proposal/docs/01-product-ux.md)
 - [02 · 研究架构与工程实现](../proposal/docs/02-architecture-and-routing.md)
 - [03 · 案例与验收](../proposal/docs/03-cases-and-acceptance.md)
@@ -16,9 +16,9 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前整合状态
 
-- 2026 年 12 月 30 日核对时，远端 `main` 为 `333438d6`，包含此前恢复点 `156f7cc2`。独立分支 `refactor/aisep-20261230` 上的五批代码截至 `47098fb8`，当时远端未列出同名分支。
-- [五批回执](../proposal/evidence/2026-12-30-refactor/README.md)与[独立审阅](../proposal/evidence/2026-12-30-refactor/astra-review.md)需对照阅读。回执报告非浏览器 1,796 通过、1 跳过，Studio 浏览器累计 60 通过、5 跳过，Kernel 浏览器首次 235/238，复跑两项恢复。历史 `export.browser.mjs` 仍缺教师读回证据。真实模型首句到独立应用的验收进度以本轮新回执为准。
-- [重构前回归](../proposal/evidence/2026-12-30-goal/ui-and-convergence-receipt.md)与 [P9 演练](../proposal/evidence/2026-12-30-goal/p9-delivery/receipt.md)仅作历史对照，旧端口和合成归档不能作为本轮实际生成入口。
+- 12 月 30 日晚在 `refactor/aisep-20261230` 的 `8a52dbe6` 后继续。当时本地与同名远端分支一致，远端 `main` 为 `333438d6`。当前操作以实际检出的提交为准。
+- [现场操作卡](../proposal/presentation/2026-12-31-studio-live-card.md)给出可打开的项目、建议演练顺序和旧版恢复方式。[本轮总回执](../proposal/evidence/2026-12-30-sprint/README.md)汇总真实模型、旧项目回放、独立应用和未通过项。现场服务使用隔离副本，普通启动目录不会自动包含这些项目。
+- [五批重构](../proposal/evidence/2026-12-30-refactor/README.md)、[初审](../proposal/evidence/2026-12-30-refactor/astra-review.md)和[上一轮交付](../proposal/evidence/2026-12-31-live/README.md)保留当时的结果。旧包的页面和账户不会自动随源码更新。当前本机应用要求先登录，有访客角色不代表未登录即可访问。
 
 [产品规范](../proposal/docs/01-product-ux.md)允许低影响、易改且可撤销的假设先进入原型并标明暂定，重大分歧先问清。原型采用方案 C 的设计方向，允许模型编写前端与自定义组件，通过 P 绑定输入、命令和查询，所有业务读写经过 Kernel。两项设计要求的完整实现仍待核验。
 

@@ -6,7 +6,7 @@
 
 **架构与技术栈**　沿用 React Studio、Node.js 24、现有 DeepSeek 配置、`rdl-k/1`、SQLite 和 Playwright。需求、试用、演进、交付共用现有 Kernel。只改最早造成偏差的通用层。使用现有实践和治理入口。
 
-**依据**　[主提案 v06](../2026-12-30-aisep-proposal-v06.md) · [独立审阅与代码定位](../evidence/2026-12-30-refactor/astra-review.md) · [产品](01-product-ux.md) · [架构](02-architecture-and-routing.md) · [案例](03-cases-and-acceptance.md) · [现场操作卡](../presentation/2026-12-31-studio-live-card.md)。项目负责人亲自派发，Antigravity 实施，Astra 复核。交给执行者后按下列复选项推进。有 Superpowers 的执行端可用 `superpowers:executing-plans` 逐项核实。
+**依据**　[主提案 v07](../2026-12-30-aisep-proposal-v07.md) · [独立审阅与代码定位](../evidence/2026-12-30-refactor/astra-review.md) · [产品](01-product-ux.md) · [架构](02-architecture-and-routing.md) · [案例](03-cases-and-acceptance.md) · [现场操作卡](../presentation/2026-12-31-studio-live-card.md)。项目负责人亲自派发，Antigravity 实施，Astra 复核。交给执行者后按下列复选项推进。有 Superpowers 的执行端可用 `superpowers:executing-plans` 逐项核实。
 
 ## 全程约束
 

@@ -12,7 +12,7 @@
 
 **技术路线**　沿用 React Studio、Node.js 服务、`rdl-k/1`、Kernel、SQLite 试用库及现有交付编排。围绕同一轮请求、同一条业务决定和同一份工作版连接现有模块。保持电脑浏览器三栏和现有模型配置。避免增加常驻服务、第二套 DSL、通用工作流框架或每轮必跑的模型角色。
 
-**阅读入口**　从 `E:\AISEP_New` 阅读 [AGENTS](../../AGENTS.md)、[内核约定](../../code/kernel/AGENTS.md)、[目前的主提案 v06](../2026-12-30-aisep-proposal-v06.md) 与[论文](../../paper/AISEP.pdf)。[产品](01-product-ux.md)、[架构](02-architecture-and-routing.md)、[验收](03-cases-and-acceptance.md) 分别补充细节。本文记录已确认的产品方向，后续各文件、批次、数据结构和数值目标是工程建议。未通过实测的要求均不得写成已经完成。
+**阅读入口**　从 `E:\AISEP_New` 阅读 [AGENTS](../../AGENTS.md)、[内核约定](../../code/kernel/AGENTS.md)、[目前的主提案 v07](../2026-12-30-aisep-proposal-v07.md) 与[论文](../../paper/AISEP.pdf)。[产品](01-product-ux.md)、[架构](02-architecture-and-routing.md)、[验收](03-cases-and-acceptance.md) 分别补充细节。本文记录已确认的产品方向，后续各文件、批次、数据结构和数值目标是工程建议。未通过实测的要求均不得写成已经完成。
 
 **视觉基准**　在负责人电脑上打开[上一轮确认的交互示意](../../tmp/aisep-composer-preview/identity-desk.html)。原始内容也在本机 `C:\Users\MoreYoung\.codex\visualizations\2026\12\13\01a26fbd-05ef-74a1-a456-a2c1f2e40754\aisep-identity-desk.html`。看三栏比例、正文层级、轻边框、中栏最近对话、头像与资料编辑。示意只有样例状态，未连接 Kernel。它目前是本机材料，换机器不会从 GitHub 自动恢复。执行时只将确有复用价值、已核对来源和授权的设计材料归入专题资料，保留署名。不能直接把示意接入 Studio 充当完成，也不要让所有项目套用留言板的绿色主题。
 

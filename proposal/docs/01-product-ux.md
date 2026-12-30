@@ -1,6 +1,6 @@
 # 01 · AISEP 产品与交互
 
-[主提案 2026-12-30 v06](../2026-12-30-aisep-proposal-v06.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 案例与验收](03-cases-and-acceptance.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [05 真实项目交付](05-live-studio-delivery.md) · [论文](../../paper/AISEP.pdf) · [桌面设计约定](../../code/docs/ui/DESIGN.md) · [周会纪要](../meeting/AISEP周会-元宝笔记.txt)
+[主提案 2026-12-30 v07](../2026-12-30-aisep-proposal-v07.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 案例与验收](03-cases-and-acceptance.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [05 真实项目交付](05-live-studio-delivery.md) · [论文](../../paper/AISEP.pdf) · [桌面设计约定](../../code/docs/ui/DESIGN.md) · [周会纪要](../meeting/AISEP周会-元宝笔记.txt)
 
 ## 1. 用户要能判断软件有没有理解自己
 
@@ -147,3 +147,5 @@ Studio 和生成应用近期均面向电脑，参考窗口为 1440×900 与 1280
 | 改动没有通过检查 | 告诉用户仍能用哪个版本、数据是否保留、能从哪里继续 | 不替用户选推荐项，不让失败候选改项目名或把技术输出当成对话 |
 
 在生成审阅中核对仍有效的暂定项目。用户勾选前只读。更换版本、放弃预览或暂定内容改变后重新核对。参见[版本归属](../evidence/2026-12-30-goal/defaults/receipt.md)和[模拟审阅](../evidence/2026-12-30-goal/confirmation/README.md)。
+
+**演进中的交付审阅。** 历史建议与后来采用的规则有可核对的冲突时，保留其来历，单列为历史。没有依据确认其适用性时，保留待核对状态。确认只对当前工作版实际实现的范围生效，未核实的建议不由此成为实答或验收事实。预设访客身份与免登录访问分开表达。当前本机应用先登录，用户明确要求直接访问时要说明差异。见[本轮审阅](../evidence/2026-12-30-delivery-review-projection/receipt.md)与[独立实测](../evidence/2026-12-30-sprint/integration.md)。

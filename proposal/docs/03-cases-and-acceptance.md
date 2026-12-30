@@ -1,6 +1,6 @@
 # 03 · AISEP 案例与验收
 
-[主提案 2026-12-30 v06](../2026-12-30-aisep-proposal-v06.md) · [01 产品与交互](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [05 真实项目交付](05-live-studio-delivery.md) · [论文](../../paper/AISEP.pdf) · [本次工作区核对](../evidence/2026-12-29-workspace-review/receipt.md)
+[主提案 2026-12-30 v07](../2026-12-30-aisep-proposal-v07.md) · [01 产品与交互](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [05 真实项目交付](05-live-studio-delivery.md) · [论文](../../paper/AISEP.pdf) · [本次工作区核对](../evidence/2026-12-29-workspace-review/receipt.md)
 
 ## 1. 先说清楚验证了什么
 
@@ -159,3 +159,12 @@ node code/kernel/ladder/board/showcase-6act.mjs --out tmp/aisep-showcase-new --s
 | [独立采购应用](../evidence/2026-12-30-goal/real-delivery/receipt.md)和[折叠标记应用](../evidence/2026-12-30-goal/free-ui-final/receipt.md) | 正式空库办理采购 7 件、刻度 3 得到 9，两项都经过浏览器操作和本机检查 | 两份正式应用均由测试脚本模拟批准。预期独立性未知，外部部署及真人验收仍需实际证据 |
 
 同一回归多次运行时只报告指定版本的分母。父、子测试按测试运行器口径计数，另列跳过、失败和不完整命令。旧档缺失需先核对路径、公开归档和运行环境，不能按缺档跳过后宣称整套通过。
+
+## 12 月 30 日晚的现场复核补充
+
+先读[初始核对](../evidence/2026-12-30-sprint/baseline.md)与[实测索引](../evidence/2026-12-30-sprint/README.md)。按以下边界复核每个案例。
+
+- 首次建资料与已有资料的再次编辑分别核对。身份显示名、业务资料姓名和登录账号逐一比较，不能只看切换器。
+- 只有用户可见范围相同才可沿用同一列表标题。列表、详情和计数一起核对。要求查询条件时必须能在右栏输入并重新查询，换人后清除原条件和结果。
+- 登录后的访客账号、无会话的匿名访问、班外账号要分开试。原型中切换到访客，不能证明独立应用允许未登录浏览。
+- 实际存在的旧记录、旧场景在空库中新建的操作和同一业务版本的不同页面都要单独标明。新规则拒绝一个旧场景操作时，先查生效时间与允许的影响，再核对余下步骤。

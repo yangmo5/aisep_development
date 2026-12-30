@@ -1593,11 +1593,15 @@
         }, isEn ? 'Cancel' : '取消'),
         applyOverrides(
           el('button', {
-            type: 'button',
+            type: 'submit',
             class: 'dsl-btn v-primary',
             'data-aisep-submit': '1',
             disabled: ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey),
-            onClick: () => submitForm(formEl),
+            onClick: (e) => {
+              e.preventDefault();
+              if (!formEl.noValidate && typeof formEl.reportValidity === 'function' && !formEl.reportValidity()) return;
+              submitForm(formEl);
+            },
           }, node.submitLabel || labelFor('commands', node.command, node.command)),
           `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
         ),

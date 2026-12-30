@@ -1,6 +1,6 @@
 # 02 · AISEP 研究架构与工程实现
 
-[主提案 2026-12-30 v04](../2026-12-30-aisep-proposal-v04.md) · [01 产品与交互](01-product-ux.md) · [03 案例与验收](03-cases-and-acceptance.md) · [论文](../../paper/AISEP.pdf) · [内核约定](../../code/kernel/AGENTS.md)
+[主提案 2026-12-30 v05](../2026-12-30-aisep-proposal-v05.md) · [01 产品与交互](01-product-ux.md) · [03 案例与验收](03-cases-and-acceptance.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [论文](../../paper/AISEP.pdf) · [内核约定](../../code/kernel/AGENTS.md)
 
 本文按论文图 2 和 §3.1–§3.8 说明研究设计。代码链接标出可以检查的实现入口，运行效果以对应版本的回执为准。
 

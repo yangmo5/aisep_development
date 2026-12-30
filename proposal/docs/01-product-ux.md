@@ -1,6 +1,6 @@
 # 01 · AISEP 产品与交互
 
-[主提案 2026-12-30 v04](../2026-12-30-aisep-proposal-v04.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 案例与验收](03-cases-and-acceptance.md) · [论文](../../paper/AISEP.pdf) · [桌面设计约定](../../code/docs/ui/DESIGN.md) · [周会纪要](../meeting/AISEP周会-元宝笔记.txt)
+[主提案 2026-12-30 v05](../2026-12-30-aisep-proposal-v05.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [03 案例与验收](03-cases-and-acceptance.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [论文](../../paper/AISEP.pdf) · [桌面设计约定](../../code/docs/ui/DESIGN.md) · [周会纪要](../meeting/AISEP周会-元宝笔记.txt)
 
 ## 1. 用户要能判断软件有没有理解自己
 

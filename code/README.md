@@ -6,16 +6,17 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-30 v04](../proposal/2026-12-30-aisep-proposal-v04.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
+- [主提案 2026-12-30 v05](../proposal/2026-12-30-aisep-proposal-v05.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
 - [01 · 产品与交互](../proposal/docs/01-product-ux.md)
 - [02 · 研究架构与工程实现](../proposal/docs/02-architecture-and-routing.md)
 - [03 · 案例与验收](../proposal/docs/03-cases-and-acceptance.md)
+- [04 · 重构与工作区管理方案](../proposal/docs/04-antigravity-implementation-plan.md)
 - [界面设计约定](docs/ui/DESIGN.md) · [界面验收清单](docs/ui/acceptance.md)
 ## 当前整合状态
 
-- 最新隔离非浏览器回归 R10：Kernel/root 1,605/1,607，Studio build 成功，Studio 测试 167/167，合计 1,772/1,774。剩余一项严格隔离依赖缺口和一项八轮报销证据缺口。详见 [R10 回执](../proposal/evidence/2026-12-30-goal/final-regression/receipt-r10.md)、[R9 基线](../proposal/evidence/2026-12-30-goal/final-regression/receipt.md) 和 [角色恢复定点回执](../proposal/evidence/2026-12-30-goal/final-regression/role-recovery-v2-followup.md)。
-- 浏览器集成已完成定向修复。完整套件停止前记录 141 项通过、7 项失败，尚未写出最终退出码。详见 [浏览器回执](../proposal/evidence/2026-12-30-goal/browser-integration/receipt.md)。
-- 可直接展示的隔离工作台见 [P9 展示回执](../proposal/evidence/2026-12-30-goal/p9-delivery/receipt.md)。其中 4873 是本轮隔离端口，4861 和 4865 是已有演练端口。
+- GitHub 基线恢复点：`origin/main` 已核实同步至 `156f7cc2`。最新全量本地回归见 [收敛与界面打磨回执](../proposal/evidence/2026-12-30-goal/ui-and-convergence-receipt.md)：非浏览器主套件 1,775/1,775 PASS（含 1 项外置 QA 归档 SKIP）、`domain-guard` 6/6 PASS、Studio 浏览器回归 55/55 PASS（5 项外置归档 SKIP）、Kernel 浏览器回归 237/238 PASS（仅 `export.browser.mjs` 因 2026-12-21 冻结归档缺失教师读回场景按预期拦停）。
+- 历史阶段回执保留在 [R10 回执](../proposal/evidence/2026-12-30-goal/final-regression/receipt-r10.md)、[R9 基线](../proposal/evidence/2026-12-30-goal/final-regression/receipt.md) 与 [浏览器回执](../proposal/evidence/2026-12-30-goal/browser-integration/receipt.md)。
+- 可直接展示的隔离工作台见 [P9 展示回执](../proposal/evidence/2026-12-30-goal/p9-delivery/receipt.md)。其中 4873 是隔离演练端口，4861 和 4865 是已有演练端口。
 
 [产品规范](../proposal/docs/01-product-ux.md)允许低影响、易改且可撤销的假设先进入原型并标明暂定，重大分歧先问清。原型采用方案 C 的设计方向，允许模型编写前端与自定义组件，通过 P 绑定输入、命令和查询，所有业务读写经过 Kernel。两项设计要求的完整实现仍待核验。
 

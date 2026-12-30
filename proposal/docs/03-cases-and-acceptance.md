@@ -1,6 +1,6 @@
 # 03 · AISEP 案例与验收
 
-[主提案 2026-12-30 v04](../2026-12-30-aisep-proposal-v04.md) · [01 产品与交互](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [论文](../../paper/AISEP.pdf) · [本次工作区核对](../evidence/2026-12-29-workspace-review/receipt.md)
+[主提案 2026-12-30 v05](../2026-12-30-aisep-proposal-v05.md) · [01 产品与交互](01-product-ux.md) · [02 架构与自主路由](02-architecture-and-routing.md) · [04 重构方案](04-antigravity-implementation-plan.md) · [论文](../../paper/AISEP.pdf) · [本次工作区核对](../evidence/2026-12-29-workspace-review/receipt.md)
 
 ## 1. 先说清楚验证了什么
 

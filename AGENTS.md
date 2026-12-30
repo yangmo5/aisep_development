@@ -2,7 +2,7 @@
 
 ## 先看什么
 
-以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [2026-12-30 v04](proposal/2026-12-30-aisep-proposal-v04.md)），再按需查阅其下三份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。论文定义研究目标，提案记录共识与建议，代码与对应版本的实测说明工程现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
+以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [2026-12-30 v05](proposal/2026-12-30-aisep-proposal-v05.md)），再按需查阅其下四份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md)、[重构与工作区管理方案](proposal/docs/04-antigravity-implementation-plan.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。论文定义研究目标，提案记录共识与建议，代码与对应版本的实测说明工程现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
 
 ## 统一研究口径
 
@@ -60,3 +60,10 @@
 - 文件名用本地日期 `YYYY-MM-DD-aisep-proposal-vNN.md`，当天从 `v01` 起递增。说明本次变化，区分用户共识、论文目标、可核实事实、待验证假设和工程建议。保留关键证据入口、限制以及下一步的验收与展示方式。
 - 先写新文件，读回并核对关键结论与链接，更新 `code/README.md` 等当前入口。确认新版可用后仅删除被替代的上一版主提案，优先使用回收站。最终只保留一个现行主提案。
 - 独立实验记录放在 `proposal/evidence/`。保留论文、原始需求、数据、实验回执、证据目录和 `proposal/presentation/` 的历史素材，不按扩展名或整个目录批量清理。
+
+## 开发工作区与提交收尾
+
+- 开工先核对分支、HEAD、远端与已有改动；不接管、不回退他人未提交变更，不改动其他工作树。
+- 过程临时副本、构建、日志与浏览器资料隔离到 `tmp/<日期>-<任务>-<唯一标识>/` 或系统临时目录，验证后仅清理本任务确认可弃的部分；每批在 `proposal/evidence/<日期>-<主题>/` 留一份入口回执。
+- 按可独立验证的改动分批提交，仅暂存明确路径并核对 `git diff --cached --stat` 与 `--check`，严禁提交 `.env`、密钥、正式项目库或大体积构建副本；禁止强推、重写公共历史或全盘清理。
+- 收工用 `git status --porcelain=v1 --untracked-files=all` 复核工作区归零（或明确列出既有他人改动）；远端是否推送按当次授权单独核实；交接写明分支/提交、用户可完成操作、实测通过/失败/未测项、残留文件、回执入口与下一个最重要缺口。

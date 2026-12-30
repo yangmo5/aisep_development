@@ -39,9 +39,11 @@
 
 - `90cac835` 实现的通用 `time.add` 以整数毫秒偏移有效 UTC 时间，保留输入存储值。其定向测试涵盖 09:39/09:40、跨小时、跨日、不同 UTC 表示、非法值、导出应用与本地试用；不按设备或行业分支。
 - `259a042d` 保存由真实失败缩减的合成夹具、逐步骤全实体快照原型及测试。`d49cbc90` 进一步要求解析已采用 SQLite 版本、回执起源、历史原话和固定验收时钟，仅对完全相同场景及来源去重，禁止使用不能绑定的外部代码；真实 SQLite 版本库与**模拟**对话记录的回退对照可运行。十个模拟评审的变化操作分别核对为 60 或 120 分钟，均由“每次固定30分钟”支持；模拟评审不是实际模型独立判断或用户批准。
-- `node --test --test-concurrency=1 --test-reporter=spec code/kernel/test/time-evolution-preservation.test.mjs code/kernel/test/time-offset.test.mjs code/kernel/test/contract-time.test.mjs code/kernel/test/time-comparison.test.mjs`：**31/31 通过，无跳过**。执行领域守卫时先有一次 6/6，随后并发工作区复跑为 5/6，唯一命中为他人正在修改的 `code/kernel/gen/expectation.mjs:932 repair`；本原型文件无命中。
+- `node --test --test-concurrency=1 --test-reporter=spec code/kernel/test/time-evolution-preservation.test.mjs code/kernel/test/time-offset.test.mjs code/kernel/test/contract-time.test.mjs code/kernel/test/time-comparison.test.mjs`：初次 **31/31**，增加下述反例后 **32/32 通过，无跳过**。领域守卫先有一次 6/6，随后并发工作区复跑为 5/6，唯一命中为他人当时正在修改的 `code/kernel/gen/expectation.mjs:932 repair`；最后复跑又为 **6/6**。本原型文件无命中。
 - 完整生产链反例保存在 [`time-evolution-integration-red.mjs`](../../../code/kernel/test/time-evolution-integration-red.mjs)，不随常规 `*.test.mjs` 自动运行。命令 `node --test --test-concurrency=1 --test-reporter=spec code/kernel/test/time-evolution-integration-red.mjs` 当前 **0/1，失败**：即使传入模拟评审生成的绑定回执，现有 `preserveBusiness` 仍在旧场景第 2 步报 `OUTCOME_EVIDENCE_MISSING`。不得把单元测试通过写成生产链通过。
 - 对后续明确把预约改为 60 分钟的合成反例，现原型仍保守阻断原回执中由拒绝变为允许的一步，尚不支持按新原话局部替换旧证据。历史回执、预览链、对话日志与版本库的一致性以及外部实现版本均待解决；模型可能误判原话，选中变化探针也有选择偏差。
+
+追加提交 `323c9f37` 固定后续改口的离线可行性对照：以原来源版本时钟和每步完整初态重新运行 48 步，合成的 60 分钟规则使 7 步从拒绝变成功，其结果与全部实体终态均符合原前版对应操作；另 41 步结果及全实体状态未变。测试没有做真实独立审核、没有持久化局部替代，也没有采用。可复查的脚本及结果位于本机 [`later-correction-analysis.mjs`](../../../tmp/terra-time-20261230-2105/later-correction-analysis.mjs) 和 [`later-correction-analysis.json`](../../../tmp/terra-time-20261230-2105/later-correction-analysis.json)。
 
 接线建议仅供后续审阅：由 `change.mjs` 的 `version(file, number)` 读取已采用快照，按版本的 `request` 及实际预览、澄清链在 `kernel/conversation.json` 中寻找当时用户原话和实答；排除问题、建议及不属于该版本的废弃轮次，并保证版本与日志是同一可信快照。调用 `recoverCommandCheckpoints` 前先完成现有角色、规则和新验收检查；只在逐步保持检查的对应变化操作使用可重建且来源可信的回执，继续验证全部无关步骤、拒绝后无写入及读回。缺证据、来源无法绑定、含外部代码或不支持的历史均保留原阻断。后续明确改口需要逐项独立判断与新旧效果核验，将替代关系和新来源绑定新的已采用版本，不能一律锁死，也不能整体跳过旧场景。该方案尚未实现接线或版本链一致性保证。
 

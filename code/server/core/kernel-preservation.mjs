@@ -480,6 +480,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     ...(prior?.preservationHistory ?? []).map(item=>({sources:item.sources,scenarios:[item.scenario],
       ignoredFields:item.ignoredFields ?? {},preservedHistory:true}))];
   const replacedQueries = new Map();
+  const verifiedExposedColumns = new Map();
   for (const {group, id, before:old, after:next} of scope) {
     const ruleKey = `${group}.${id}`;
     if (group==='invariants' && old && !next && !authorizedRemovals.has(ruleKey) && !hasObservableChange({...old,id},evidence)) blocked(ruleKey, undefined, 'RULE_REMOVED');
@@ -560,8 +561,19 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     }
     const predicate = group === 'queries' ? 'where' : 'guard';
     const known = before.contract.entities.find(e => e.id === old.entity)?.fields.map(f => f.id) ?? [];
-    const exposesColumn = next.fields?.some(field => !old.fields.includes(field) && (known.includes(field) || field.startsWith('_')));
-    if (exposesColumn && next.roles.some(role=>!positive.some(e=>e.roles.includes(role) && e.change))) blocked(`${group}.${id}`, undefined, 'UNVERIFIED_PROJECTION');
+    const newlyExposed = (next.fields ?? []).filter(field => !old.fields.includes(field) && (known.includes(field) || field.startsWith('_')));
+    const exposesColumn = newlyExposed.length > 0;
+    if (exposesColumn) {
+      const proofsByRole = new Map();
+      for (const role of next.roles) {
+        const covering = positive.find(e => e.roles.includes(role) &&
+          (before.contract.roles.includes(role) ? Boolean(e.change) : true) &&
+          newlyExposed.every(field => Array.isArray(e.expected?.rows) && e.expected.rows.some(r => Object.hasOwn(r, field))));
+        if (!covering) blocked(`${group}.${id}`, undefined, 'UNVERIFIED_PROJECTION');
+        proofsByRole.set(role, covering.scenario);
+      }
+      verifiedExposedColumns.set(id, { fields: new Set(newlyExposed), proofsByRole });
+    }
     const observedRoles=[
       ...checks.map(e=>e.roles),
       ...history.flatMap(({scenarios})=>scenarios.flatMap(({steps})=>steps
@@ -622,20 +634,40 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     }
   }
   function checkObservedStep(scenario, step, i, observedStep, scopedStep, allowSyntheticRole = false, context,
-    ignoredFields = [], capture, currentObserved) {
+    ignoredFields = [], capture, currentObserved, stepNumber = i + 1) {
     const {actual, unchanged} = observedStep;
     const projected=projectHistoricalFields(actual,step,before,after,ignoredFields);
     const change = outcomeDelta(step.expect, projected);
     let independent=step.expect, usedAnchor;
-    if (unchanged === false && actual.status!=='ok') blocked(scenario.id, i + 1);
+    if (unchanged === false && actual.status!=='ok') blocked(scenario.id, stepNumber);
     if (change) {
+      if (step.query && step.expect?.status === 'ok' && actual?.status === 'ok' && verifiedExposedColumns.has(step.query)) {
+        const exposed = verifiedExposedColumns.get(step.query);
+        const nextQuery = after.contract.queries.find(q => q.id === step.query);
+        const grantedRoles = step.actor.roles.filter(r => nextQuery?.roles?.includes(r));
+        const proofScenario = grantedRoles.length && grantedRoles.every(r => exposed.proofsByRole.has(r))
+          ? exposed.proofsByRole.get(grantedRoles[0]) : undefined;
+        if (proofScenario && Array.isArray(projected?.rows) && Array.isArray(step.expect?.rows)) {
+          const stripped = {
+            ...projected,
+            rows: projected.rows.map(row => Object.fromEntries(
+              Object.entries(row).filter(([k]) => !exposed.fields.has(k)),
+            )),
+          };
+          if (!outcomeDelta(step.expect, stripped)) {
+            replaced.push({ scenario: scenario.id, step: stepNumber, by: proofScenario });
+            if (capture) capture.push({ step: { ...step, expect: step.expect }, anchorSources: undefined });
+            return { ...step, expect: actual };
+          }
+        }
+      }
       if (step.command && actual?.code==='GUARD' && step.expect?.status==='ok') {
         const old=before.contract.commands.find(item=>item.id===step.command);
         const next=after.contract.commands.find(item=>item.id===step.command);
         const missingFields=(next?.input ?? []).filter(field=>!field.required &&
           !Object.hasOwn(field,'default') && !Object.hasOwn(step.input ?? {},field.id) &&
           !(old?.input ?? []).some(prior=>prior.id===field.id)).map(field=>field.id);
-        if (missingFields.length) blocked(scenario.id,i+1,'INTERFACE_INPUT_UNVERIFIED',{
+        if (missingFields.length) blocked(scenario.id,stepNumber,'INTERFACE_INPUT_UNVERIFIED',{
           operation:`commands.${step.command}`,missingFields,expected:step.expect,actual,
         });
       }
@@ -648,7 +680,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
           !Object.hasOwn(field, 'default') && !Object.hasOwn(step.input ?? {}, field.id) &&
           !(old?.input ?? []).some(prior => prior.id === field.id && prior.required && !Object.hasOwn(prior, 'default')))
           .map(field => field.id);
-        if (missingFields.length) blocked(scenario.id, i + 1, 'INTERFACE_INPUT_MISSING', {
+        if (missingFields.length) blocked(scenario.id, stepNumber, 'INTERFACE_INPUT_MISSING', {
           operation:`${group}.${id}`, missingFields, expected:step.expect, actual,
         });
       }
@@ -685,22 +717,22 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       if (!scopedReadProof && queryScope && (!grants || grants.length) &&
           (!matching.length || !evidence.some(item =>
             item.key === keyOf(step) && isDeepStrictEqual(item.roles, stepRoles) && coversGrants(item)))) {
-        blocked(scenario.id, i + 1, 'UNVERIFIED_READ_SCOPE');
+        blocked(scenario.id, stepNumber, 'UNVERIFIED_READ_SCOPE');
       }
       if (!matching.length && !scopedReadProof) {
         // A passing, source-cited change to the same operation can signal an
         // intended policy change without proving that it covers this old call.
         // Keep other regressions on their existing diagnostic/recovery path.
         if (evidence.some(item => item.key === keyOf(step) && item.change)) {
-          blocked(scenario.id, i + 1, 'OUTCOME_EVIDENCE_MISSING', {
+          blocked(scenario.id, stepNumber, 'OUTCOME_EVIDENCE_MISSING', {
             operation:keyOf(step), roles:stepRoles, expected:step.expect, actual,
           });
         }
-        blocked(scenario.id, i + 1);
+        blocked(scenario.id, stepNumber);
       }
       const proof = scopedReadProof ?? matching.find(coversGrants);
-      if (!proof) blocked(scenario.id, i + 1, 'UNVERIFIED_READ_SCOPE');
-      replaced.push({scenario:scenario.id, step:i + 1, by:proof.scenario});
+      if (!proof) blocked(scenario.id, stepNumber, 'UNVERIFIED_READ_SCOPE');
+      replaced.push({scenario:scenario.id, step:stepNumber, by:proof.scenario});
       independent=proof.expected;
       if (proof.anchor) usedAnchor=proof.words;
     } else held++;
@@ -916,6 +948,45 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       }
     }
   }
+  function entitiesTouchedByStep(step, contract) {
+    const out = new Set();
+    if (step.query) {
+      const q = contract.queries.find(item => item.id === step.query);
+      if (q?.entity) out.add(q.entity);
+      if (q?.impl) out.add('*');
+    }
+    if (step.command) {
+      const cmd = contract.commands.find(item => item.id === step.command);
+      if (cmd?.target?.entity) out.add(cmd.target.entity);
+      for (const eff of cmd?.effects ?? []) if (eff.entity) out.add(eff.entity);
+      for (const mod of cmd?.modifies ?? []) out.add(mod.split('.')[0]);
+      if (cmd?.impl) out.add('*');
+    }
+    return out;
+  }
+  function pushVerifiedScenario(scenario, sources, remapped) {
+    if (existing.has(key(remapped))) return;
+    existing.add(key(remapped));
+    let id = scenario.id;
+    while (ids.has(id.toLowerCase())) id = `prior_${id}`;
+    ids.add(id.toLowerCase());
+    const refs = cites(scenario, sources).flatMap(text => {
+      let source = verification.sources.find(s => s.text === text);
+      if (source) return [source.id];
+      const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+      if (lines.length > 1) {
+        const parts = lines.map(line => verification.sources.find(s => s.kind !== 'question' && s.text.trim() === line));
+        if (parts.every(Boolean)) return parts.map(part => part.id);
+      }
+      let i = verification.sources.length + 1;
+      while (verification.sources.some(s => s.id.toLowerCase() === `s${i}`)) i++;
+      source = { id: `s${i}`, text };
+      verification.sources.push(source);
+      return [source.id];
+    });
+    verification.scenarios.push({ ...remapped, id, sources: [...new Set(refs)] });
+    verification.passedIds.push(id);
+  }
   for (const {sources, scenarios, ignoredFields = {}, preservedHistory = false} of history) for (const scenario of scenarios) {
     // Contract fixtures and independently verified fixtures can overlap.
     if (carried.has(key(scenario))) continue;
@@ -923,6 +994,84 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     let observed = observe(after, scenario, sources, verification.now, afterExtern, readScopes);
     if (!observed) {
       if (authorizedRemovals.size && scenario.steps.some(step => authorizedRemovals.has(keyOf(step)))) {
+        // Only exclude steps whose operation is explicitly in authorizedRemovals.
+        // Replay and verify every remaining step with its original 1-based step number,
+        // actor, initial rows, denials and unchanged-state checks intact.
+        const kept = [];
+        const removedOpsSoFar = new Set();
+        const touchedEntitiesSoFar = new Set();
+        for (const [originalIndex, step] of scenario.steps.entries()) {
+          const rk = keyOf(step);
+          if (authorizedRemovals.has(rk)) {
+            removedOpsSoFar.add(rk);
+            if (step.command) {
+              for (const ent of entitiesTouchedByStep(step, before.contract)) touchedEntitiesSoFar.add(ent);
+            }
+            continue;
+          }
+          kept.push({
+            step,
+            originalIndex,
+            removedOpsBefore: new Set(removedOpsSoFar),
+            touchedEntitiesBefore: new Set(touchedEntitiesSoFar),
+          });
+        }
+        if (!kept.length) continue;
+        const prunedScenario = { ...scenario, steps: kept.map(item => item.step) };
+        const prunedIgnored = Object.fromEntries(kept.map((item, idx) => [idx, ignoredFields[item.originalIndex] ?? []]));
+        const prunedObserved = observe(after, prunedScenario, sources, verification.now, afterExtern, readScopes);
+        if (!prunedObserved) blocked(scenario.id, undefined, 'PRIOR_OBSERVE_FAILED');
+        const oldObserved = observePrior(before, prunedObserved.adapted, sources, verification.now, beforeExtern);
+        const capture = [];
+        const verifiedSteps = prunedObserved.adapted.steps.map((step, idx) => {
+          const entry = kept[idx];
+          const origStepNum = entry.originalIndex + 1;
+          const observedStep = prunedObserved.steps[idx];
+          const scopedStep = prunedObserved.scoped[idx];
+          const stepCtx = outcomeContext(prunedObserved.adapted, idx, oldObserved, prunedObserved);
+          const projected = projectHistoricalFields(observedStep.actual, step, before, after, prunedIgnored[idx]);
+          const delta = outcomeDelta(step.expect, projected);
+          const stepEnts = entitiesTouchedByStep(step, after.contract);
+          const dependsOnRemoved = entry.removedOpsBefore.size > 0 && (
+            entry.touchedEntitiesBefore.has('*') ||
+            [...stepEnts].some(ent => ent === '*' || entry.touchedEntitiesBefore.has(ent))
+          );
+          if (observedStep.unchanged === false && observedStep.actual.status !== 'ok') {
+            blocked(scenario.id, origStepNum);
+          }
+          if (delta && dependsOnRemoved) {
+            const stepRoles = [...step.actor.roles].sort();
+            const queryScope = readScopes.get(step.query);
+            const grants = grantedReadScopes(queryScope, step, step.expect, observedStep.actual, scopedStep?.actual, trialReaders);
+            const coversGrants = item => !grants || grants.every(grant => item.grants?.some(proved =>
+              grant.profile === proved.profile && (!grant.reader || (!proved.reader && !queryScope?.actorLiteral) || grant.reader === proved.reader)));
+            const sameContextProof = evidence.find(e => {
+              if (e.key !== keyOf(step) || !isDeepStrictEqual(e.roles, stepRoles)) return false;
+              if (!isDeepStrictEqual(e.expected, projected)) return false;
+              const ec = evidenceContexts.get(e);
+              if (!ec) return false;
+              if (!isDeepStrictEqual(ec.actor, step.actor)) return false;
+              if (!isDeepStrictEqual(ec.context, stepCtx)) return false;
+              return coversGrants(e);
+            });
+            if (!sameContextProof) {
+              blocked(scenario.id, origStepNum, 'REMOVAL_DEPENDENT_EVIDENCE_MISSING', {
+                operation: keyOf(step),
+                removedOperations: [...entry.removedOpsBefore],
+                expected: step.expect,
+                actual: observedStep.actual,
+              });
+            }
+            replaced.push({ scenario: scenario.id, step: origStepNum, by: sameContextProof.scenario });
+            capture.push({ step: { ...step, expect: sameContextProof.expected } });
+            return { ...step, expect: observedStep.actual };
+          }
+          return checkObservedStep(
+            prunedObserved.adapted, step, idx, observedStep, scopedStep, false,
+            stepCtx, prunedIgnored[idx], capture, prunedObserved, origStepNum,
+          );
+        });
+        pushVerifiedScenario(scenario, sources, { ...prunedObserved.adapted, steps: verifiedSteps });
         continue;
       }
       const usesRemovedRole = scenario.steps.some(step => step.actor.roles.some(role => !after.contract.roles.includes(role)));
@@ -1022,8 +1171,10 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
         const known=new Set(before.contract.entities.find(item=>item.id===oldQuery?.entity)?.fields.map(field=>field.id) ?? []);
         const added=new Set((after.contract.entities.find(item=>item.id===nextQuery?.entity)?.fields ?? [])
           .filter(field=>!known.has(field.id)).map(field=>field.id));
-        const fields=(nextQuery?.fields ?? []).filter(field=>added.has(field));
-        if (fields.length) ignored[index]=[...new Set([...(ignored[index] ?? []),...fields])];
+        const fields = (nextQuery?.fields ?? []).filter(field => added.has(field));
+        const exposedFields = verifiedExposedColumns.has(step.query) ? [...verifiedExposedColumns.get(step.query).fields] : [];
+        const allIgnored = [...new Set([...fields, ...exposedFields])];
+        if (allIgnored.length) ignored[index] = [...new Set([...(ignored[index] ?? []), ...allIgnored])];
       }
       const savedSources=structuredClone(sources), refs=[...scenario.sources];
       for (const text of capture.flatMap(item=>item.anchorSources ?? [])) {
@@ -1041,28 +1192,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       if (!verification.preservationHistory.some(item=>isDeepStrictEqual(item,saved))) verification.preservationHistory.push(saved);
       continue;
     }
-    const remapped = { ...observed.adapted, steps };
-    if (existing.has(key(remapped))) continue;
-    existing.add(key(remapped));
-    let id = scenario.id;
-    while (ids.has(id.toLowerCase())) id = `prior_${id}`;
-    ids.add(id.toLowerCase());
-    const refs = cites(scenario,sources).flatMap(text => {
-      let source = verification.sources.find(s => s.text === text);
-      if (source) return [source.id];
-      const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-      if (lines.length > 1) {
-        const parts = lines.map(line => verification.sources.find(s => s.kind !== 'question' && s.text.trim() === line));
-        if (parts.every(Boolean)) return parts.map(part => part.id);
-      }
-      let i = verification.sources.length + 1;
-      while (verification.sources.some(s => s.id.toLowerCase() === `s${i}`)) i++;
-      source = { id:`s${i}`, text };
-      verification.sources.push(source);
-      return [source.id];
-    });
-    verification.scenarios.push({ ...remapped, id, sources:[...new Set(refs)] });
-    verification.passedIds.push(id);
+    pushVerifiedScenario(scenario, sources, { ...observed.adapted, steps });
   }
   return { verification, preservation:{ held, replaced, ...(adaptedCalls.length && { adaptedCalls }) }, demonstrated:evidence.filter(item=>item.demonstrated) };
 }

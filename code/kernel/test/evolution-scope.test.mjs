@@ -796,3 +796,149 @@ test('procurement V1->V2 partial-receiving evolution preserves legacy stock and 
   assert.equal(k.command('receiveOrder', warehouse, { id: oldOrderId, amount: 1 }).code, 'GUARD');
   k.close();
 });
+
+test('removing a final action preserves earlier independent reads', () => {
+  const before = base();
+  before.scenarios[0].steps = [create, read(2), change];
+  const after = structuredClone(before);
+  after.commands = after.commands.filter(c => c.id !== 'change');
+  after.scenarios = [];
+  const verification = { now: '2026-01-01T00:00:00.000Z', sources: [], scenarios: [],
+    passedIds: [], aligned: true, disagreements: [] };
+  const result = preserveBusiness({ contract: before }, { contract: after, verification },
+    { originals: ['Remove the change action.'], authorizedRemovals: new Set(['commands.change']) });
+  assert.ok(result.preservation.held >= 2);
+  assert.ok(result.verification.scenarios.some(s => s.steps.some(step =>
+    step.query === 'own' && step.expect.rows?.[0]?.qty === 2)));
+});
+
+test('authorized removal still rejects regressions in unaffected earlier or trailing steps with original step numbers', () => {
+  // 1) Breaking create (qty=3 instead of expected 2) when change is removed MUST fail at original step 2
+  {
+    const before = base();
+    before.scenarios[0].steps = [create, read(2), change];
+    const after = structuredClone(before);
+    after.commands = after.commands.filter(c => c.id !== 'change');
+    after.commands[0].effects[0].set.qty = 3;
+    after.scenarios = [];
+    const verification = { now: '2026-01-01T00:00:00.000Z', sources: [], scenarios: [],
+      passedIds: [], aligned: true, disagreements: [] };
+    assert.throws(() => preserveBusiness({ contract: before }, { contract: after, verification },
+      { originals: ['Remove the change action.'], authorizedRemovals: new Set(['commands.change']) }),
+      error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'oldFlow' && error.diagnostic.step === 2);
+  }
+
+  // 2) Removing a middle command preserves an unrelated trailing step (and rejects if that trailing step regresses at original step 4)
+  {
+    const before = base();
+    before.entities.push({ id: 'note', fields: [{ id: 'code', type: 'integer', required: true }] });
+    before.commands.push({
+      id: 'addNote', roles: ['member'], sources: ['request'],
+      input: [{ id: 'code', type: 'integer', required: true }], guard: ['gt', ['input', 'code'], 0],
+      effects: [{ op: 'insert', entity: 'note', set: { code: ['input', 'code'] } }],
+      modifies: ['note.code'], ensures: [],
+    });
+    before.queries.push({
+      id: 'notes', roles: ['member'], sources: ['request'], entity: 'note', input: [],
+      where: true, fields: ['_id', 'code'], order: [{ field: '_id', direction: 'asc' }],
+    });
+    const addNote = { actor: alice, command: 'addNote', input: { code: 7 }, expect: { status: 'ok', id: 1 } };
+    const readNote = { actor: alice, query: 'notes', input: {}, expect: { status: 'ok', rows: [{ _id: 1, code: 7 }] } };
+    before.scenarios[0].steps = [create, read(2), change, addNote, readNote];
+    assert.equal(replay(before).passed, true);
+
+    const after = structuredClone(before);
+    after.commands = after.commands.filter(c => c.id !== 'change');
+    after.scenarios = [];
+    const verification = { now: '2026-01-01T00:00:00.000Z', sources: [], scenarios: [],
+      passedIds: [], aligned: true, disagreements: [] };
+    const okResult = preserveBusiness({ contract: before }, { contract: after, verification },
+      { originals: ['Remove the change action.'], authorizedRemovals: new Set(['commands.change']) });
+    assert.ok(okResult.preservation.held >= 4);
+    assert.ok(okResult.verification.scenarios.some(s => s.steps.some(step =>
+      step.query === 'notes' && step.expect.rows?.[0]?.code === 7)));
+
+    const brokenTrailing = structuredClone(after);
+    brokenTrailing.commands.find(c => c.id === 'addNote').effects[0].set.code = 99;
+    assert.throws(() => preserveBusiness({ contract: before }, { contract: brokenTrailing, verification },
+      { originals: ['Remove the change action.'], authorizedRemovals: new Set(['commands.change']) }),
+      error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'oldFlow' && error.diagnostic.step === 5);
+  }
+
+  // 3) Trailing step depending on the removed command's output fails closed without same-context independent evidence,
+  //    pointing to original step 4, and succeeds only when independent evidence proves the new outcome in the same context.
+  {
+    const words = 'Remove the change action so items keep their created qty.';
+    const before = base();
+    // [create(2), read(2), change(+1), read(3)]
+    const after = structuredClone(before);
+    after.commands = after.commands.filter(c => c.id !== 'change');
+    after.scenarios = [];
+    const emptyVerification = { now: '2026-01-01T00:00:00.000Z', sources: [{ id: 's2', text: words }],
+      scenarios: [], passedIds: [], aligned: true, disagreements: [] };
+    assert.throws(() => preserveBusiness({ contract: before }, { contract: after, verification: emptyVerification },
+      { originals: [words], authorizedRemovals: new Set(['commands.change']) }),
+      error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'oldFlow' && error.diagnostic.step === 4 &&
+        error.diagnostic.reason === 'REMOVAL_DEPENDENT_EVIDENCE_MISSING');
+
+    const witness = { id: 'independentAfterRemoval', sources: ['s2'], steps: [create, read(2)] };
+    const provedVerification = { now: '2026-01-01T00:00:00.000Z', sources: [{ id: 's2', text: words }],
+      scenarios: [witness], passedIds: ['independentAfterRemoval'], aligned: true, disagreements: [] };
+    assert.equal(replay(testContract(after, provedVerification)).passed, true);
+    const proved = preserveBusiness({ contract: before }, { contract: after, verification: provedVerification },
+      { originals: [words], authorizedRemovals: new Set(['commands.change']) });
+    assert.ok(proved.preservation.held >= 2);
+    assert.ok(proved.preservation.replaced.some(r => r.scenario === 'oldFlow' && r.step === 4 && r.by === 'independentAfterRemoval'));
+  }
+});
+
+test('verified additive projection of an existing or system column preserves prior query scenarios without hiding regressions or unauthorized leaks', () => {
+  const words = 'Show creator identity on each item row.';
+  const before = base();
+  before.scenarios[0].steps = [create, read(2)];
+  const after = structuredClone(before);
+  after.sources.push({ id: 's2', text: words });
+  after.queries[0].fields = ['_id', 'qty', '_createdBy'];
+  after.queries[0].sources = ['request', 's2'];
+
+  // 1) With independent evidence proving _createdBy exposure for member (even using a different actor/qty setup),
+  //    prior scenario read(2) is preserved without false OUTCOME_EVIDENCE_MISSING.
+  const other = { id: 'other-member', roles: ['member'] };
+  const witness = {
+    id: 'showsCreator', sources: ['s2'],
+    steps: [
+      { actor: other, command: 'create', input: { qty: 5 }, expect: { status: 'ok', id: 1 } },
+      { actor: other, query: 'own', input: {}, expect: { status: 'ok', rows: [{ _id: 1, qty: 5, _createdBy: 'other-member' }] } },
+    ],
+  };
+  const verification = {
+    now: '2026-01-01T00:00:00.000Z',
+    sources: [{ id: 's2', text: words }],
+    scenarios: [witness],
+    passedIds: ['showsCreator'],
+    aligned: true, disagreements: [],
+  };
+  assert.equal(replay(testContract(after, verification)).passed, true);
+  const res = preserveBusiness({ contract: before }, { contract: after, verification }, { originals: [words] });
+  assert.ok(res.preservation.held >= 1);
+  assert.ok(res.verification.scenarios.some(s => s.steps.some(step =>
+    step.query === 'own' && step.expect.rows?.[0]?.qty === 2 && step.expect.rows?.[0]?._createdBy === alice.id)));
+
+  // 2) Without independent evidence proving _createdBy exposure, preservation MUST fail closed with UNVERIFIED_PROJECTION.
+  const emptyVerification = { now: '2026-01-01T00:00:00.000Z', sources: [{ id: 's2', text: words }],
+    scenarios: [], passedIds: [], aligned: true, disagreements: [] };
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: after, verification: emptyVerification },
+    { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.reason === 'UNVERIFIED_PROJECTION');
+
+  // 3) Verified _createdBy exposure must NEVER mask an actual regression in a previously projected column (qty).
+  const regressed = structuredClone(after);
+  regressed.commands[0].effects[0].set.qty = 9;
+  const regressedWitness = structuredClone(witness);
+  regressedWitness.steps[1].expect.rows[0].qty = 9;
+  const regressedVerification = { ...verification, scenarios: [regressedWitness] };
+  assert.equal(replay(testContract(regressed, regressedVerification)).passed, true);
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: regressed, verification: regressedVerification },
+    { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'oldFlow' && error.diagnostic.step === 2);
+});

@@ -9,6 +9,7 @@ import { checkCard, isCard } from './product-intake.mjs';
 import { assessTurnStrategy, grillMePrompt, normalizePlanProposal, planProposalPrompt } from './thinking-mode.mjs';
 import { localRuleContext, splitTurn } from './route-turn.mjs';
 import { checked, finalizeCandidate, nonempty, problem, receive, save } from './contract-helpers.mjs';
+import { PLATFORM_INVARIANTS } from './platform-invariants.mjs';
 
 export async function runGrillMeGate({ ask, dir, text, previous, selection, explicitThinkingMode, strategyDecision, strategyMeta, ledger }) {
   const grillHandle = ledger?.begin({
@@ -284,6 +285,7 @@ export async function reviseContractForAlignment({
     : '';
   const surgicalPrompt = allowSurgicalPatch
     ? '你是 AISEP 契约定向对齐修订器。请对照用户原话 sources 与独立验收分歧 failure，检查 previous 中的当前契约（contract）是否违背原话。from 必须取当前契约的值。\n' +
+      `【平台事实】${PLATFORM_INVARIANTS.hostActorAttributes.rule}\n` +
       '严禁修改实体结构、角色列表、命令输入签名或查询返回列（避免 INTERFACE_CHANGED）。\n' +
       '若当前契约的规则确有漏洞，只返回精简 JSON：{"ruleEdits":[{"at":["commands"|"queries"|"invariants"|"scenarios","<id>",...],"from":<原值>,"to":<新值>}]}。\n' +
       '若你逐行核算用户原话与场景前面步骤的数值/状态后，确认当前契约完全忠实于用户原话、而独立验收的预期存在算术或状态推演失误，请返回 {"ruleEdits":[],"reason":"<一句话说明算术或业务事实依据>"}，宿主将触发黑盒验收复核。' +

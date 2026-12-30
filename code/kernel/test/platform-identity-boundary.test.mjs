@@ -101,19 +101,25 @@ test('a supplied attribute works, while a missing attribute cannot be tested for
   assert.deepEqual(kernel.query('own',supplied,{}),{status:'ok',rows:[{_id:1,label:'Ada'}]});
 });
 
-test('surgical alignment should receive the same identity guidance', {todo:'alignment prompt is outside this authorized change'}, async t => {
+test('surgical alignment receives the same identity guidance once with the original disagreement', async t => {
   const base = buildContractPrompt({includeClarification:false});
+  const failure = {code:'EXPECTATION_MISMATCH',disagreements:[{command:'create',step:1,sources:[source]}]};
+  const candidate = example();
   let sent;
   await reviseContractForAlignment({
-    failure:{code:'EXPECTATION_MISMATCH',disagreements:[{command:'create',step:1,sources:[source]}]},
-    send:async (stage,prompt) => {sent={stage,prompt}; return JSON.stringify({ruleEdits:[],reason:'synthetic test'});},
-    result:{contract:example(),extern:{}},state:{},orchestration:{},compact:false,thin:false,
+    failure,
+    send:async (stage,prompt,input) => {sent={stage,prompt,input}; return JSON.stringify({ruleEdits:[],reason:'synthetic test'});},
+    result:{contract:candidate,extern:{}},state:{},orchestration:{},compact:false,thin:false,
     data:{},fullContext:()=>({}),effectiveFullPrompt:base,drafting:base,
     answered:'',citation:'',guidanceRules:'',planNote:'',dir:dirname(tempFile(t)),
     check:()=>{throw new Error('unexpected candidate check');},
   });
   assert.equal(sent.stage,'contract');
-  assert.ok(sent.prompt.includes(PLATFORM_INVARIANTS.hostActorAttributes.rule));
+  const rule = PLATFORM_INVARIANTS.hostActorAttributes.rule;
+  assert.equal(sent.prompt.split(rule).length - 1,1);
+  assert.ok(!sent.prompt.includes(PLATFORM_INVARIANTS.defaultOrderById.rule));
+  assert.deepEqual(sent.input.failure,failure);
+  assert.deepEqual(sent.input.previous.contract,candidate);
 });
 
 test('the real Studio trial identity omits attributes and does not invent them at command time', t => {

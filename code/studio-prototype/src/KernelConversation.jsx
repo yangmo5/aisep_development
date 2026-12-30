@@ -1465,6 +1465,7 @@ export function KernelConversation({
           interimUnderstanding={!activeBlueprintPayload.isHistory && flight?.requestId && model.interimUnderstanding?.requestId === flight.requestId ? model.interimUnderstanding : null}
           projectTitle={projectTitle(p, t)}
           turnEntries={understandingEntries}
+          decisionTurns={turns}
           activeEntryKey={activeBlueprintPayload.entryKey}
           onSelectEntry={onSelectUnderstandingEntry}
           comparisonSpec={activeBlueprintPayload.isHistory ? liveBlueprintSpec : null}

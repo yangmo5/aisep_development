@@ -200,7 +200,7 @@ function queryAccess(query, spec, rows, zh) {
 function scopeText(access, zh, full = false) {
   return access.map((item) => {
     const prefix = item.roleLabel
-    if (item.status === 'not_granted') return zh ? `${prefix}未获此查询权限` : `${prefix} has not been granted this view`
+    if (item.status === 'not_granted') return zh ? `${prefix}未获查看权限` : `${prefix} has not been granted this view`
     if (item.status === 'no_matches') return zh ? `${prefix}查询无匹配记录` : `${prefix} has no matching records`
     if (item.status === 'unknown') return zh ? `${prefix}的查看范围待核对` : `${prefix} view scope is unconfirmed`
     const condition = full ? item.fullCondition || item.condition : item.condition
@@ -578,6 +578,23 @@ function deriveTurnTopic(turn, spec, zh) {
   return cleaned.length > 26 ? `${cleaned.slice(0, 25)}…` : cleaned
 }
 
+// A summary is not necessarily a quotation. Only label it as the user's words
+// when it matches the linked input that was already present in this view.
+export function userDecisionQuote(decision, turns = [], historyRequestId = null) {
+  if (decision?.attribution !== 'recorded' || typeof decision.sourceRef !== 'string' ||
+      typeof decision.summary !== 'string' || !decision.summary.trim()) return null
+  const match = /^(.*)\/turn$/u.exec(decision.sourceRef)
+  if (!match || !match[1] || !Array.isArray(turns)) return null
+  const sourceIndex = turns.findIndex((turn) => turn?.requestId === match[1])
+  const lastIndex = historyRequestId == null ? turns.length - 1
+    : turns.findIndex((turn) => turn?.requestId === historyRequestId)
+  if (sourceIndex < 0 || lastIndex < 0 || sourceIndex > lastIndex) return null
+  const source = turns[sourceIndex]
+  const inputs = [source?.text, ...(Array.isArray(source?.answers) ? source.answers.map((answer) => answer?.text) : [])]
+  const quote = decision.summary.trim()
+  return inputs.some((input) => typeof input === 'string' && input.trim() === quote) ? quote : null
+}
+
 function synthesizeTurnUnderstanding(turn, spec, { isPreview = false, isCurrent = false, zh = true } = {}) {
   const base = turn?.understanding && typeof turn.understanding === 'object' ? turn.understanding : null
   const questions = base?.openQuestions
@@ -617,6 +634,7 @@ function synthesizeTurnUnderstanding(turn, spec, { isPreview = false, isCurrent 
     facts,
     openQuestions: questions,
     proposedChanges,
+    ...(Array.isArray(base?.userDecisions) && { userDecisions: base.userDecisions }),
     hasSpec: Boolean(spec?.contract),
     missingEvidence: Boolean(!base && !spec?.contract && !facts.length && !questions.length && !summary),
   }
@@ -680,6 +698,7 @@ export function resolveTurnUnderstandingEntries({ turns = [], kernel = null, zh 
       baseVersion: previous?.number ?? activeSpec.number ?? null,
       topic: deriveTurnTopic(null, activeSpec, zh),
       turnUnderstanding: null,
+      userDecisions: Array.isArray(activeSpec.userDecisions) ? activeSpec.userDecisions : undefined,
       testId: 'understanding-pill-current',
     }]
   }
@@ -770,6 +789,9 @@ export function resolveTurnUnderstandingEntries({ turns = [], kernel = null, zh 
         : turnUnderstanding.baseVersion,
       topic: turnUnderstanding.topic,
       turnUnderstanding,
+      userDecisions: isCurrent && activeSpec
+        ? (Array.isArray(activeSpec.userDecisions) ? activeSpec.userDecisions : undefined)
+        : turnUnderstanding.userDecisions,
       testId,
     })
   }

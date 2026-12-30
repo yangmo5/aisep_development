@@ -271,6 +271,7 @@ export function KernelWorkspace({
       isHistory: activeUnderstandingEntry.isHistory,
       isCurrent: activeUnderstandingEntry.isCurrent,
       turnUnderstanding: activeUnderstandingEntry.turnUnderstanding,
+      userDecisions: activeUnderstandingEntry.userDecisions,
     }
   }, [activeUnderstandingEntry])
   function handleOpenBlueprint(payload) {

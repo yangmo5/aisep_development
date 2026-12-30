@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowLeft, ArrowRight, ArrowUpRight, CaretDown, ChatCircleText, ClockCounterClockwise } from '@phosphor-icons/react'
 import { label, term } from '../../shared/kernel-vocabulary.js'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
-import { actionConditionGroups, buildBusinessLayout, buildProjectUnderstanding, buildTrialReadback } from './project-understanding-model.mjs'
+import { actionConditionGroups, buildBusinessLayout, buildProjectUnderstanding, buildTrialReadback, userDecisionQuote } from './project-understanding-model.mjs'
 import { ReplyProse } from './ReplyProse.jsx'
 import './project-understanding.css'
 
@@ -220,7 +220,7 @@ function QueryScope({ query, role, t, en }) {
   return <details className="ku-query" data-query-id={query.id}>
     <summary><strong>{query.label}</strong><span className="ku-query-scopes">{access.map((item) => <span key={item.role ?? 'unassigned'}>
       {item.roleLabel && <b>{item.roleLabel}</b>}
-      {item.status === 'not_granted' ? t('未获此查询权限', 'View not granted')
+      {item.status === 'not_granted' ? t('未获查看权限', 'View not granted')
         : item.status === 'no_matches' ? t('查询无匹配记录', 'No matching records')
           : item.status === 'unknown' ? t('查看范围待核对', 'View scope unconfirmed') : briefCondition(item.condition, t)}
     </span>)}</span><span className="ku-query-source">{t('依据', 'Source')} <CaretDown size={13} /></span></summary>
@@ -258,8 +258,8 @@ function TextRules({ spec, previous, isPreview, isHistory, t }) {
 
 export function KernelProjectUnderstanding({
   spec, previous, isPreview, isHistory, comparisonSpec, comparisonIsPreview,
-  turnUnderstanding = null, interimUnderstanding = null, turnEntries = [], activeEntryKey = null, onSelectEntry = null,
-  pending = [], aiDefaults = [], onRevokeDefault, busy, onClose, onCite,
+  turnUnderstanding = null, interimUnderstanding = null, turnEntries = [], decisionTurns = [], activeEntryKey = null, onSelectEntry = null,
+  pending = [], aiDefaults = [], userDecisions, onRevokeDefault, busy, onClose, onCite,
   observations = [], reference, projectTitle, t, en,
 }) {
   const priorForTurn = turnUnderstanding?.phase === 'discussion' && !isPreview ? null : previous
@@ -287,6 +287,10 @@ export function KernelProjectUnderstanding({
   const phase = turnCtx?.phase ?? (appearance ? 'appearance_preview' : isPreview ? 'preview' : hasSpec ? 'adopted' : 'discussion')
   const version = isPreview ? (previous?.number ?? model.version) : (model.version ?? previous?.number)
   const versionSuffix = version == null ? '' : ` V${version}`
+  const recordedExclusions = (Array.isArray(userDecisions) ? userDecisions : []).filter((item) =>
+    item?.origin === 'user' && item.decisionStatus === 'rejected' && item.active === false && item.attribution === 'recorded')
+  const uncertainDecisions = (Array.isArray(userDecisions) ? userDecisions : []).filter((item) =>
+    item?.origin === 'user' && item.decisionStatus === 'rejected' && item.active === false && item.attribution !== 'recorded')
   const versionLabel = !hasSpec
     ? t(`讨论中${turnCtx?.topic ? ` · ${turnCtx.topic}` : ''}`, `Discussing${turnCtx?.topic ? ` · ${turnCtx.topic}` : ''}`)
     : isHistory
@@ -349,6 +353,21 @@ export function KernelProjectUnderstanding({
           <p>{model.goal}</p><small>{t('设想需要结合下方当前业务核对。', 'Check this intent against the current business below.')}</small></details>}
         {appearance && <p className="ku-appearance">{t('本次只预览外观，业务规则与当前工作版相同。', 'This preview changes appearance; business rules match the working version.')}</p>}
       </header>
+      {recordedExclusions.length > 0 && <section className="ku-turn-brief" data-testid="ku-user-decisions" aria-label={t('已排除项', 'Excluded items')}>
+        <div className="ku-turn-brief-head"><strong>{t('已排除项', 'Excluded items')}</strong></div>
+        <div className="ku-turn-block"><ul>{recordedExclusions.map((item) => {
+          const quote = userDecisionQuote(item, decisionTurns, isHistory ? (turnUnderstanding?.requestId ?? '') : null)
+          return <li key={item.id}>
+            <strong>{item.label || item.subject || t('未命名事项', 'Unnamed item')}</strong>
+            {quote ? <> · {t('你的原话', 'Your words')}：{quote}</> : <> · {t('原话暂未核对，请回到对话确认。', 'Original wording is unconfirmed; check the conversation.')}</>}
+          </li>
+        })}</ul></div>
+        <small className="ku-turn-missing">{t('已记下你的选择，是否落实需另行核对。', 'Your choice is recorded; implementation requires a separate check.')}</small>
+      </section>}
+      {uncertainDecisions.map((item, index) => <p className="ku-turn-missing" key={item.id || index}>
+        {(item.label || item.subject) && <>{item.label || item.subject}： </>}
+        {t('这项选择的来源待核对。', 'The source of this choice needs checking.')}
+      </p>)}
       {!isHistory && interimUnderstanding?.summary && (
         <section className="ku-turn-brief ku-interim-live" data-testid="ku-interim-understanding" role="status" aria-live="polite">
           <div className="ku-turn-brief-head">

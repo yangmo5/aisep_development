@@ -105,7 +105,7 @@ function stripRecordedPreviewAdvice(text, live, developer) {
   let cleaned = text
     .replace(
       /(?:以下)?候选变化的范围尚未核实[，,]\s*请(?:在|从)右侧(?:查看|核对|试用)后决定是否采用(?=[：:。！？!?\n]|$)/gu,
-      live ? '以下候选变化的范围尚未核实' : '本轮变化的范围当时尚未核实',
+      live ? '候选范围尚未核实' : '当时范围尚未核实',
     )
     .replace(/(?:^|\s+)(?:please\s+)?(?:review|check|try)\s+(?:the\s+)?(?:preview|changes)\s+on\s+the\s+right\s+before\s+deciding\s+whether\s+to\s+adopt\s+(?:it|them)[.!?]?/giu, '')
   if (recordedScope && !developer) {
@@ -116,8 +116,8 @@ function stripRecordedPreviewAdvice(text, live, developer) {
     cleaned = cleaned.split(/\r?\n/u).filter((line) =>
       !internalDiff.test(line) && !remainingDiffs.test(line),
     ).join('\n')
-    cleaned = cleaned.replace(/(以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:](?=\s*(?:\n\s*\n|$))/gu, '$1。')
-    if (/^(?:以下候选变化的范围尚未核实|本轮变化的范围当时尚未核实)[：:]\s*$/u.test(cleaned.trim())) {
+    cleaned = cleaned.replace(/(候选范围尚未核实|当时范围尚未核实)[：:](?=\s*(?:\n\s*\n|$))/gu, '$1。')
+    if (/^(?:候选范围尚未核实|当时范围尚未核实)[：:]\s*$/u.test(cleaned.trim())) {
       cleaned = cleaned.trim().replace(/[：:]$/u, '。')
     }
   }
@@ -153,10 +153,8 @@ function recordedBusinessChanges(turn, kernel, live, t) {
     return [t(`- ${name}的参与角色：${value}。`, `- ${name} roles: ${value}.`)]
   }).slice(0, 3)
   if (!lines.length) return ''
-  const roleScope = model.changeStories.some((story) => story.kind === 'queryScope')
-    ? t('查看范围按单一角色展示；多人兼有角色时，还需结合实际授权核对。', 'View scopes are shown for one role at a time; combined roles require checking actual authorization.') : ''
   return [live ? t('预览规则：', 'Preview rules:') : t('该版本的规则：', 'Rules in this version:'),
-    ...lines, ...(roleScope ? ['', roleScope] : [])].join('\n')
+    ...lines].join('\n')
 }
 
 // Old recorded replies can describe page generation as a future step even

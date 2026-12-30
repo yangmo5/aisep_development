@@ -349,7 +349,7 @@ export function KernelProjectUnderstanding({
         <section className="ku-turn-brief ku-interim-live" data-testid="ku-interim-understanding" role="status" aria-live="polite">
           <div className="ku-turn-brief-head">
             <strong>{t('本轮进展 · 已核实业务小结', 'In progress · verified business summary')}</strong>
-            {interimUnderstanding.topic && <span>{interimUnderstanding.topic}</span>}
+            {interimUnderstanding.topic && !String(interimUnderstanding.summary || '').trim().startsWith(String(interimUnderstanding.topic).trim()) && <span>{interimUnderstanding.topic}</span>}
           </div>
           <p className="ku-turn-summary">{interimUnderstanding.summary}</p>
           {interimUnderstanding.facts?.length > 0 && (
@@ -364,7 +364,7 @@ export function KernelProjectUnderstanding({
         <section className="ku-turn-brief" data-testid="ku-turn-brief" aria-label={t('本轮理解与事实', 'Turn understanding and facts')}>
           <div className="ku-turn-brief-head">
             <strong>{!hasSpec ? t('当前已理解的方向', 'Current understanding') : t('本轮讨论与结论', 'This turn’s discussion')}</strong>
-            {turnCtx.topic && <span>{turnCtx.topic}</span>}
+            {turnCtx.topic && !String(turnCtx.summary || '').trim().startsWith(String(turnCtx.topic).trim()) && <span>{turnCtx.topic}</span>}
           </div>
           {turnCtx.missingEvidence && (
             <p className="ku-turn-missing">{t('此历史轮次缺少当时的结构化理解记录，以下仅展示已留存的依据。', 'Structured understanding was not recorded for this historical turn; only saved evidence is shown.')}</p>

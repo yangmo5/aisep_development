@@ -1711,7 +1711,7 @@
         attrs['data-aisep-entity'] = entityCtx;
         attrs['data-aisep-id'] = row._id;
       }
-      const head = (node.title || actions.length) ? applyOverrides(el('div', { class: 'dsl-card-head' }, [
+      const head = (node.title || node.subtitle || actions.length) ? applyOverrides(el('div', { class: 'dsl-card-head' }, [
         el('div', {}, [
           node.title && applyOverrides(el('h3', {}, node.title), `${node.id}::title`, `Card Title · ${node.title}`, { part: 'title' }),
           node.subtitle && applyOverrides(el('div', { class: 'dsl-card-sub' }, node.subtitle), `${node.id}::subtitle`, `Card Subtitle · ${node.subtitle}`, { part: 'subtitle' }),
@@ -2396,6 +2396,20 @@
       && String(cleanedRoot.children[0]?.text || '').trim().toLowerCase() === normTitle
     ) {
       cleanedRoot = { ...cleanedRoot, children: cleanedRoot.children.slice(1) };
+    }
+    if (normTitle && cleanedRoot?.type === 'card' && String(cleanedRoot.title || '').trim().toLowerCase() === normTitle) {
+      cleanedRoot = { ...cleanedRoot, title: '' };
+    } else if (
+      normTitle
+      && cleanedRoot?.type === 'stack'
+      && Array.isArray(cleanedRoot.children)
+      && cleanedRoot.children[0]?.type === 'card'
+      && String(cleanedRoot.children[0]?.title || '').trim().toLowerCase() === normTitle
+    ) {
+      cleanedRoot = {
+        ...cleanedRoot,
+        children: [{ ...cleanedRoot.children[0], title: '' }, ...cleanedRoot.children.slice(1)],
+      };
     }
     return { cleanedRoot, hoisted: hoistedModals, rowActionsByEntity };
   }

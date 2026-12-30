@@ -674,3 +674,9 @@ test('verifier fixes: coord-plan drains queued-but-unsettled superseded tasks an
   assert.equal(card.decisions[2].optional, true);
   assert.equal(card.decisions[2].required, false);
 });
+
+test('Migration backfill default guidance and verifier non-concurrency guard stay intact', () => {
+  assert.match(changePreservationGuidance, /entities\[\]\.fields\[\]\.default.*迁移回填.*既有旧记录/u);
+  assert.match(changePreservationGuidance, /严禁把仅适用于新记录的值写成字段 default/u);
+  assert.match(changePreservationGuidance, /scenarios\[\]\.initial.*default \?\? null/u);
+});

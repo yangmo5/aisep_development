@@ -120,6 +120,49 @@ test('accepting one granular capability and rejecting another tracks both indepe
   assert.equal(afterLaterRetrieval.find(i => i.id === 'profile.selfRename').active, false, 'a rejected suggestion must not resurrect on later retrieval');
   assert.equal(afterLaterRetrieval.find(i => i.id === 'profile.selfRename').decisionStatus, 'rejected');
 
+  // 2b) Rewording label/summary or model-authored origin:'user'/accepted MUST NOT resurrect a rejected decision
+  for (const patch of [
+    { label: '编辑显示名称', summary: '由本人编辑个人显示名。' },
+    { origin: 'user', decisionStatus: 'accepted' },
+  ]) {
+    const next = mergeAiDefaults(afterReject, [{ ...selfRename, ...patch }], null);
+    assert.equal(next.find(x => x.id === selfRename.id).active, false);
+    assert.equal(next.find(x => x.id === selfRename.id).decisionStatus, 'rejected');
+    assert.equal(next.find(x => x.id === avatar.id).active, true);
+  }
+
+  // 2c) Changed ID keeping same business subject/behavior (and aliased/reordered ruleRefs) MUST remain rejected
+  const renamedIdSameSubject = mergeAiDefaults(afterReject, [{
+    id: 'profile.editDisplayName',
+    subject: 'profile.selfRename',
+    scope: { actor: 'owner' },
+    label: '修改展示名',
+    summary: '本人可调整展示名。',
+    ruleRefs: ['C.renameSelf'],
+  }], null);
+  assert.equal(renamedIdSameSubject.some(x => x.subject === 'profile.selfRename' && x.active === true), false);
+  assert.equal(renamedIdSameSubject.find(x => x.id === selfRename.id).active, false);
+
+  // 2d) A genuinely different business subject/scope reusing the same display label MUST NOT be falsely rejected
+  const adminRename = {
+    id: 'admin.renameMember',
+    subject: 'admin.renameMember',
+    scope: { actor: 'admin' },
+    label: '本人修改昵称',
+    summary: '管理员统一更正成员姓名。',
+    ruleRefs: ['commands.adminRename'],
+  };
+  const withAdminRename = mergeAiDefaults(afterReject, [adminRename], null);
+  assert.equal(withAdminRename.find(x => x.id === 'admin.renameMember').active, true);
+  assert.equal(withAdminRename.find(x => x.id === selfRename.id).active, false);
+
+  // 2e) Only a traceable post-rejection user reversal lifts a rejection; an expired pre-rejection answer cannot
+  const reacceptedByUser = mergeAiDefaults(afterReject, [selfRename], null, {
+    reacceptedIds: new Set(['profile.selfRename']),
+  });
+  assert.equal(reacceptedByUser.find(x => x.id === selfRename.id).active, true);
+  assert.equal(reacceptedByUser.find(x => x.id === selfRename.id).decisionStatus, 'accepted');
+
   // 3) Contract inspection distinguishes genuinely removed command vs still-present command
   const contractWithBoth = example();
   contractWithBoth.commands.push(
@@ -136,6 +179,26 @@ test('accepting one granular capability and rejecting another tracks both indepe
     { requestId: 'r1', initial: true, status: 'prototype', result: { aiDefaults: normalized } },
     { requestId: 'r2', status: 'note', result: { aiDefaults: afterReject, revokedDefaults: ['profile.selfRename'], preview: { steps: ['r2'] } } },
   ];
+
+  // 3b) Even if all items are checked, an explicitly rejected exclusive command still executable in the contract MUST block export
+  const { defaultsReviewAccepted } = await import('../../server/core/kernel-delivery-evidence.mjs');
+  const { review: blockedReview } = prepareStudioDelivery({ current: v2StillThere,
+    versions: [v1, v2StillThere], turns: historyTurns });
+  assert.equal(defaultsReviewAccepted(blockedReview, { confirmed: true, version: blockedReview.version,
+    hash: blockedReview.hash, reviewDigest: blockedReview.digest, reviewedIds: blockedReview.items.map(x => x.id) }), false);
+
+  // 3c) Once the rejected exclusive command is genuinely removed, export review CAN be accepted
+  const { review: cleanReview } = prepareStudioDelivery({ current: v2Removed,
+    versions: [v1, v2Removed], turns: historyTurns });
+  assert.equal(defaultsReviewAccepted(cleanReview, { confirmed: true, version: cleanReview.version,
+    hash: cleanReview.hash, reviewDigest: cleanReview.digest, reviewedIds: cleanReview.items.map(x => x.id) }), true);
+
+  // 3d) Omitting the rejected item from V2's aiDefaults while leaving renameSelf callable in V2's contract MUST still block export
+  const v2Omitted = { number: 2, request: 'r2', contract: contractWithBoth, aiDefaults: [avatar, emptyCheck] };
+  const { review: omittedReview } = prepareStudioDelivery({ current: v2Omitted,
+    versions: [v1, v2Omitted], turns: historyTurns });
+  assert.equal(defaultsReviewAccepted(omittedReview, { confirmed: true, version: omittedReview.version,
+    hash: omittedReview.hash, reviewDigest: omittedReview.digest, reviewedIds: omittedReview.items.map(x => x.id) }), false);
 
   const badProj = projectAiDefaults({ spec: v2StillThere, versions: [v1, v2StillThere], turns: historyTurns });
   assert.equal(badProj.find(i => i.id === 'profile.selfRename').implementationEvidence, 'still_present_after_revoke');
@@ -155,4 +218,87 @@ test('accepting one granular capability and rejecting another tracks both indepe
     previewSteps: [{ requestId: 'r3-style', presentationOnly: true, spec: v2Removed }],
   });
   assert.equal(stylePreview.find(i => i.id === 'profile.avatar').decisionStatus, 'provisional');
+});
+
+test('directory cross-domain check: shared queries, entities, or another role’s lawful permission do not falsely block export, while rewording or stale answers never resurrect rejections', async () => {
+  const { defaultsReviewAccepted } = await import('../../server/core/kernel-delivery-evidence.mjs');
+  const dirContract = {
+    version: 'rdl-k/1',
+    roles: ['staff', 'admin'],
+    entities: [{ id: 'contact', fields: [{ id: 'phone', type: 'text' }, { id: 'title', type: 'text' }] }],
+    commands: [
+      { id: 'createContact', roles: ['admin'], input: [{ id: 'phone', type: 'text', required: true }, { id: 'title', type: 'text', required: true }],
+        guard: true, effects: [{ op: 'insert', entity: 'contact', set: { phone: ['input', 'phone'], title: ['input', 'title'] } }], modifies: ['contact.phone', 'contact.title'], ensures: [], sources: ['s1'] },
+      { id: 'editTitle', roles: ['staff', 'admin'], target: { entity: 'contact', by: 'id' }, input: [{ id: 'id', type: 'integer', required: true }, { id: 'title', type: 'text', required: true }],
+        guard: true, effects: [{ op: 'update', entity: 'contact', set: { title: ['input', 'title'] } }], modifies: ['contact.title'], ensures: [], sources: ['s1'] },
+      { id: 'editPhone', roles: ['staff', 'admin'], target: { entity: 'contact', by: 'id' }, input: [{ id: 'id', type: 'integer', required: true }, { id: 'phone', type: 'text', required: true }],
+        guard: true, effects: [{ op: 'update', entity: 'contact', set: { phone: ['input', 'phone'] } }], modifies: ['contact.phone'], ensures: [], sources: ['s1'] },
+    ],
+    queries: [
+      { id: 'contacts', roles: ['staff', 'admin'], entity: 'contact', input: [], where: true, fields: ['_id', 'phone', 'title'], sources: ['s1'] },
+    ],
+    invariants: [], gaps: [], sources: [{ id: 's1', text: '团队通讯录管理' }], scenarios: [],
+  };
+  const staffEditTitle = {
+    id: 'dir.staffEditTitle', subject: 'contact.editTitle', scope: { actor: 'staff', entity: 'contact' },
+    label: '员工自助改职称', summary: '允许员工自行修改通讯录职称。',
+    ruleRefs: ['commands.editTitle', 'queries.contacts', 'entities.contact'],
+  };
+  const staffEditPhone = {
+    id: 'dir.staffEditPhone', subject: 'contact.editPhone', scope: { actor: 'staff', entity: 'contact' },
+    label: '员工自助改电话', summary: '允许员工自行修改联系电话。',
+    ruleRefs: ['commands.editPhone', 'queries.contacts'],
+  };
+
+  // V1 has both; V2 rejects staffEditTitle and removes 'staff' from editTitle.roles while keeping admin's editTitle & shared contacts query & contact entity!
+  const v2ScopedContract = structuredClone(dirContract);
+  v2ScopedContract.commands.find(c => c.id === 'editTitle').roles = ['admin'];
+  const v1 = { number: 1, request: 'd1', contract: dirContract, aiDefaults: [staffEditTitle, staffEditPhone] };
+  const v2 = { number: 2, request: 'd2', contract: v2ScopedContract, aiDefaults: [{ ...staffEditTitle, active: false, decisionStatus: 'rejected' }, staffEditPhone] };
+  // V3 tries to sneak staffEditTitle back via reworded label + spoofed origin:'user' + stale pre-rejection answer
+  const v3Sneak = { number: 3, request: 'd3', contract: v2ScopedContract, aiDefaults: [
+    { id: 'dir.rewordedTitle', subject: 'contact.editTitle', scope: { actor: 'staff', entity: 'contact' },
+      label: '员工调整岗位称谓', summary: '重新表述后的自助改职称。', origin: 'user', decisionStatus: 'accepted',
+      ruleRefs: ['Q.contacts', 'C.editTitle'] },
+    staffEditPhone,
+  ] };
+  const dirTurns = [
+    { requestId: 'd1', initial: true, status: 'prototype', text: '团队通讯录管理', answers: [{ questionId: 'q0', text: '员工可以先改资料' }], result: { aiDefaults: [staffEditTitle, staffEditPhone] } },
+    { requestId: 'd2', status: 'note', text: '员工不能自己改职称，但管理员可以改', result: { aiDefaults: [{ ...staffEditTitle, active: false, decisionStatus: 'rejected' }, staffEditPhone], revokedDefaults: ['dir.staffEditTitle'], preview: { steps: ['d2'] } } },
+    { requestId: 'd3', status: 'note', text: '把通讯录界面整理一下', result: { aiDefaults: v3Sneak.aiDefaults, preview: { steps: ['d3'] } } },
+  ];
+
+  // 1) Rewording + spoofed origin:'user' in d3 MUST NOT resurrect dir.staffEditTitle
+  const projV3 = projectAiDefaults({ spec: v3Sneak, versions: [v1, v2, v3Sneak], turns: dirTurns });
+  const titleRec = projV3.find(x => x.subject === 'contact.editTitle');
+  assert.equal(titleRec.active, false);
+  assert.equal(titleRec.decisionStatus, 'rejected');
+
+  // 2) Because 'staff' was genuinely removed from editTitle.roles (only 'admin' retains lawful editTitle, and queries.contacts / entities.contact are shared), export MUST NOT be falsely blocked!
+  const { review: scopedOkReview } = prepareStudioDelivery({ current: v3Sneak, versions: [v1, v2, v3Sneak], turns: dirTurns });
+  assert.equal(defaultsReviewAccepted(scopedOkReview, {
+    confirmed: true, version: scopedOkReview.version, hash: scopedOkReview.hash,
+    reviewDigest: scopedOkReview.digest, reviewedIds: scopedOkReview.items.map(x => x.id),
+  }), true);
+
+  // 3) Conversely, if 'staff' STILL remains in editTitle.roles, export MUST be blocked even when all items are checked!
+  const v3StillStaff = { ...v3Sneak, contract: dirContract };
+  const { review: stillStaffReview } = prepareStudioDelivery({ current: v3StillStaff, versions: [v1, v2, v3StillStaff], turns: dirTurns });
+  assert.equal(defaultsReviewAccepted(stillStaffReview, {
+    confirmed: true, version: stillStaffReview.version, hash: stillStaffReview.hash,
+    reviewDigest: stillStaffReview.digest, reviewedIds: stillStaffReview.items.map(x => x.id),
+  }), false);
+
+  // 4) Genuine post-rejection user reversal (traceable to a new user turn after d2) lifts the rejection cleanly
+  const v4Reversal = { number: 4, request: 'd4', contract: dirContract, aiDefaults: [
+    { ...staffEditTitle, active: true, decisionStatus: 'accepted', origin: 'user' },
+    staffEditPhone,
+  ] };
+  const turnsWithReversal = [...dirTurns, {
+    requestId: 'd4', status: 'note', text: '现在允许员工自己改职称了',
+    result: { aiDefaults: v4Reversal.aiDefaults, reacceptedDefaults: ['dir.staffEditTitle'], preview: { steps: ['d4'] } },
+  }];
+  const projV4 = projectAiDefaults({ spec: v4Reversal, versions: [v1, v2, v3Sneak, v4Reversal], turns: turnsWithReversal });
+  assert.equal(projV4.find(x => x.id === 'dir.staffEditTitle').active, true);
+  assert.equal(projV4.find(x => x.id === 'dir.staffEditTitle').decisionStatus, 'accepted');
 });

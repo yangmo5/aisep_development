@@ -9,7 +9,7 @@ import { productDesign } from './design.mjs';
 import { displayLabels } from './labels.mjs';
 import { diffRules } from './change.mjs';
 import { targetAvailabilityDiagnostic } from './action-availability.mjs';
-import { normalizeAiDefaults } from './product-review.mjs';
+import { normalizeAiDefaults, sameBusinessDecision } from './product-review.mjs';
 import { applyRuleEdits, splitTurn } from './route-turn.mjs';
 import { mergeDesigns } from './cold-start-decomposer.mjs';
 import { buildImpactGraph, compileContractDelta, mergeDeltaLabels } from '../dsl/index.mjs';
@@ -330,33 +330,73 @@ export function missingTargetProjections(contract) {
   return missing;
 }
 
-function sameSuggestionContent(a, b) {
-  if (!a || !b) return false;
-  return a.label === b.label && a.summary === b.summary &&
-    JSON.stringify(a.ruleRefs ?? []) === JSON.stringify(b.ruleRefs ?? []);
-}
-
-export function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault) {
+export function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault, options = {}) {
   const byId = new Map();
   for (const item of normalizeAiDefaults(previousDefaults, { limit: 32 })) {
     byId.set(item.id.toLowerCase(), { ...item });
   }
+  const reacceptedSet = options?.reacceptedIds instanceof Set
+    ? new Set([...options.reacceptedIds].map(v => String(v).trim().toLowerCase()))
+    : Array.isArray(options?.reacceptedIds)
+      ? new Set(options.reacceptedIds.map(v => String(v).trim().toLowerCase()))
+      : new Set();
+  const isReaccepted = (existing, incoming) => {
+    if (!reacceptedSet.size) return false;
+    const keys = [existing?.id, incoming?.id, existing?.subject, incoming?.subject, existing?.scope?.subject, incoming?.scope?.subject]
+      .filter(v => typeof v === 'string' && v.trim())
+      .map(v => v.trim().toLowerCase());
+    return keys.some(k => reacceptedSet.has(k));
+  };
   for (const item of normalizeAiDefaults(authoredDefaults, { limit: 32 })) {
     const key = item.id.toLowerCase();
-    const existing = byId.get(key);
-    // Once a user explicitly rejected a suggestion, a later automatic retrieval
-    // emitting the same suggestion must never resurrect it without explicit user acceptance.
-    const wasRejected = existing && (existing.active === false || existing.decisionStatus === 'rejected');
-    const explicitlyReaccepted = item.origin === 'user' && item.decisionStatus === 'accepted';
-    if (wasRejected && sameSuggestionContent(existing, item) && !explicitlyReaccepted) {
-      byId.set(key, { ...existing, active: false, decisionStatus: 'rejected' });
+    const direct = byId.get(key);
+    let matchedKey = direct ? key : null;
+    let existing = direct ?? null;
+    if (!existing || !sameBusinessDecision(existing, item)) {
+      for (const [k, candidate] of byId.entries()) {
+        if (sameBusinessDecision(candidate, item)) {
+          matchedKey = k;
+          existing = candidate;
+          break;
+        }
+      }
+    }
+    const wasRejected = Boolean(existing && (existing.active === false || existing.decisionStatus === 'rejected'));
+    const sameDecision = Boolean(existing && sameBusinessDecision(existing, item));
+    if (wasRejected && sameDecision) {
+      if (isReaccepted(existing, item)) {
+        byId.set(matchedKey, {
+          ...existing,
+          ...item,
+          id: existing.id,
+          origin: 'user',
+          active: true,
+          decisionStatus: 'accepted',
+        });
+      } else {
+        // Model output (even claiming origin:'user'/accepted or changing id/label/summary)
+        // must NEVER resurrect an explicitly rejected business decision.
+        byId.set(matchedKey, {
+          ...existing,
+          active: false,
+          decisionStatus: 'rejected',
+        });
+      }
       continue;
     }
     byId.set(key, { ...item });
   }
   if (revokeDefault?.id) {
     const key = String(revokeDefault.id).trim().toLowerCase();
-    const existing = byId.get(key);
+    let existing = byId.get(key);
+    if (!existing) {
+      for (const candidate of byId.values()) {
+        if (sameBusinessDecision(candidate, revokeDefault)) {
+          existing = candidate;
+          break;
+        }
+      }
+    }
     if (existing) {
       existing.active = false;
       existing.decisionStatus = 'rejected';

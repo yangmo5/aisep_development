@@ -168,8 +168,14 @@ export function reviewKernelExport({
       review.items.every(item => item && typeof item.id === 'string' && item.id && typeof item.label === 'string') &&
       new Set(review.items.map(item => item.id)).size === review.items.length;
   }
+  function hasBlockingRejected(review) {
+    if (!review) return false;
+    if (Array.isArray(review.blockedRejected) && review.blockedRejected.length > 0) return true;
+    return Array.isArray(review.items) && review.items.some(item =>
+      item?.implementationEvidence === 'still_present_after_revoke' && Array.isArray(item.blockingRuleRefs) && item.blockingRuleRefs.length > 0);
+  }
   function setReady() {
-    submit.disabled = !snapshot || !active() || Boolean(blockedMessage) ||
+    submit.disabled = !snapshot || !active() || Boolean(blockedMessage) || hasBlockingRejected(snapshot) ||
       (snapshot.items.length > 0 && !consent?.checked);
   }
   function showReview(review) {
@@ -212,9 +218,15 @@ export function reviewKernelExport({
         }
         row.append(name);
         if (item.summary && item.summary !== item.label) row.append(el('p', item.summary));
-        if (item.implementationEvidence === 'still_present_after_revoke' && item.remainingRuleRefs?.length) {
-          row.append(el('p', tr(`关联规则仍在当前版本中（${item.remainingRuleRefs.join('、')}），请确认是否需要继续移除。`,
-            `Referenced rules still exist in this version (${item.remainingRuleRefs.join(', ')}); confirm whether to remove them.`)));
+        if (item.implementationEvidence === 'still_present_after_revoke' && (item.blockingRuleRefs?.length || item.remainingRuleRefs?.length)) {
+          const refs = item.blockingRuleRefs?.length ? item.blockingRuleRefs : item.remainingRuleRefs;
+          const isBlocking = Boolean(item.blockingRuleRefs?.length);
+          row.append(el('p', isBlocking
+            ? tr(`冲突：已拒绝的行为仍在当前版本可执行（${refs.join('、')}），请先返回对话移除并采用后再生成。`,
+              `Conflict: this rejected behavior is still executable (${refs.join(', ')}). Return to chat to remove and adopt before generating.`)
+            : tr(`关联规则仍在当前版本中（${refs.join('、')}），请确认是否需要继续移除。`,
+              `Referenced rules still exist in this version (${refs.join(', ')}); confirm whether to remove them.`),
+            isBlocking ? 'ke-warning' : ''));
         }
         if (item.verification === 'unverified') row.append(el('p', tr('这条建议尚未单独核验。',
           'This suggestion has not been verified separately.')));
@@ -222,6 +234,20 @@ export function reviewKernelExport({
           row.append(el('p', `${tr('之前的建议', 'Earlier suggestion')} ${prior.label}${prior.summary ? ` · ${prior.summary}` : ''}${prior.revocationRequested ? ` · ${tr('曾请求关闭，落实待核对', 'Close requested; implementation unconfirmed')}` : ''}`));
         }
         list.append(row);
+      }
+      const blockingConflicts = Array.isArray(review.blockedRejected) && review.blockedRejected.length > 0
+        ? review.blockedRejected
+        : review.items.filter(item => item.implementationEvidence === 'still_present_after_revoke' && item.blockingRuleRefs?.length)
+          .map(item => ({ id: item.id, label: item.label, ruleRefs: item.blockingRuleRefs }));
+      if (blockingConflicts.length > 0) {
+        const blocker = el('div', '', 'ke-warning');
+        blocker.dataset.testid = 'kernel-export-rejected-conflict';
+        blocker.append(el('strong', tr('存在已拒绝但仍可执行的行为，暂不能生成应用', 'Rejected behaviors are still executable; generation is blocked')));
+        blocker.append(el('p', tr(
+          `以下已否决项仍保留可执行规则：${blockingConflicts.map(c => `${c.label}（${c.ruleRefs.join('、')}）`).join('；')}。请点击「返回原型」回到对话移除并采用后再生成。`,
+          `These rejected items remain executable: ${blockingConflicts.map(c => `${c.label} (${c.ruleRefs.join(', ')})`).join('; ')}. Return to chat to remove and adopt before generating.`,
+        )));
+        reviewSection.append(blocker);
       }
       const agree = el('label', '', 'ke-agree');
       consent = document.createElement('input');

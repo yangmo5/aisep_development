@@ -116,13 +116,24 @@ export function prepareStudioDelivery({ current, versions, turns }) {
   }
   const canRunNative = !hasExtern && (!executable.length || Boolean(nativeAcceptance) || basis === 'same_source');
   const items = projectAiDefaults({ spec: current, versions, turns });
+  const blockedRejected = items
+    .filter(item => item.implementationEvidence === 'still_present_after_revoke' && list(item.blockingRuleRefs).length > 0)
+    .map(item => ({ id: item.id, label: item.label, ruleRefs: item.blockingRuleRefs }));
   const hash = digest(current.contract);
   const review = { status: items.length ? 'review_required' : 'none', version: current.number, hash,
-    digest: digest({ version: current.number, hash, items }), items };
+    digest: digest({ version: current.number, hash, items, ...(blockedRejected.length && { blockedRejected }) }),
+    items, ...(blockedRejected.length && { blockedRejected }) };
   return { review, basis, hasExtern, canRunNative, historicalVersions, ...(nativeAcceptance && { nativeAcceptance }) };
 }
 
 export function defaultsReviewAccepted(review, approval) {
+  // Explicitly rejected executable behaviors still active in the contract MUST block export,
+  // even if the caller checks all review items.
+  if (list(review?.blockedRejected).length > 0) return false;
+  if (list(review?.items).some(item =>
+    item?.implementationEvidence === 'still_present_after_revoke' && list(item.blockingRuleRefs).length > 0)) {
+    return false;
+  }
   // Older clients may omit approval when there is nothing to review. If an
   // approval was submitted, even an empty review must match that snapshot.
   if (!review.items.length && approval === undefined) return true;

@@ -111,14 +111,99 @@ const VALID_DECISION_STATUSES = new Set(['provisional', 'accepted', 'rejected', 
 // contract authoring's default `_id` ascending rule.
 const businessSortRe = /(?:排序|升序|降序|\bsort(?:ed|ing)?\s+by\b|\border(?:ed)?\s+by\b)/iu;
 
+const RULE_REF_ALIASES = {
+  C: 'commands', commands: 'commands', command: 'commands',
+  Q: 'queries', queries: 'queries', query: 'queries',
+  I: 'invariants', invariants: 'invariants', invariant: 'invariants',
+  S: 'entities', entities: 'entities', entity: 'entities',
+  R: 'roles', roles: 'roles', role: 'roles',
+};
+
+export function canonicalizeRuleRef(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const dot = trimmed.indexOf('.');
+  if (dot <= 0) return null;
+  const group = RULE_REF_ALIASES[trimmed.slice(0, dot)];
+  const id = trimmed.slice(dot + 1).trim();
+  if (!group || !id) return null;
+  return `${group}.${id}`;
+}
+
+export function canonicalRuleRefs(ruleRefs) {
+  if (!Array.isArray(ruleRefs)) return [];
+  const out = [];
+  for (const raw of ruleRefs) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    out.push(canonicalizeRuleRef(trimmed) ?? trimmed);
+  }
+  return [...new Set(out)].sort();
+}
+
 function normalizeDefaultScope(scope) {
   if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return undefined;
   const out = {};
-  for (const key of ['actor', 'entity', 'subject']) {
+  for (const key of ['actor', 'entity', 'subject', 'action', 'target']) {
     const val = safeText(scope[key], 64);
     if (val) out[key] = val;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+function decisionScopeFields(item) {
+  const scope = item?.scope && typeof item.scope === 'object' && !Array.isArray(item.scope) ? item.scope : {};
+  const norm = v => typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : '';
+  return {
+    subject: norm(item?.subject || scope.subject),
+    actor: norm(scope.actor),
+    entity: norm(scope.entity),
+    action: norm(scope.action),
+    target: norm(scope.target),
+  };
+}
+
+// Shared business-decision identity used by both mergeAiDefaults and projectAiDefaults.
+// Matches on stable subject, actor/entity/action/target scope, and canonicalized ruleRefs
+// (alias- and order-insensitive), while keeping legacy un-scoped items strictly content-bound.
+export function sameBusinessDecision(prior, incoming) {
+  if (!prior || !incoming) return false;
+  const a = decisionScopeFields(prior);
+  const b = decisionScopeFields(incoming);
+  for (const key of ['actor', 'entity', 'action', 'target']) {
+    if (a[key] && b[key] && a[key] !== b[key]) return false;
+  }
+  const refsA = canonicalRuleRefs(prior.ruleRefs);
+  const refsB = canonicalRuleRefs(incoming.ruleRefs);
+  const sameNonEmptyRefs = refsA.length > 0 && refsA.length === refsB.length && refsA.every((r, i) => r === refsB[i]);
+  const aStructured = Boolean(a.subject || a.actor || a.entity || a.action || a.target);
+  const bStructured = Boolean(b.subject || b.actor || b.entity || b.action || b.target);
+
+  if (a.subject && b.subject) {
+    return a.subject === b.subject;
+  }
+  if (aStructured && bStructured) {
+    if (sameNonEmptyRefs) return true;
+    if ((a.action && a.action === b.action) || (a.target && a.target === b.target)) {
+      return (!a.entity || !b.entity || a.entity === b.entity) && (!a.actor || !b.actor || a.actor === b.actor);
+    }
+    return false;
+  }
+  if (aStructured || bStructured) {
+    // Only match an un-scoped item against a scoped decision when canonical ruleRefs match identically
+    // (e.g., model re-emitted the same command ref under a new ID while omitting subject/scope).
+    if (sameNonEmptyRefs) return true;
+    return false;
+  }
+  // Legacy records lacking subject and scope stay strictly content-matched so same-ID
+  // genuinely distinct suggestions are never conflated or falsely vetoed.
+  const sameRefs = refsA.length === refsB.length && refsA.every((r, i) => r === refsB[i]);
+  const labelA = typeof prior.label === 'string' ? prior.label.trim() : '';
+  const labelB = typeof incoming.label === 'string' ? incoming.label.trim() : '';
+  const sumA = typeof prior.summary === 'string' ? prior.summary.trim() : '';
+  const sumB = typeof incoming.summary === 'string' ? incoming.summary.trim() : '';
+  return sameRefs && labelA === labelB && sumA === sumB;
 }
 
 // Normalize lightweight, reversible AI commonsense defaults separately from

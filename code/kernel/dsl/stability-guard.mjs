@@ -701,7 +701,7 @@ export function verifyChangeStability({
     actualChanges,
     retest: retestDependencies(graph, candidateGraph, actualChanges),
     ...(unresolvedChanges.length && { unresolvedChanges }),
-    ...(unknown && { scopeDiagnostic: scopeConfig.styleTargetDiagnostic || 'Change scope or control evidence remains unresolved; do not treat this receipt as protection passed.' }),
+    ...(unknown && { scopeDiagnostic: scopeConfig.ambiguityDiagnostic || scopeConfig.styleTargetDiagnostic || 'Change scope or control evidence remains unresolved; do not treat this receipt as protection passed.' }),
     frozenReport,
     violations,
     overrideAudit,

@@ -504,10 +504,25 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     // During a role split (an old role removed from the contract and replaced by
     // new roles grounded in the current turn), an unchanged rule may also be
     // proven by a passed independent scenario citing that rule's historical source.
+    const normalizeExpr = expr => {
+      if (!Array.isArray(expr) || !expr.length) return expr;
+      const [rawOp, ...rawArgs] = expr;
+      const op = rawOp === 'neq' ? 'ne' : rawOp;
+      const args = rawArgs.map(normalizeExpr);
+      if ((op === 'eq' || op === 'ne') && args.length === 2) {
+        return JSON.stringify(args[0]) <= JSON.stringify(args[1]) ? [op, args[0], args[1]] : [op, args[1], args[0]];
+      }
+      if (op === 'and' || op === 'or') {
+        const flat = args.flatMap(arg => Array.isArray(arg) && arg[0] === op ? arg.slice(1) : [arg]);
+        flat.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        return [op, ...flat];
+      }
+      return [op, ...args];
+    };
     const unchangedBody = old && (group === 'commands'
-      ? isDeepStrictEqual(old.guard, next.guard) && isDeepStrictEqual(old.effects, next.effects) &&
+      ? isDeepStrictEqual(normalizeExpr(old.guard), normalizeExpr(next.guard)) && isDeepStrictEqual(old.effects, next.effects) &&
         isDeepStrictEqual(old.target, next.target) && isDeepStrictEqual(old.impl, next.impl)
-      : old.entity === next.entity && isDeepStrictEqual(old.where, next.where) && isDeepStrictEqual(old.impl, next.impl));
+      : old.entity === next.entity && isDeepStrictEqual(normalizeExpr(old.where), normalizeExpr(next.where)) && isDeepStrictEqual(old.impl, next.impl));
     const beforeRule = before.contract[group]?.find(item => item.id === id);
     const oldRuleSources = Array.isArray(beforeRule?.sources) ? new Set(cites(beforeRule, before.contract.sources)) : new Set();
     const splitRoleInherited = role => {
@@ -915,16 +930,61 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       if (usesRemovedRole && newContractRoles.length) {
         const candidates = newContractRoles.filter(role => evidence.some(e => e.roles.includes(role) && e.expected.status === 'ok'));
         if (!candidates.length) blocked(scenario.id, undefined, 'ROLE_REMOVED');
-        for (const role of candidates) {
-          const variant = remapScenarioRoles(scenario, role);
-          if (usesReplacedQuery) {
-            checkReplacedQueryScenario(variant, sources);
-            continue;
+        const ruleForStep = step => {
+          if (step.command) return after.contract.commands.find(item => item.id === step.command);
+          if (step.query) {
+            const direct = after.contract.queries.find(item => item.id === step.query);
+            if (direct) return direct;
+            const ids = replacedQueries.get(step.query) ?? [];
+            const replacements = ids.map(qId => after.contract.queries.find(item => item.id === qId)).filter(Boolean);
+            return replacements.length ? { roles: [...new Set(replacements.flatMap(q => q.roles))] } : undefined;
           }
-          const remappedObserved = observe(after, variant, sources, verification.now, afterExtern, readScopes);
-          if (!remappedObserved) blocked(scenario.id, undefined, 'PRIOR_OBSERVE_FAILED');
-          checkObservedScenario(variant, sources, remappedObserved, true);
+          return undefined;
+        };
+        const positiveRemovedSteps = scenario.steps.filter(step =>
+          step.expect?.status === 'ok' && step.actor.roles.some(role => !after.contract.roles.includes(role)));
+        const fullCandidates = candidates.filter(role =>
+          positiveRemovedSteps.every(step => ruleForStep(step)?.roles?.includes(role)));
+        if (fullCandidates.length) {
+          for (const role of fullCandidates) {
+            const variant = remapScenarioRoles(scenario, role);
+            if (usesReplacedQuery) {
+              checkReplacedQueryScenario(variant, sources);
+              continue;
+            }
+            const remappedObserved = observe(after, variant, sources, verification.now, afterExtern, readScopes);
+            if (!remappedObserved) blocked(scenario.id, undefined, 'PRIOR_OBSERVE_FAILED');
+            checkObservedScenario(variant, sources, remappedObserved, true);
+          }
+          continue;
         }
+        // Non-1:1 duty split: no single new role covers every positive step in the
+        // historical scenario. Map each step with a removed role to its authorized
+        // verified successor role while keeping all assertions and denials intact.
+        const actorPreferred = new Map();
+        const remappedSteps = scenario.steps.map(step => {
+          if (!step.actor.roles.some(role => !after.contract.roles.includes(role))) return step;
+          const rule = ruleForStep(step);
+          const eligible = step.expect?.status === 'denied' && step.expect?.code === 'ROLE'
+            ? candidates.filter(role => !rule?.roles?.includes(role))
+            : candidates.filter(role => rule?.roles?.includes(role));
+          if (!eligible.length) blocked(scenario.id, undefined, 'ROLE_REMOVED');
+          const preferred = actorPreferred.get(step.actor.id);
+          const chosen = preferred && eligible.includes(preferred) ? preferred : eligible[0];
+          if (!preferred) actorPreferred.set(step.actor.id, chosen);
+          return { ...step, actor: {
+            ...step.actor,
+            roles: [...new Set(step.actor.roles.map(r => after.contract.roles.includes(r) ? r : chosen))],
+          } };
+        });
+        const variant = { ...scenario, steps: remappedSteps };
+        if (usesReplacedQuery) {
+          checkReplacedQueryScenario(variant, sources);
+          continue;
+        }
+        const remappedObserved = observe(after, variant, sources, verification.now, afterExtern, readScopes);
+        if (!remappedObserved) blocked(scenario.id, undefined, 'PRIOR_OBSERVE_FAILED');
+        checkObservedScenario(variant, sources, remappedObserved, true);
         continue;
       }
       if (usesReplacedQuery && !usesRemovedRole) {

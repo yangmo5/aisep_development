@@ -636,3 +636,159 @@ test('the real QA archive keeps a different query frozen when one query is named
   assert.equal(receipt.verdict, 'BLOCKED_SCOPE_VIOLATION');
   assert.ok(receipt.violations.some(violation => violation.key === 'query:stockOrders'));
 });
+
+test('explicit whole-page restyle unlocks shell theme while keeping business rules and frozen views intact', () => {
+  const previous = previousExample();
+  previous.contract.entities.push({ id: 'note', fields: [{ id: 'text', type: 'text', required: true }] });
+  previous.contract.commands.push({ id: 'addNote', roles: ['member'], sources: ['request'],
+    input: [{ id: 'text', type: 'text', required: true }], guard: true,
+    effects: [{ op: 'insert', entity: 'note', set: { text: ['input', 'text'] } }], modifies: ['note.text'], ensures: [] });
+  previous.contract.queries.push({ id: 'notes', roles: ['member'], sources: ['request'],
+    entity: 'note', input: [], where: true, fields: ['_id', 'text'] });
+  previous.presentation = deriveFallbackPresentation(previous.contract, {});
+  let noteNodeId;
+  walkPresentationNode(previous.presentation.views.find(v => v.id === 'view_note').root, node => {
+    if (!noteNodeId && node.id && node.type !== 'stack' && node.type !== 'grid') noteNodeId = node.id;
+  });
+  assert.ok(noteNodeId);
+  const noteTarget = noteNodeId;
+  previous.presentation.overrides = [{ id: 'keep-note', target: noteTarget, style: { color: 'emerald' } }];
+
+  // Explicit whole-page style reset unlocks shell theme without unlocking business rules or untouched views
+  const scope = computeImpactScope({ text: '整页重设风格，换成深色简约主题', previous, cosmetic: true });
+  assert.equal(scope.allowShellChange, true);
+  assert.equal(scope.status, 'known');
+
+  const restyled = structuredClone(previous.presentation);
+  restyled.theme = { ...(restyled.theme || {}), primaryColor: 'slate', surfaceMode: 'dark' };
+  const okReceipt = verifyChangeStability({
+    beforeContract: previous.contract, afterContract: previous.contract,
+    beforePresentation: previous.presentation, afterPresentation: restyled,
+    scopeConfig: scope, replayControls: true,
+  });
+  assert.equal(okReceipt.verdict, 'PASS');
+  assert.ok(okReceipt.actualChanges.some(c => c.key === 'app:shell-theme'));
+  assert.equal(okReceipt.overrideAudit.find(o => o.target === noteTarget)?.status, 'SURVIVED_EXACT');
+
+  // Sneaking a business rule change during explicit whole-page restyle MUST fail closed
+  const rogueContract = structuredClone(previous.contract);
+  rogueContract.commands[0].guard = false;
+  const badReceipt = verifyChangeStability({
+    beforeContract: previous.contract, afterContract: rogueContract,
+    beforePresentation: previous.presentation, afterPresentation: restyled,
+    scopeConfig: scope, replayControls: false,
+  });
+  assert.equal(badReceipt.verdict, 'BLOCKED_SCOPE_VIOLATION');
+  assert.ok(badReceipt.violations.some(v => v.key === 'command:create'));
+});
+
+test('picked element with business permission or threshold rule is never collapsed into cosmetic style', async () => {
+  const { assessTurnStrategy } = await import('../gen/thinking-mode.mjs');
+  const previous = previousExample();
+  for (const text of [
+    '把这个蓝色按钮改成只有作者才能删除',
+    '把这个按钮的背景保持蓝色，但改成最少输入 2 件才能提交',
+    '把红色按钮改成仅本人可操作',
+  ]) {
+    const decision = assessTurnStrategy({
+      text, previous, selectedTarget: { target: 'btn_own_change', viewId: 'view_item' }, semanticStyleOnly: true,
+    });
+    assert.equal(decision.signals.isPickedStyleFastLane, false, text);
+    assert.equal(decision.signals.isStyleLike, false, text);
+  }
+});
+
+test('ambiguous shared-label target asks user to reselect with zero model calls instead of silently guessing', async t => {
+  const { generateCandidate } = await import('../gen/pipeline.mjs');
+  const previous = previousExample();
+  previous.contract.commands.push({
+    ...structuredClone(previous.contract.commands[1]),
+    id: 'adjustSecondary',
+  });
+  previous.labels = {
+    entities: { item: '记录' },
+    commands: { create: '新建', change: '调整数量', adjustSecondary: '调整数量' },
+    queries: { own: '我的记录' },
+  };
+  let calls = 0;
+  const out = await generateCandidate({
+    text: '修改调整数量的规则',
+    previous,
+    conversation: true,
+    orchestration: {},
+    dir: dirname(tempFile(t)),
+    ask: async () => { calls++; return '{}'; },
+  });
+  assert.equal(calls, 0);
+  assert.ok(Array.isArray(out.decisions) && out.decisions.length === 1);
+  assert.ok(out.decisions[0].options.some(opt => opt.includes('change')));
+  assert.ok(out.decisions[0].options.some(opt => opt.includes('adjustSecondary')));
+});
+
+test('continuous evolution chain (add capability -> partial rejection -> cosmetic restyle -> approval rule) keeps untouched records, preferences, and views frozen', () => {
+  const contract0 = example();
+  contract0.entities.push({ id: 'ledger', fields: [{ id: 'title', type: 'text', required: true }] });
+  contract0.commands.push({ id: 'addLedger', roles: ['member'], sources: ['request'],
+    input: [{ id: 'title', type: 'text', required: true }], guard: true,
+    effects: [{ op: 'insert', entity: 'ledger', set: { title: ['input', 'title'] } }],
+    modifies: ['ledger.title'], ensures: [] });
+  contract0.queries.push({ id: 'ledgers', roles: ['member'], sources: ['request'],
+    entity: 'ledger', input: [], where: true, fields: ['_id', 'title'] });
+  contract0.queries[0].fields = ['_id', 'qty'];
+  contract0.scenarios = [{ id: 'ledgerControl', sources: ['request'], steps: [
+    { actor: alice, command: 'addLedger', input: { title: 'keep-me' }, expect: { status: 'ok', id: 1 } },
+    { actor: alice, query: 'ledgers', expect: { status: 'ok', rows: [{ _id: 1, title: 'keep-me' }] } },
+  ] }];
+  const pres0 = deriveFallbackPresentation(contract0, {});
+  let ledgerNodeId, itemMetricId;
+  walkPresentationNode(pres0.views.find(v => v.id === 'view_ledger').root, node => {
+    if (!ledgerNodeId && node.id && node.type !== 'stack' && node.type !== 'grid') ledgerNodeId = node.id;
+  });
+  walkPresentationNode(pres0.views.find(v => v.id === 'view_item').root, node => {
+    if (!itemMetricId && node.type === 'metric') itemMetricId = node.id;
+  });
+  assert.ok(ledgerNodeId && itemMetricId);
+  const ledgerTarget = ledgerNodeId, itemTarget = `${itemMetricId}::value`;
+  pres0.overrides = [{ id: 'ovr-ledger', target: ledgerTarget, style: { color: 'emerald' } }];
+
+  // Step 1: add capability (new field + command guard on item only) -> ledger frozen & control scenario replays cleanly
+  const contract1 = structuredClone(contract0);
+  contract1.entities[0].fields.push({ id: 'priority', type: 'integer', required: false, default: 1 });
+  contract1.commands[0].input.push({ id: 'priority', type: 'integer', required: false });
+  contract1.commands[0].effects[0].set.priority = 1;
+  contract1.commands[0].modifies.push('item.priority');
+  const scope1 = { status: 'known', entities: ['item'], commands: ['create'], views: ['view_item'] };
+  const receipt1 = verifyChangeStability({ beforeContract: contract0, afterContract: contract1,
+    beforePresentation: pres0, afterPresentation: pres0, scopeConfig: scope1, replayControls: true });
+  assert.equal(receipt1.verdict, 'PASS', JSON.stringify(receipt1.violations));
+  assert.equal(receipt1.scenarioReplays.find(r => r.scenarioId === 'ledgerControl')?.pass, true);
+  assert.equal(receipt1.overrideAudit.find(o => o.target === ledgerTarget)?.status, 'SURVIVED_EXACT');
+
+  // Step 2: partial rejection (rogue edit touches frozen ledger command during item-only edit) -> BLOCKED
+  const rogue2 = structuredClone(contract1);
+  rogue2.commands.find(c => c.id === 'addLedger').guard = false;
+  const receipt2 = verifyChangeStability({ beforeContract: contract1, afterContract: rogue2,
+    beforePresentation: pres0, afterPresentation: pres0, scopeConfig: { status: 'known', commands: ['change'] }, replayControls: true });
+  assert.equal(receipt2.verdict, 'BLOCKED_SCOPE_VIOLATION');
+  assert.ok(receipt2.violations.some(v => v.key === 'command:addLedger'));
+
+  // Step 3: cosmetic restyle on item metric -> ledger view, ledger override, and business contract stay 100% intact
+  const pres3 = structuredClone(pres0);
+  pres3.overrides.push({ id: 'ovr-item', target: itemTarget, style: { color: 'blue' } });
+  const scope3 = computeImpactScope({ text: '把这个数字改成蓝色', previous: { contract: contract1, presentation: pres0 },
+    selectedTarget: { target: itemTarget }, cosmetic: true });
+  const receipt3 = verifyChangeStability({ beforeContract: contract1, afterContract: contract1,
+    beforePresentation: pres0, afterPresentation: pres3, scopeConfig: scope3, replayControls: true });
+  assert.equal(receipt3.verdict, 'PASS', JSON.stringify(receipt3.violations));
+  assert.equal(receipt3.overrideAudit.find(o => o.target === ledgerTarget)?.status, 'SURVIVED_EXACT');
+
+  // Step 4: approval/rule tightening on item.change -> ledger control, item override & ledger override stay intact
+  const contract4 = structuredClone(contract1);
+  contract4.commands.find(c => c.id === 'change').guard = ['gt', ['input', 'delta'], 1];
+  const scope4 = computeImpactScope({ text: '修改命令 change 的条件', previous: { contract: contract1, presentation: pres3 } });
+  const receipt4 = verifyChangeStability({ beforeContract: contract1, afterContract: contract4,
+    beforePresentation: pres3, afterPresentation: pres3, scopeConfig: scope4, replayControls: true });
+  assert.equal(receipt4.verdict, 'PASS', JSON.stringify(receipt4.violations));
+  assert.equal(receipt4.scenarioReplays.find(r => r.scenarioId === 'ledgerControl')?.pass, true);
+  assert.equal(receipt4.overrideAudit.every(o => o.status === 'SURVIVED_EXACT'), true);
+});

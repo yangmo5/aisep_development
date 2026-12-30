@@ -189,6 +189,34 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   let impactScope = computeImpactScope({ ...changeContext, previous, strategyDecision, strategyMeta, ledger });
   if (impactScope) data.impactScope = impactScope;
 
+  // Ambiguous shared-label target: ask the user to reselect explicitly instead of guessing.
+  if (!resume && !approvedPlan && !revokeDefault?.id && impactScope?.ambiguousTargets?.length
+      && !strategyDecision.signals.isQuestionLike && !strategyDecision.signals.isStyleLike) {
+    const groupNames = { entities: '对象', commands: '动作', queries: '查询' };
+    const candidates = impactScope.ambiguousTargets[0].slice(0, 4);
+    const sharedLabel = candidates[0]?.label || candidates[0]?.id || '该目标';
+    const options = candidates.map(item => `${groupNames[item.group] || item.group}「${item.label || item.id}」（${item.id}）`);
+    if (options.length >= 2) {
+      const decisions = checkCard([{
+        text: `检测到多个名为「${sharedLabel}」的目标，本次希望修改哪一项？`,
+        options,
+        reason: '先明确要调整的具体目标，避免改动其他无关规则。',
+      }], text);
+      if (dir) save(dir, 'questions.json', decisions);
+      ledger?.record({
+        lane: 'lane-2-clarify',
+        agent: 'coordinator',
+        kind: 'clarify',
+        status: 'clarifying',
+        strategyDecision: strategyMeta,
+        edgeType: 'ambiguity',
+        reusedArtifacts: previous ? ['contract', 'data'] : [],
+        summary: `Requested explicit reselection among ${options.length} ambiguous targets.`,
+      });
+      return { decisions, strategyDecision, ...(ledger && { ledger }) };
+    }
+  }
+
   const cold = (intake || designReview) && !previous && !selection && !resume;
   const deferAutoGrillToProductReview = cold && designReview && explicitThinkingMode === 'standard';
   const proceedConfirmed = isProceedConfirmation(text, { resume, answers, confirmProceed });

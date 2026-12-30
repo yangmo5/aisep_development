@@ -423,3 +423,48 @@ test('stopping a submitted answer preserves earlier answers, preview, trial reco
   assert.equal((await json(`${restoredRoot}/workbench`)).body.kernel.preview.request, 'existing-preview');
   assert.equal(calls, 2);
 });
+
+test('concurrent duplicate submit with the same requestId executes the model at most once and reports ordered progress steps', { timeout: 15000 }, async t => {
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let calls = 0;
+  const app = createApp({ dataRoot: dirname(tempFile(t)), engine: 'v2', loadEnv: false, newTrialBackend: 'kernel',
+    modelClient: { async chat() {
+      calls++;
+      if (calls === 1) { started.resolve(); await release.promise; }
+      return response(question);
+    } },
+  });
+  await app.listen();
+  t.after(async () => { release.resolve(); await app.close(); });
+  const { body: { project } } = await json(`${app.baseUrl}/api/projects`, { title: '防重复提交' });
+  const root = `${app.baseUrl}/api/projects/${project.id}/requirement-space`;
+  const { body: { kernel } } = await json(`${root}/workbench`);
+  const scope = { session: kernel.session, actor: 'start', working: null, previewRequestId: null };
+  const payload = { requestId: 'dup-once', text: '记录设备使用情况。', session: scope.session, actor: scope.actor, requestScope: scope };
+
+  const first = json(`${root}/conversation`, payload);
+  await started.promise;
+
+  // Verify live progress reports real ordered steps while running
+  const liveStatus = (await json(`${root}/conversation?requestStatus=dup-once&scope=${encodeURIComponent(JSON.stringify(scope))}`)).body;
+  assert.equal(liveStatus.status, 'running');
+  assert.ok(Array.isArray(liveStatus.steps) && liveStatus.steps.length >= 1);
+  assert.equal(liveStatus.steps[0].key, 'received');
+
+  // Second concurrent submission with the exact same requestId MUST NOT dispatch a second model call
+  const duplicate = await json(`${root}/conversation`, payload);
+  assert.notEqual(duplicate.status, 200);
+  assert.equal(calls, 1);
+
+  release.resolve();
+  const committed = await first;
+  assert.equal(committed.status, 200);
+  assert.equal(committed.body.turn.requestId, 'dup-once');
+  assert.equal(calls, 1);
+
+  // Re-submitting after completion returns committed turn without dispatching a second model call
+  const replaySubmit = await json(`${root}/conversation`, payload);
+  assert.equal(replaySubmit.status, 200);
+  assert.equal(replaySubmit.body.turn.requestId, 'dup-once');
+  assert.equal(calls, 1);
+});

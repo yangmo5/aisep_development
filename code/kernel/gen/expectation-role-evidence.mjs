@@ -23,10 +23,33 @@ function scopedTo(scopes, id, rule, role) {
   return !entries || entries.some(item => item.rule === rule && item.roles.includes(role));
 }
 
+// Canonicalize commutative boolean/equality operators so equivalent guards
+// (e.g. eq(a, b) vs eq(b, a)) are recognized without widening semantics.
+function normalizeExpr(expr) {
+  if (!Array.isArray(expr) || !expr.length) return expr;
+  const [rawOp, ...rawArgs] = expr;
+  const op = rawOp === 'neq' ? 'ne' : rawOp;
+  const args = rawArgs.map(normalizeExpr);
+  if (op === 'eq' || op === 'ne') {
+    if (args.length === 2) {
+      const [a, b] = args;
+      return JSON.stringify(a) <= JSON.stringify(b) ? [op, a, b] : [op, b, a];
+    }
+    return [op, ...args];
+  }
+  if (op === 'and' || op === 'or') {
+    const flat = args.flatMap(arg => Array.isArray(arg) && arg[0] === op ? arg.slice(1) : [arg]);
+    flat.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return [op, ...flat];
+  }
+  return [op, ...args];
+}
+
 // A syntactic implication proof, not an attempt to infer business meaning.
 // Anything outside these identities remains unproven.
 function withinScope(allowed, actual) {
-  if (allowed === true || actual === false || isDeepStrictEqual(allowed, actual)) return true;
+  if (allowed === true || actual === false || isDeepStrictEqual(allowed, actual) ||
+      isDeepStrictEqual(normalizeExpr(allowed), normalizeExpr(actual))) return true;
   if (Array.isArray(allowed) && allowed[0] === 'and') return allowed.slice(1).every(term => withinScope(term, actual));
   if (Array.isArray(allowed) && allowed[0] === 'or') return allowed.slice(1).some(term => withinScope(term, actual));
   if (Array.isArray(actual) && actual[0] === 'and') return actual.slice(1).some(term => withinScope(allowed, term));
@@ -167,8 +190,8 @@ export function reusableRoleCommands(previous, candidate, gap) {
   const old = previous.contract.commands.find(command => command.id === next?.id);
   if (!old || !next || old.impl || next.impl || !old.target || !next.target ||
       !Array.isArray(old.effects) || !old.effects.length || !Array.isArray(old.modifies) || !Array.isArray(next.modifies)) return [];
-  const body = ({ roles, sources, modifies, ...rest }) => rest;
-  if (!isDeepStrictEqual(body(old), body(next))) return [];
+  const body = ({ roles, sources, modifies, guard, ensures, ...rest }) => ({ ...rest, ensures: ensures ?? [] });
+  if (!isDeepStrictEqual(body(old), body(next)) || !withinScope(old.guard, next.guard)) return [];
   const oldEntity = previous.contract.entities.find(entity => entity.id === old.target.entity);
   const newEntity = candidate.contract.entities.find(entity => entity.id === old.target.entity);
   if (!oldEntity || !newEntity || oldEntity.fields.some(field =>
@@ -207,24 +230,36 @@ export function reusableRoleCommands(previous, candidate, gap) {
 }
 
 // A successful exit is insufficient: for a targeted deletion, require the
-// same observer to see the target immediately before and absent immediately
-// after the new role's successful command. Both assertions have been replayed.
+// same observer to see the target before and absent after the new role's
+// successful command with no intervening successful write command. Both
+// assertions have been replayed.
 export function hasCommandOutcome(verification, candidate, gap, role) {
   const command = candidate.contract.commands.find(item => `commands.${item.id}` === gap.rule);
   if (!command?.target || command.effects?.length !== 1 || command.effects[0].op !== 'delete' ||
       command.effects[0].entity !== command.target.entity) return false;
+  const mutates = step => Boolean(step?.command && step.expect?.status === 'ok');
   return (verification.scenarios ?? []).some(scene => (verification.passedIds ?? []).includes(scene.id) &&
     scene.steps.some((step, i) => {
-      const before = scene.steps[i - 1], after = scene.steps[i + 1];
       const id = step.input?.[command.target.by];
-      return step.command === command.id && step.expect?.status === 'ok' &&
-        isDeepStrictEqual(step.actor?.roles, [role]) && id !== undefined &&
-        before?.query && before.query === after?.query &&
+      if (step.command !== command.id || step.expect?.status !== 'ok' ||
+          !isDeepStrictEqual(step.actor?.roles, [role]) || id === undefined) return false;
+      const beforeReads = [];
+      for (let j = i - 1; j >= 0; j--) {
+        if (mutates(scene.steps[j])) break;
+        if (scene.steps[j]?.query) beforeReads.push(scene.steps[j]);
+      }
+      const afterReads = [];
+      for (let j = i + 1; j < scene.steps.length; j++) {
+        if (mutates(scene.steps[j])) break;
+        if (scene.steps[j]?.query) afterReads.push(scene.steps[j]);
+      }
+      return beforeReads.some(before => afterReads.some(after =>
+        before.query === after.query &&
         candidate.contract.queries.some(query => query.id === before.query && query.entity === command.target.entity) &&
         isDeepStrictEqual(before.actor, after.actor) && isDeepStrictEqual(before.input ?? {}, after.input ?? {}) &&
         isDeepStrictEqual(before.id, after.id) && before.expect?.status === 'ok' && after.expect?.status === 'ok' &&
         Array.isArray(before.expect.rows) && Array.isArray(after.expect.rows) &&
-        before.expect.rows.some(row => row._id === id) && !after.expect.rows.some(row => row._id === id);
+        before.expect.rows.some(row => row._id === id) && !after.expect.rows.some(row => row._id === id)));
     }));
 }
 

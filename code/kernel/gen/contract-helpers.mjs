@@ -401,12 +401,12 @@ export function routeFacts(previous, rules, route) {
 }
 
 // Compute Static Impact Graph shield metadata for business evolutions so unaffected modules are explicitly frozen.
-export function computeImpactScope({ text, answers, previous, selection, selectedTarget, strategyDecision, strategyMeta, ledger }) {
-  if (!previous?.contract || strategyDecision?.signals?.isQuestionLike || strategyDecision?.signals?.isStyleLike) return;
+export function computeImpactScope({ text, answers, previous, selection, selectedTarget, cosmetic = false, strategyDecision, strategyMeta, ledger }) {
+  if (!previous?.contract || strategyDecision?.signals?.isQuestionLike || (!cosmetic && strategyDecision?.signals?.isStyleLike)) return;
   try {
     const graph = buildImpactGraph(previous.contract, previous.presentation || null);
     const entities = Array.isArray(previous.contract.entities) ? previous.contract.entities : [];
-    const evidence = deriveScopeEvidence({ previous, text, answers, selection, selectedTarget });
+    const evidence = deriveScopeEvidence({ previous, text, answers, selection, selectedTarget, cosmetic });
     const inScopeEntities = evidence.entities;
     const frozenEntities = evidence.status === 'known' ? entities.map(e => e.id).filter(id => !inScopeEntities.includes(id)) : [];
     const scope = {

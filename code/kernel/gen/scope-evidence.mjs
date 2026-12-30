@@ -34,6 +34,10 @@ export function deriveScopeEvidence({ previous, text = '', answers = [], selecti
       return !/^(?:不|别|无需|不要|保持|保留|not\b|keep\b)/iu.test(part) && (first.test(part) || objectFirst.test(part) || later.test(part));
     });
   };
+  const wholePageRestyle = /(?:整页|整站|全站|全局|整体|整个页面|整个应用|所有页面|导航风格|整体风格|主题风格).{0,10}(?:重设|重排|重做|换|改|切换|调整|统一|设计)|(?:重设|更换|切换|换一套|改用).{0,8}(?:整页|整体|全局|全站)(?:风格|主题|配色|外观|视觉|布局|导航)|\b(?:redesign|restyle|change|switch|update)\s+(?:the\s+)?(?:whole|entire|overall|global|app)\s+(?:page|app|site|theme|style|layout|shell|navigation)\b/iu;
+  const preservesShell = /(?:不要|不必|不用|无需|别|保持|保留|不改|keep\b|preserve\b|do not\b|don't\b).{0,12}(?:风格|主题|配色|导航|外壳|壳层|整体|shell\b|theme\b|style\b|navigation\b)/iu;
+  const explicitWholePageRestyle = cosmetic && clauses.some(clause =>
+    isInstruction(clause) && wholePageRestyle.test(clause) && !preservesShell.test(clause));
   const selectedReference = /这个|这项|这处|这里|该按钮|当前选中|选中的|它|\bthis\b|\bselected\b|\bit\b/iu;
   const preservesSelection = clause => /(?:不要|不必|不用|无需|别|保持|保留|不改|keep\b|preserve\b|do not\b|don't\b|leave\b).{0,16}(?:这个|这项|这处|这里|该按钮|选中|它|\bthis\b|\bselected\b|\bit\b)|(?:这个|这项|这处|这里|该按钮|选中|它|\bthis\b|\bselected\b|\bit\b).{0,16}(?:不变|不改|不用改|保持|保留|unchanged)/iu.test(clause);
   let hasUnresolvedNamed = false;
@@ -127,7 +131,8 @@ export function deriveScopeEvidence({ previous, text = '', answers = [], selecti
       if (selected.length === 1 && selectionApplies()) addNamed(selected[0]);
       else {
         hasUnresolvedNamed = true;
-        (result.ambiguousTargets ||= []).push(candidates.map(({ group, id }) => ({ group, id })));
+        (result.ambiguousTargets ||= []).push(candidates.map(({ group, id }) => ({ group, id, label: labelOf(group, id) || id })));
+        result.ambiguityDiagnostic = '存在多个同名目标，请先重新选择要修改的具体对象或规则。';
       }
     }
     if ((selectionApplies() || sets.entities.has(selection?.entity)) && (contract.entities || []).some(item => item.id === selection?.entity)) {
@@ -156,6 +161,10 @@ export function deriveScopeEvidence({ previous, text = '', answers = [], selecti
       }
       result.basis.push({ kind: 'selected-target', target, ...(selectedView && { view: selectedView.id }) });
     }
+  }
+  if (explicitWholePageRestyle) {
+    result.allowShellChange = true;
+    result.basis.push({ kind: 'whole-page-restyle' });
   }
   for (const [key, values] of Object.entries(sets)) result[key] = [...values];
   if (result.basis.length && !hasUnresolvedNamed && styleTargetVerified && (cosmetic || result.entities.length || result.commands.length || result.queries.length)) result.status = 'known';

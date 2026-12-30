@@ -283,3 +283,516 @@ test('historical double charging and an unrelated new operator are rejected',()=
   assert.throws(()=>preserveBusiness({contract:before},{contract:expanded,verification},{originals:[creditWords]}),
     error=>error.diagnostic?.reason==='UNVERIFIED_ROLE');
 });
+
+test('non-1:1 role split with commutative author guard and intervening denied delete recovers without rewriting contract and passes checkReview', async t => {
+  const { openKernel } = await import('../runtime/runtime.mjs');
+  const { createCoordLedger } = await import('../gen/coord-ledger.mjs');
+  const { healPreservationRegression } = await import('../gen/plan-and-revise.mjs');
+  const { reusableRoleCommands } = await import('../gen/expectation-role-evidence.mjs');
+  const { tempFile } = await import('./database.mjs');
+
+  const ts = '2026-01-01T00:00:00.000Z';
+  const oldBaseWords = 'Members publish entries and view all entries.';
+  const oldDeleteWords = 'Authors may delete only their own entry.';
+  const l2Words = 'Split members into students and reviewers. Student entries start pending and are visible only to the author and reviewers until approved; reviewers publish directly and approve student entries; existing entries stay visible; keep author self-deletion.';
+  const ownGuard = ['eq', ['row', '_createdBy'], ['actor.id']];
+  const swappedOwnGuard = ['eq', ['actor.id'], ['row', '_createdBy']];
+  const rowOf = (id, by, body, status) => ({ _id: id, _rev: 1, _createdAt: ts, _createdBy: by, body, ...(status !== undefined && { status }) });
+
+  const before = {
+    version: 'rdl-k/1',
+    roles: ['member'],
+    sources: [{ id: 's1', text: oldBaseWords }, { id: 's6', text: oldDeleteWords }],
+    entities: [{ id: 'entry', fields: [{ id: 'body', type: 'text', required: true }] }],
+    commands: [
+      { id: 'publish', roles: ['member'], sources: ['s1'],
+        input: [{ id: 'body', type: 'text', required: true }],
+        guard: ['gt', ['len', ['trim', ['input', 'body']]], 0],
+        effects: [{ op: 'insert', entity: 'entry', set: { body: ['input', 'body'] } }],
+        modifies: ['entry.body'], ensures: [] },
+      { id: 'deleteEntry', roles: ['member'], sources: ['s6'],
+        target: { entity: 'entry', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }],
+        guard: ownGuard,
+        effects: [{ op: 'delete', entity: 'entry' }],
+        modifies: ['entry.body'], ensures: [] },
+    ],
+    queries: [
+      { id: 'listEntries', roles: ['member'], sources: ['s1'], entity: 'entry', input: [],
+        where: true, fields: ['_id', '_createdBy', 'body'], order: [{ field: '_id', direction: 'asc' }] },
+    ],
+    invariants: [], qualityContracts: [], gaps: [],
+    scenarios: [{
+      id: 'oldDeleteFlow', sources: ['s1', 's6'],
+      initial: { entry: [rowOf(1, 'm1', 'old-one'), rowOf(2, 'm2', 'old-two')] },
+      steps: [
+        // Intervening denied delete between before-read and author delete (exact real-world pattern)
+        { actor: { id: 'm1', roles: ['member'] }, query: 'listEntries', expect: { status: 'ok', rows: [
+          { _id: 1, _createdBy: 'm1', body: 'old-one' }, { _id: 2, _createdBy: 'm2', body: 'old-two' },
+        ] } },
+        { actor: { id: 'm2', roles: ['member'] }, command: 'deleteEntry', input: { id: 1 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'deleteEntry' } },
+        { actor: { id: 'm1', roles: ['member'] }, command: 'deleteEntry', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+        { actor: { id: 'm1', roles: ['member'] }, query: 'listEntries', expect: { status: 'ok', rows: [
+          { _id: 2, _createdBy: 'm2', body: 'old-two' },
+        ] } },
+      ],
+    }],
+  };
+  assert.equal(replay(before).passed, true);
+  const previous = {
+    contract: before,
+    verification: { now: ts, aligned: true, sources: before.sources, scenarios: before.scenarios, passedIds: ['oldDeleteFlow'], disagreements: [] },
+  };
+
+  const after = {
+    version: 'rdl-k/1',
+    roles: ['student', 'reviewer'],
+    sources: [{ id: 's1', text: oldBaseWords }, { id: 's6', text: oldDeleteWords }, { id: 's7', text: l2Words }],
+    entities: [{ id: 'entry', fields: [
+      { id: 'body', type: 'text', required: true },
+      { id: 'status', type: 'enum', values: ['pending', 'approved'], required: true, default: 'approved' },
+    ] }],
+    commands: [
+      { id: 'publish', roles: ['student', 'reviewer'], sources: ['s1', 's7'],
+        input: [{ id: 'body', type: 'text', required: true }],
+        guard: ['gt', ['len', ['trim', ['input', 'body']]], 0],
+        effects: [{ op: 'insert', entity: 'entry', set: {
+          body: ['input', 'body'],
+          status: ['if', ['actor.hasRole', 'reviewer'], 'approved', 'pending'],
+        } }],
+        modifies: ['entry.body', 'entry.status'], ensures: [] },
+      { id: 'approveEntry', roles: ['reviewer'], sources: ['s7'],
+        target: { entity: 'entry', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }],
+        guard: ['eq', ['row', 'status'], 'pending'],
+        effects: [{ op: 'update', entity: 'entry', set: { status: 'approved' } }],
+        modifies: ['entry.status'], ensures: [] },
+      { id: 'deleteEntry', roles: ['student', 'reviewer'], sources: ['s6', 's7'],
+        target: { entity: 'entry', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }],
+        guard: swappedOwnGuard,
+        effects: [{ op: 'delete', entity: 'entry' }],
+        modifies: ['entry.body', 'entry.status'], ensures: [] },
+    ],
+    queries: [
+      { id: 'listEntries', roles: ['student', 'reviewer'], sources: ['s1', 's7'], entity: 'entry', input: [],
+        where: ['or', ['eq', ['row', 'status'], 'approved'], ['eq', ['row', '_createdBy'], ['actor.id']], ['actor.hasRole', 'reviewer']],
+        fields: ['_id', '_createdBy', 'body', 'status'], order: [{ field: '_id', direction: 'asc' }] },
+    ],
+    invariants: [], qualityContracts: [], gaps: [], scenarios: [],
+  };
+
+  const sA = { id: 'stu-a', roles: ['student'] };
+  const sB = { id: 'stu-b', roles: ['student'] };
+  const rev = { id: 'rev-1', roles: ['reviewer'] };
+  const sources = [{ text: oldBaseWords }, { text: oldDeleteWords }, { text: l2Words }];
+  const proofSources = sources.map((s, i) => ({ id: `s${i + 1}`, ...s }));
+  const reviewScene = {
+    id: 'reviewAndDeleteStudent', sources: ['s2', 's3'],
+    initial: { entry: [rowOf(1, 'old-author', 'legacy-control', 'approved')] },
+    steps: [
+      { actor: sA, command: 'publish', input: { body: 'pending-A' }, expect: { status: 'ok', id: 2 } },
+      { actor: sB, query: 'listEntries', expect: { status: 'ok', rows: [{ _id: 1, _createdBy: 'old-author', body: 'legacy-control', status: 'approved' }] } },
+      { actor: sA, query: 'listEntries', expect: { status: 'ok', rows: [
+        { _id: 1, _createdBy: 'old-author', body: 'legacy-control', status: 'approved' },
+        { _id: 2, _createdBy: 'stu-a', body: 'pending-A', status: 'pending' },
+      ] } },
+      { actor: sB, command: 'approveEntry', input: { id: 2 }, expect: { status: 'denied', code: 'ROLE', ruleId: 'approveEntry' } },
+      { actor: rev, command: 'approveEntry', input: { id: 2 }, expect: { status: 'ok', id: 2 } },
+      { actor: sB, query: 'listEntries', expect: { status: 'ok', rows: [
+        { _id: 1, _createdBy: 'old-author', body: 'legacy-control', status: 'approved' },
+        { _id: 2, _createdBy: 'stu-a', body: 'pending-A', status: 'approved' },
+      ] } },
+      { actor: sB, command: 'deleteEntry', input: { id: 2 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'deleteEntry' } },
+      { actor: sA, command: 'deleteEntry', input: { id: 2 }, expect: { status: 'ok', id: 2 } },
+      { actor: rev, command: 'publish', input: { body: 'rev-direct' }, expect: { status: 'ok', id: 3 } },
+      { actor: sB, query: 'listEntries', expect: { status: 'ok', rows: [
+        { _id: 1, _createdBy: 'old-author', body: 'legacy-control', status: 'approved' },
+        { _id: 3, _createdBy: 'rev-1', body: 'rev-direct', status: 'approved' },
+      ] } },
+      { actor: rev, query: 'listEntries', expect: { status: 'ok', rows: [
+        { _id: 1, _createdBy: 'old-author', body: 'legacy-control', status: 'approved' },
+        { _id: 3, _createdBy: 'rev-1', body: 'rev-direct', status: 'approved' },
+      ] } },
+    ],
+  };
+  const candidate = {
+    contract: after, extern: {}, report: { passed: true },
+    verification: { now: ts, aligned: true, sources: proofSources, scenarios: [reviewScene], passedIds: [reviewScene.id], disagreements: [] },
+  };
+  assert.equal(replay(testContract(after, candidate.verification)).passed, true);
+
+  // Initial preservation detects UNVERIFIED_ROLE for reviewer on commands.deleteEntry
+  let initialErr;
+  try { preserveBusiness(previous, candidate, { originals: [l2Words] }); } catch (e) { initialErr = e; }
+  assert.equal(initialErr?.diagnostic?.reason, 'UNVERIFIED_ROLE');
+  assert.equal(initialErr?.diagnostic?.rule, 'commands.deleteEntry');
+  assert.deepEqual(initialErr?.diagnostic?.roles, ['reviewer']);
+
+  // Reusable command evidence MUST survive commutative guard reorder & intervening denied delete
+  const reusable = reusableRoleCommands(previous, candidate, initialErr.diagnostic);
+  assert.equal(reusable.length, 1);
+  assert.equal(reusable[0].role, 'reviewer');
+  assert.equal(reusable[0].scenario, 'oldDeleteFlow');
+
+  // Recover via independent supplemental verifier citing s2 (historical author rule) + blind command review
+  const preservation = { status: 'rejected', reason: initialErr };
+  const healed = await healPreservationRegression({
+    preservation, ledger: createCoordLedger(), lane: 'lane-4-structural',
+    totalPeerFixes: 0, maxFixRounds: 1, checked: candidate, initial: candidate, previous, sources,
+    dir: mkdtempSync(join(tmpdir(), 'aisep-l2-recover-')),
+    orchestration: { preserve: checked => preserveBusiness(previous, checked, { originals: [l2Words] }) },
+    execution: { ask: () => async (_stage, _prompt, input) => {
+      if (input.kind === 'role-command-source-review') {
+        return JSON.stringify({
+          policies: [
+            { role: 'reviewer', operation: 'deleteEntry', effects: [{ op: 'delete', entity: 'entry' }],
+              decision: 'allow', scope: ownGuard, citations: [{ source: 's2', quote: oldDeleteWords }] },
+            { role: 'reviewer', operation: 'deleteEntry', effects: [{ op: 'delete', entity: 'entry' }],
+              decision: 'unchanged', citations: [{ source: 's3', quote: 'keep author self-deletion' }] },
+          ],
+          identities: [{ role: 'reviewer', citations: [{ source: 's3', quote: 'reviewers publish directly' }] }],
+        });
+      }
+      return JSON.stringify({
+        actors: { r: { roles: ['reviewer'] }, s: { roles: ['student'] } },
+        roleEvidence: [{ role: 'reviewer', effect: 'allow', source: 's2', quote: oldDeleteWords }],
+        scenarios: [{
+          id: 'reviewerDeleteOwn', sources: ['s2', 's3'],
+          initial: { entry: [rowOf(1, 'r', 'rev-own', 'approved'), rowOf(2, 's', 'stu-own', 'approved')] },
+          steps: [
+            { actor: 'r', query: 'listEntries', expect: { rows: [
+              { _id: 1, _createdBy: 'r', body: 'rev-own', status: 'approved' },
+              { _id: 2, _createdBy: 's', body: 'stu-own', status: 'approved' },
+            ] } },
+            { actor: 'r', command: 'deleteEntry', input: { id: 2 }, expect: { reject: 'GUARD' } },
+            { actor: 'r', command: 'deleteEntry', input: { id: 1 }, expect: { id: 1 } },
+            { actor: 'r', query: 'listEntries', expect: { rows: [
+              { _id: 2, _createdBy: 's', body: 'stu-own', status: 'approved' },
+            ] } },
+          ],
+        }],
+      });
+    } },
+    async revise() { throw new Error('must not rewrite contract during role evidence recovery'); },
+  });
+  assert.equal(healed.healed, true, JSON.stringify(preservation.reason?.diagnostic));
+  assert.deepEqual(healed.final.contract, candidate.contract);
+
+  // Real SQLite checkReview + reload control on the verified evolved contract
+  const dbFile = tempFile(t);
+  let k = openKernel(after, { filename: dbFile });
+  const controlId = k.command('publish', rev, { body: 'control-B' }).id;
+  const pendingId = k.command('publish', sA, { body: 'pending-A' }).id;
+  const studentB = {
+    before: k.query('listEntries', sB).rows.map(r => r._id),
+    after: null,
+    deleteDenied: false,
+    afterDenied: null,
+  };
+  assert.equal(k.command('approveEntry', sB, { id: pendingId }).code, 'ROLE');
+  assert.equal(k.command('approveEntry', rev, { id: pendingId }).status, 'ok');
+  studentB.after = k.query('listEntries', sB).rows.map(r => r._id);
+  const delRes = k.command('deleteEntry', sB, { id: pendingId });
+  studentB.deleteDenied = delRes.status === 'denied' && delRes.code === 'GUARD';
+  studentB.afterDenied = k.query('listEntries', sB).rows.map(r => r._id);
+  assert.notEqual(pendingId, controlId);
+  assert.ok(studentB.before.includes(controlId));
+  assert.ok(!studentB.before.includes(pendingId));
+  assert.ok(studentB.after.includes(controlId));
+  assert.ok(studentB.after.includes(pendingId));
+  assert.equal(studentB.deleteDenied, true);
+  assert.deepEqual(studentB.afterDenied, studentB.after);
+  k.close();
+  // Reload SQLite and re-verify persisted state
+  k = openKernel(after, { filename: dbFile });
+  assert.deepEqual(k.query('listEntries', sB).rows.map(r => r._id), [controlId, pendingId]);
+  k.close();
+});
+
+test('1-to-N duty split maps each step to its authorized verified successor role and fails closed on regressions', () => {
+  const splitWords = 'Split member into submitter (creates requests) and approver (finalizes requests); both can read requests.';
+  const before = {
+    version: 'rdl-k/1',
+    roles: ['member'],
+    sources: [{ id: 's1', text: 'Members create and finalize requests.' }],
+    entities: [{ id: 'req', fields: [{ id: 'done', type: 'boolean', required: true, default: false }] }],
+    commands: [
+      { id: 'createReq', roles: ['member'], sources: ['s1'], input: [], guard: true,
+        effects: [{ op: 'insert', entity: 'req', set: { done: false } }], modifies: ['req.done'], ensures: [] },
+      { id: 'finalizeReq', roles: ['member'], sources: ['s1'], target: { entity: 'req', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }], guard: ['eq', ['row', 'done'], false],
+        effects: [{ op: 'update', entity: 'req', set: { done: true } }], modifies: ['req.done'], ensures: [] },
+    ],
+    queries: [
+      { id: 'listReqs', roles: ['member'], sources: ['s1'], entity: 'req', input: [], where: true, fields: ['_id', 'done'] },
+    ],
+    invariants: [], qualityContracts: [], gaps: [],
+    scenarios: [{
+      id: 'memberCycle', sources: ['s1'], steps: [
+        { actor: { id: 'u1', roles: ['member'] }, command: 'createReq', input: {}, expect: { status: 'ok', id: 1 } },
+        { actor: { id: 'u2', roles: ['member'] }, command: 'finalizeReq', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+        { actor: { id: 'u1', roles: ['member'] }, query: 'listReqs', expect: { status: 'ok', rows: [{ _id: 1, done: true }] } },
+      ],
+    }],
+  };
+  assert.equal(replay(before).passed, true);
+
+  const after = structuredClone(before);
+  after.roles = ['submitter', 'approver'];
+  after.sources.push({ id: 's2', text: splitWords });
+  after.commands[0].roles = ['submitter'];
+  after.commands[0].sources.push('s2');
+  after.commands[1].roles = ['approver'];
+  after.commands[1].sources.push('s2');
+  after.queries[0].roles = ['submitter', 'approver'];
+  after.queries[0].sources.push('s2');
+  const sub = { id: 's1', roles: ['submitter'] }, app = { id: 'a1', roles: ['approver'] };
+  const verification = {
+    now: '2026-01-01T00:00:00.000Z',
+    sources: [{ id: 's2', text: splitWords }],
+    passedIds: ['splitCycle'],
+    aligned: true, disagreements: [],
+    scenarios: [{
+      id: 'splitCycle', sources: ['s2'], steps: [
+        { actor: sub, command: 'createReq', input: {}, expect: { status: 'ok', id: 1 } },
+        { actor: sub, command: 'finalizeReq', input: { id: 1 }, expect: { status: 'denied', code: 'ROLE', ruleId: 'finalizeReq' } },
+        { actor: app, command: 'finalizeReq', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+        { actor: sub, query: 'listReqs', expect: { status: 'ok', rows: [{ _id: 1, done: true }] } },
+        { actor: app, query: 'listReqs', expect: { status: 'ok', rows: [{ _id: 1, done: true }] } },
+      ],
+    }],
+  };
+  assert.equal(replay(testContract(after, verification)).passed, true);
+  const res = preserveBusiness({ contract: before }, { contract: after, verification }, { originals: [splitWords] });
+  assert.ok(res.preservation.held >= 3);
+
+  // Fail closed: if approver's finalizeReq silently fails to update done=true, preservation MUST block
+  const broken = structuredClone(after);
+  broken.commands[1].effects[0].set.done = false;
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: broken, verification }, { originals: [splitWords] }),
+    { code: 'BUSINESS_REGRESSION' });
+});
+
+test('procurement V1->V2 partial-receiving evolution preserves legacy stock and enforces 20->26->reject->30 across SQLite reload', async t => {
+  const { openKernel } = await import('../runtime/runtime.mjs');
+  const { startTrial, previewChange } = await import('../gen/change.mjs');
+  const { tempFile } = await import('./database.mjs');
+
+  const ts = '2026-01-01T00:00:00.000Z';
+  const v1Words = 'Credit material stock when a purchase order is approved.';
+  const v2Words = 'New orders credit stock only upon partial receiving without over-receiving; previously approved credited orders must never be credited again.';
+  const buyer = { id: 'buyer-1', roles: ['buyer'] };
+  const manager = { id: 'mgr-1', roles: ['manager'] };
+  const warehouse = { id: 'wh-1', roles: ['warehouse'] };
+
+  const before = {
+    version: 'rdl-k/1',
+    roles: ['buyer', 'manager', 'warehouse'],
+    sources: [{ id: 's1', text: v1Words }],
+    entities: [
+      { id: 'material', fields: [{ id: 'name', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true, min: 0 }] },
+      { id: 'order', fields: [
+        { id: 'materialId', type: 'ref(material)', required: true },
+        { id: 'qty', type: 'integer', required: true, min: 1 },
+        { id: 'status', type: 'enum', values: ['draft', 'approved'], required: true },
+      ] },
+    ],
+    commands: [
+      { id: 'addMaterial', roles: ['warehouse'], sources: ['s1'],
+        input: [{ id: 'name', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true }],
+        guard: ['gte', ['input', 'stock'], 0],
+        effects: [{ op: 'insert', entity: 'material', set: { name: ['input', 'name'], stock: ['input', 'stock'] } }],
+        modifies: ['material.name', 'material.stock'], ensures: [] },
+      { id: 'createOrder', roles: ['buyer'], sources: ['s1'],
+        input: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true }],
+        guard: ['gt', ['input', 'qty'], 0],
+        effects: [{ op: 'insert', entity: 'order', set: { materialId: ['input', 'materialId'], qty: ['input', 'qty'], status: 'draft' } }],
+        modifies: ['order.materialId', 'order.qty', 'order.status'], ensures: [] },
+      { id: 'approveOrder', roles: ['manager'], sources: ['s1'],
+        target: { entity: 'order', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }],
+        guard: ['eq', ['row', 'status'], 'draft'],
+        effects: [
+          { op: 'update', entity: 'order', set: { status: 'approved' } },
+          { op: 'update', entity: 'material', id: ['row', 'materialId'], set: { stock: ['add', ['row', 'stock'], ['row', 'qty', 1]] } },
+        ],
+        modifies: ['order.status', 'material.stock'], ensures: [] },
+    ],
+    queries: [
+      { id: 'materials', roles: ['buyer', 'manager', 'warehouse'], sources: ['s1'], entity: 'material', input: [],
+        where: true, fields: ['_id', 'name', 'stock'], order: [{ field: '_id', direction: 'asc' }] },
+      { id: 'orders', roles: ['buyer', 'manager', 'warehouse'], sources: ['s1'], entity: 'order', input: [],
+        where: true, fields: ['_id', 'materialId', 'qty', 'status'], order: [{ field: '_id', direction: 'asc' }] },
+    ],
+    invariants: [], qualityContracts: [], gaps: [],
+    scenarios: [{
+      id: 'v1ApproveCredits', sources: ['s1'],
+      initial: { material: [
+        { _id: 1, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Bolt-A', stock: 20 },
+        { _id: 2, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Nut-B', stock: 15 },
+      ] },
+      steps: [
+        { actor: buyer, command: 'createOrder', input: { materialId: 1, qty: 10 }, expect: { status: 'ok', id: 1 } },
+        { actor: manager, command: 'approveOrder', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+        { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+          { _id: 1, name: 'Bolt-A', stock: 30 }, { _id: 2, name: 'Nut-B', stock: 15 },
+        ] } },
+      ],
+    }],
+  };
+  assert.equal(replay(before).passed, true);
+
+  const after = {
+    version: 'rdl-k/1',
+    roles: ['buyer', 'manager', 'warehouse'],
+    sources: [{ id: 's1', text: v1Words }, { id: 's2', text: v2Words }],
+    entities: [
+      before.entities[0],
+      { id: 'order', fields: [
+        { id: 'materialId', type: 'ref(material)', required: true },
+        { id: 'qty', type: 'integer', required: true, min: 1 },
+        { id: 'status', type: 'enum', values: ['draft', 'approved', 'receiving', 'completed'], required: true },
+        { id: 'receivedQty', type: 'integer', required: true, default: 0 },
+        { id: 'credited', type: 'boolean', required: true, default: true },
+      ] },
+    ],
+    commands: [
+      before.commands[0],
+      { id: 'createOrder', roles: ['buyer'], sources: ['s1', 's2'],
+        input: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true }],
+        guard: ['gt', ['input', 'qty'], 0],
+        effects: [{ op: 'insert', entity: 'order', set: {
+          materialId: ['input', 'materialId'], qty: ['input', 'qty'], status: 'draft', receivedQty: 0, credited: false,
+        } }],
+        modifies: ['order.materialId', 'order.qty', 'order.status', 'order.receivedQty', 'order.credited'], ensures: [] },
+      { id: 'approveOrder', roles: ['manager'], sources: ['s2'],
+        target: { entity: 'order', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }],
+        guard: ['eq', ['row', 'status'], 'draft'],
+        effects: [{ op: 'update', entity: 'order', set: { status: 'approved' } }],
+        modifies: ['order.status'], ensures: [] },
+      { id: 'receiveOrder', roles: ['warehouse'], sources: ['s2'],
+        target: { entity: 'order', by: 'id' },
+        input: [{ id: 'id', type: 'integer', required: true }, { id: 'amount', type: 'integer', required: true }],
+        guard: ['and',
+          ['eq', ['row', 'credited'], false],
+          ['or', ['eq', ['row', 'status'], 'approved'], ['eq', ['row', 'status'], 'receiving']],
+          ['gt', ['input', 'amount'], 0],
+          ['lte', ['add', ['row', 'receivedQty'], ['input', 'amount']], ['row', 'qty']],
+        ],
+        effects: [
+          { op: 'update', entity: 'order', set: {
+            receivedQty: ['add', ['row', 'receivedQty'], ['input', 'amount']],
+            status: ['if', ['eq', ['add', ['row', 'receivedQty'], ['input', 'amount']], ['row', 'qty']], 'completed', 'receiving'],
+            credited: ['eq', ['add', ['row', 'receivedQty'], ['input', 'amount']], ['row', 'qty']],
+          } },
+          { op: 'update', entity: 'material', id: ['row', 'materialId'], set: {
+            stock: ['add', ['row', 'stock'], ['input', 'amount']],
+          } },
+        ],
+        modifies: ['order.receivedQty', 'order.status', 'order.credited', 'material.stock'], ensures: [] },
+    ],
+    queries: [
+      before.queries[0],
+      { ...before.queries[1], fields: ['_id', 'materialId', 'qty', 'status', 'receivedQty', 'credited'] },
+    ],
+    invariants: [], qualityContracts: [], gaps: [], scenarios: [],
+  };
+
+  const v2Scene = {
+    id: 'v2PartialReceivingAndLegacyGuard', sources: ['s2'],
+    initial: {
+      material: [
+        { _id: 1, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Bolt-A', stock: 20 },
+        { _id: 2, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Nut-B', stock: 15 },
+      ],
+      order: [
+        { _id: 1, _rev: 1, _createdAt: ts, _createdBy: 'buyer-1', materialId: 1, qty: 10, status: 'approved', receivedQty: 0, credited: true },
+      ],
+    },
+    steps: [
+      // Legacy credited order #1 cannot be credited again
+      { actor: warehouse, command: 'receiveOrder', input: { id: 1, amount: 5 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'receiveOrder' } },
+      // New order #2 approved does NOT increase stock (remains 20)
+      { actor: buyer, command: 'createOrder', input: { materialId: 1, qty: 10 }, expect: { status: 'ok', id: 2 } },
+      { actor: manager, command: 'approveOrder', input: { id: 2 }, expect: { status: 'ok', id: 2 } },
+      { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+        { _id: 1, name: 'Bolt-A', stock: 20 }, { _id: 2, name: 'Nut-B', stock: 15 },
+      ] } },
+      // Receive 6 -> 26, over-receive 5 -> GUARD still 26, receive 4 -> 30
+      { actor: warehouse, command: 'receiveOrder', input: { id: 2, amount: 6 }, expect: { status: 'ok', id: 2 } },
+      { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+        { _id: 1, name: 'Bolt-A', stock: 26 }, { _id: 2, name: 'Nut-B', stock: 15 },
+      ] } },
+      { actor: warehouse, command: 'receiveOrder', input: { id: 2, amount: 5 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'receiveOrder' } },
+      { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+        { _id: 1, name: 'Bolt-A', stock: 26 }, { _id: 2, name: 'Nut-B', stock: 15 },
+      ] } },
+      { actor: warehouse, command: 'receiveOrder', input: { id: 2, amount: 4 }, expect: { status: 'ok', id: 2 } },
+      { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+        { _id: 1, name: 'Bolt-A', stock: 30 }, { _id: 2, name: 'Nut-B', stock: 15 },
+      ] } },
+    ],
+  };
+  const v2ApproveControl = {
+    id: 'v2ApproveDoesNotCredit', sources: ['s2'],
+    initial: { material: [
+      { _id: 1, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Bolt-A', stock: 20 },
+      { _id: 2, _rev: 1, _createdAt: ts, _createdBy: 'wh-1', name: 'Nut-B', stock: 15 },
+    ] },
+    steps: [
+      { actor: buyer, command: 'createOrder', input: { materialId: 1, qty: 10 }, expect: { status: 'ok', id: 1 } },
+      { actor: manager, command: 'approveOrder', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+      { actor: warehouse, query: 'materials', expect: { status: 'ok', rows: [
+        { _id: 1, name: 'Bolt-A', stock: 20 }, { _id: 2, name: 'Nut-B', stock: 15 },
+      ] } },
+    ],
+  };
+  const verification = {
+    now: ts, aligned: true, disagreements: [],
+    sources: [{ id: 's1', text: v1Words }, { id: 's2', text: v2Words }],
+    scenarios: [v2Scene, v2ApproveControl],
+    passedIds: [v2Scene.id, v2ApproveControl.id],
+  };
+  assert.equal(replay(testContract(after, verification)).passed, true);
+
+  // Preservation holds old commands and replaces the changed approve-time stock assertion via independent evidence
+  const preserved = preserveBusiness({ contract: before }, { contract: after, verification }, { originals: [v2Words] });
+  assert.ok(preserved.preservation.replaced.some(item => item.scenario === 'v1ApproveCredits' && item.step === 3));
+
+  // Real SQLite V1->V2 migration + partial-receiving + reload persistence check
+  const dbFile = tempFile(t);
+  let k = openKernel(before, { filename: dbFile });
+  // Seed V1: Bolt-A starts at 10, V1 approved order #1 (qty 10) brings Bolt-A stock to 20; Nut-B stock 15
+  assert.equal(k.command('addMaterial', warehouse, { name: 'Bolt-A', stock: 10 }).id, 1);
+  assert.equal(k.command('addMaterial', warehouse, { name: 'Nut-B', stock: 15 }).id, 2);
+  const oldOrderId = k.command('createOrder', buyer, { materialId: 1, qty: 10 }).id;
+  assert.equal(k.command('approveOrder', manager, { id: oldOrderId }).status, 'ok');
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 1).stock, 20);
+  k.close();
+  startTrial(dbFile, { contract: before, html: '<!doctype html><html><body>v1</body></html>' });
+  const migration = previewChange({ filename: dbFile, candidate: { contract: after, html: '<!doctype html><html><body>v2</body></html>' }, actors: [], preserveRows: true });
+  migration.adopt('v2-partial-receiving');
+
+  k = openKernel(after, { filename: dbFile });
+  assert.equal(k.command('receiveOrder', warehouse, { id: oldOrderId, amount: 5 }).code, 'GUARD');
+  const order2 = k.command('createOrder', buyer, { materialId: 1, qty: 10 }).id;
+  assert.equal(k.command('approveOrder', manager, { id: order2 }).status, 'ok');
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 1).stock, 20);
+  assert.equal(k.command('receiveOrder', warehouse, { id: order2, amount: 6 }).status, 'ok');
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 1).stock, 26);
+  assert.equal(k.command('receiveOrder', warehouse, { id: order2, amount: 5 }).code, 'GUARD');
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 1).stock, 26);
+  assert.equal(k.command('receiveOrder', warehouse, { id: order2, amount: 4 }).status, 'ok');
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 1).stock, 30);
+  assert.equal(k.query('materials', warehouse).rows.find(r => r._id === 2).stock, 15);
+  k.close();
+  // Reopen SQLite and verify stock & legacy non-duplication survive restart
+  k = openKernel(after, { filename: dbFile });
+  assert.deepEqual(k.query('materials', warehouse).rows, [
+    { _id: 1, name: 'Bolt-A', stock: 30 }, { _id: 2, name: 'Nut-B', stock: 15 },
+  ]);
+  assert.equal(k.command('receiveOrder', warehouse, { id: oldOrderId, amount: 1 }).code, 'GUARD');
+  k.close();
+});

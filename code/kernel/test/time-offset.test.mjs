@@ -204,6 +204,8 @@ test('a change preview enforces the new rule on a copy and leaves historical dat
 test('time arithmetic guidance reaches full and modular contract routes only', () => {
   assert.equal(typeof timeGuidance.utcTimeArithmeticGuidance, 'string');
   assert.ok(timeGuidance.utcTimeArithmeticGuidance.includes('time.add'));
+  assert.match(timeGuidance.utcTimeArithmeticGuidance, /固定时长.*不能自行删除.*原有时间输入/);
+  assert.match(timeGuidance.utcTimeArithmeticGuidance, /用户明确要求改变输入方式/);
   assert.ok(sharedPlatformGuidance('contract').includes(timeGuidance.utcTimeArithmeticGuidance));
   assert.ok(buildContractPrompt({ includeClarification: false }).includes(timeGuidance.utcTimeArithmeticGuidance));
   for (const agent of ['productDraft', 'productReview', 'expectation']) {

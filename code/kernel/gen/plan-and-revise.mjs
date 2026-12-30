@@ -274,7 +274,7 @@ export async function reviseContractForAlignment({
   const fallbackReviseOpts = boostEffort ? { effort: boostEffort, responseFormat: 'json_object' } : { responseFormat: 'json_object' };
   let lastErr;
   let lastRaw;
-  for (let retry = 0; retry <= (allowSurgicalPatch ? 1 : 0); retry++) {
+  for (let retry = 0; retry <= (allowSurgicalPatch || orchestration ? 1 : 0); retry++) {
     const lastWasTruncated = lastErr?.code === 'OUTPUT_TRUNCATED' || lastErr?.diagnostic?.code === 'OUTPUT_TRUNCATED';
     const attemptReq = retry === 0
       ? request

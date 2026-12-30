@@ -73,6 +73,7 @@ export function publicInput({ roles, entities, commands, queries }, sources, lab
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const identifier = id => typeof id === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/u.test(id);
 const denials = ['TYPE','ROLE','TARGET','GUARD','INVARIANT','ENSURES'];
+const queryDenials = ['TYPE','ROLE'];
 const statusOf = code => code==='TYPE' ? 'invalid' : 'denied';
 const nonempty = a => Array.isArray(a) && a.length>0;
 const fieldsFor = (input,id) => [...(input.entities.find(e=>e.id===id)?.fields ?? []),...systemFields];
@@ -120,8 +121,12 @@ function expand(step,actors,path,add,unresolvedActor) {
     add(`${path}.expect`,'只给 id、rows、reject 之一，不混写其他键。');
   } else if (keys[0]==='reject') {
     const code=result.reject;
-    if (!denials.includes(code)) add(`${path}.expect.reject`,`拒绝原因限 ${denials.join('、')}。`);
-    else step.expect={status:statusOf(code),code,ruleId:step.command ?? step.query};
+    const allowed=step.query ? queryDenials : denials;
+    if (!allowed.includes(code)) {
+      add(`${path}.expect.reject`, step.query && denials.includes(code)
+        ? `查询在 rdl-k/1 中没有 guard、target 或 invariant，拒绝原因仅限 ${queryDenials.join('、')}；若角色有权调用但因行级或条件过滤看不到任何记录，必须断言 {"rows":[]}。`
+        : `拒绝原因限 ${allowed.join('、')}。`);
+    } else step.expect={status:statusOf(code),code,ruleId:step.command ?? step.query};
   } else step.expect={status:'ok',...result};
 }
 
@@ -178,8 +183,12 @@ function checkResult(step,op,input,path,add,publicFields,sampleText) {
   if (!record(expect)) return add(path,'每一步都须提供精确的 expect 对象。');
   const {status,rows,id,code,ruleId}=expect;
   if (status!=='ok') {
-    if (!denials.includes(code) || !ruleId || Object.keys(expect).length!==3) add(path,'拒绝必须精确指定原因，不能附加成功结果或省略字段。');
-    else if (status!==statusOf(code)) add(`${path}.status`,`${code} 对应 ${statusOf(code)}。TYPE 只对应 invalid，其他拒绝对应 denied。新格式只写 reject。`);
+    const allowed=query ? queryDenials : denials;
+    if (!allowed.includes(code) || !ruleId || Object.keys(expect).length!==3) {
+      add(path, query && denials.includes(code)
+        ? `查询只能返回 ${queryDenials.join('、')}；行级或条件过滤看不到记录时必须断言空 rows。`
+        : '拒绝必须精确指定原因，不能附加成功结果或省略字段。');
+    } else if (status!==statusOf(code)) add(`${path}.status`,`${code} 对应 ${statusOf(code)}。TYPE 只对应 invalid，其他拒绝对应 denied。新格式只写 reject。`);
   } else if (query) {
     if (!Array.isArray(rows) || Object.keys(expect).length!==2) return add(path,'成功查询必须精确给出 rows 数组。');
     let fields=fieldsFor(input,op.entity);
@@ -262,7 +271,8 @@ function coverage(value,input,detailed) {
         }
         const snapshot=detailed && record(expect) && Object.hasOwn(expect,'hiddenIds');
         const rows=Array.isArray(expect?.rows) ? expect.rows : undefined;
-        const kind=denied && !snapshot ? '拒绝' : rows && (rows.length?'可见':'空');
+        const impossibleQueryDenial = denied && !snapshot && !queryDenials.includes(code);
+        const kind=impossibleQueryDenial ? undefined : denied && !snapshot ? '拒绝' : rows && (rows.length?'可见':'空');
         track(!snapshot && step.id!==undefined,step.id,kind);
         // Preserve every identifiable assertion even when another property of
         // the same compact step needs correction. Duplicate ids have one meaning.
@@ -1372,8 +1382,9 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
   const hasHistory = Boolean(orchestration && previous?.contract && !archivedScenarioActorInstruction);
   const controls = hasHistory ? priorScenarioControls(previous.contract) : [];
   const evolution = hasHistory ? publicInterfaceEvolution(publicInput(previous.contract, sources, previous.labels), input) : null;
-  const controlGuidance = hasHistory ? `先仅按时间排列的原话和实答确定明确的业务结果、拒绝、角色和生效范围，再将这些义务映射到当前公开接口的可行调用；不要凭候选实现、旧自测或实测结果决定预期。多个接口组合可能达到同一结果，原话没有要求拆分或排序时允许一次调用合并业务动作，不强制继承旧调用作为新流程前置步骤；原话明确要求分步、先后或不同人员时必须逐项核验，并验证缺少必要步骤仍被拒绝。保留用户要求的每个中间结果、拒绝和受影响历史记录，不能为了可调用而删除义务。
-interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目标和查询字段，unchanged 只表示公开签名未变，不证明业务用途或授权未变；结合原话、实答和稳定用途定位调用。previousControls 是旧版合成初态和调用，不含旧预期或候选结果，只作可比身份、输入和历史办理的线索；旧调用存在不等于它是新规则的必经步骤。新旧接口不兼容时只填有依据的合成输入，无法确定则保留缺口，不能冒充真实记录或用户授权。另独立核验历史已办记录后续办理及无重复后果；对照既有进行中记录与改口后新记录时，除非原话明确要求同一人同时并存多个未结束对象，否则分别在不同场景验证或先结束既有记录再新建，切勿在已有进行中记录时要求直接并发新建第二条。` : '';
+  const controlGuidance = hasHistory ? `【重要边界】1) 查询只能返回 rows、TYPE 或 ROLE（绝无 GUARD/TARGET）；角色有权调用查询但因过滤条件看不到记录时，必须断言 {"rows":[]}。2) 对照既有进行中记录与改口后新记录时，除非原话明确要求同一人同时并存多个未结束对象，否则必须分别在不同场景验证，或先完成/结束既有记录再新建，严禁在已有进行中记录未结束时要求同一人直接并发创建第二条并断言成功。
+先仅按时间排列的原话和实答确定明确的业务结果、拒绝、角色和生效范围，再将这些义务映射到当前公开接口的可行调用；不要凭候选实现、旧自测或实测结果决定预期。多个接口组合可能达到同一结果，原话没有要求拆分或排序时允许一次调用合并业务动作，不强制继承旧调用作为新流程前置步骤；原话明确要求分步、先后或不同人员时必须逐项核验，并验证缺少必要步骤仍被拒绝。保留用户要求的每个中间结果、拒绝和受影响历史记录，不能为了可调用而删除义务。
+interfaceEvolution 仅比较新旧公开接口的名称、输入、角色、目标和查询字段，unchanged 只表示公开签名未变，不证明业务用途或授权未变；结合原话、实答和稳定用途定位调用。previousControls 是旧版合成初态和调用，不含旧预期或候选结果，只作可比身份、输入和历史办理的线索；旧调用存在不等于它是新规则的必经步骤。新旧接口不兼容时只填有依据的合成输入，无法确定则保留缺口，不能冒充真实记录或用户授权。另独立核验历史已办记录后续办理及无重复后果。` : '';
   let combinedGuidance = [incrementalGuidance, controlGuidance, tpVerificationGuidance].filter(Boolean).join('\n');
   let requestInput = hasHistory ? { ...input, interfaceEvolution:evolution, ...(controls.length && {previousControls:controls}) } : input;
   save(dir, 'expectation-input.json', requestInput);

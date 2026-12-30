@@ -680,3 +680,50 @@ test('Migration backfill default guidance and verifier non-concurrency guard sta
   assert.match(changePreservationGuidance, /严禁把仅适用于新记录的值写成字段 default/u);
   assert.match(changePreservationGuidance, /scenarios\[\]\.initial.*default \?\? null/u);
 });
+
+test('verifyExpectations rejects impossible GUARD on query during parse and allows retry correction to empty rows', async t => {
+  const contract = example();
+  const dir = dirname(tempFile(t));
+  let calls = 0;
+  let retryPrompt = '';
+  const result = await verifyExpectations({
+    dir,
+    candidate: { contract, extern: {} },
+    sources: contract.sources,
+    revise: async () => ({ error: 'UNEXPECTED_REVISE' }),
+    ask: async (_stage, prompt) => {
+      calls++;
+      if (calls === 1) {
+        return JSON.stringify({
+          actors: { a: { roles: ['member'] }, b: { roles: ['member'] } },
+          scenarios: [{
+            id: 'filter_visibility',
+            sources: ['s1'],
+            steps: [
+              { actor: 'a', command: 'create', input: { qty: 2 }, expect: { id: 1 } },
+              { actor: 'a', query: 'own', expect: { rows: [{ _id: 1, _rev: 1, _createdAt: '2026-01-01T00:00:00.000Z', _createdBy: 'a', qty: 2, active: true }] } },
+              { actor: 'b', query: 'own', expect: { reject: 'GUARD' } },
+            ],
+          }],
+        });
+      }
+      retryPrompt = prompt;
+      return JSON.stringify({
+        actors: { a: { roles: ['member'] }, b: { roles: ['member'] } },
+        scenarios: [{
+          id: 'filter_visibility',
+          sources: ['s1'],
+          steps: [
+            { actor: 'a', command: 'create', input: { qty: 2 }, expect: { id: 1 } },
+            { actor: 'a', query: 'own', expect: { rows: [{ _id: 1, _rev: 1, _createdAt: '2026-01-01T00:00:00.000Z', _createdBy: 'a', qty: 2, active: true }] } },
+            { actor: 'b', query: 'own', expect: { rows: [] } },
+          ],
+        }],
+      });
+    },
+  });
+  assert.equal(calls, 2);
+  assert.match(retryPrompt, /查询在 rdl-k\/1 中没有 guard/u);
+  assert.equal(result.verification.aligned, true);
+  assert.deepEqual(result.verification.passedIds, ['filter_visibility']);
+});

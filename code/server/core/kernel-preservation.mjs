@@ -633,6 +633,50 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       return { expected:{...step.expect, rows}, proof };
     }
   }
+  function exprOnlyRolesAndLiterals(expr) {
+    if (expr === null || typeof expr === 'string' || typeof expr === 'boolean' || Number.isSafeInteger(expr)) return true;
+    if (!Array.isArray(expr) || typeof expr[0] !== 'string') return false;
+    const [op, ...args] = expr;
+    if (op === 'actor.hasRole') return true;
+    if (['input', 'now', 'row', 'actor.id', 'actor.attr', 'count', 'exists', 'sum'].includes(op)) return false;
+    return args.every(exprOnlyRolesAndLiterals);
+  }
+  function isWriterActorExpr(expr) {
+    return Array.isArray(expr) && expr.length === 1 && expr[0] === 'actor.id';
+  }
+  function inputIndependentVisibility(queryDef, writerCmd, contract) {
+    if (!queryDef || queryDef.impl || !writerCmd || writerCmd.impl) return false;
+    const insertEffect = writerCmd.effects?.length === 1 && writerCmd.effects[0]?.op === 'insert' &&
+      writerCmd.effects[0]?.entity === queryDef.entity ? writerCmd.effects[0] : null;
+    if (!insertEffect) return false;
+    const entity = contract.entities.find(e => e.id === queryDef.entity);
+    if (!entity) return false;
+    const isWriterField = field => field === '_createdBy' || isWriterActorExpr(insertEffect.set?.[field]);
+    const isRowWriterRef = node => Array.isArray(node) && node.length === 2 && node[0] === 'row' && isWriterField(node[1]);
+    const isActorIdRef = node => Array.isArray(node) && node.length === 1 && node[0] === 'actor.id';
+    function checkWhere(expr) {
+      if (expr === null || typeof expr === 'string' || typeof expr === 'boolean' || Number.isSafeInteger(expr)) return true;
+      if (!Array.isArray(expr) || typeof expr[0] !== 'string') return false;
+      const [op, ...args] = expr;
+      if (op === 'actor.hasRole') return true;
+      if ((op === 'eq' || op === 'ne') && args.length === 2 &&
+          ((isRowWriterRef(args[0]) && isActorIdRef(args[1])) || (isActorIdRef(args[0]) && isRowWriterRef(args[1])))) {
+        return true;
+      }
+      if (op === 'row') {
+        if (args.length !== 1) return false;
+        const field = args[0];
+        if (['_id', '_rev', '_createdAt', '_createdBy'].includes(field)) return false;
+        const schema = entity.fields.find(f => f.id === field);
+        if (!schema) return false;
+        const written = Object.hasOwn(insertEffect.set ?? {}, field) ? insertEffect.set[field] : (schema.default ?? null);
+        return exprOnlyRolesAndLiterals(written);
+      }
+      if (['input', 'now', 'actor.id', 'actor.attr', 'count', 'exists', 'sum'].includes(op)) return false;
+      return args.every(checkWhere);
+    }
+    return checkWhere(queryDef.where ?? true);
+  }
   function rowWriteProvenance(scenario, stepIndex, entity, rowId, readerActor, contract) {
     if ((scenario.initial?.[entity] ?? []).some(r => r._id === rowId)) return { kind: 'initial' };
     let origin = null;
@@ -666,6 +710,8 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       if (!item.key.startsWith('queries.')) return false;
       const qDef = after.contract.queries.find(q => `queries.${q.id}` === item.key);
       if (!qDef || qDef.entity !== entity) return false;
+      const writerCmd = after.contract.commands.find(c => c.id === prov.command);
+      if (!inputIndependentVisibility(qDef, writerCmd, after.contract)) return false;
       if (item.actual?.status !== 'ok' || !Array.isArray(item.actual.rows) ||
           item.expected?.status !== 'ok' || !Array.isArray(item.expected.rows)) return false;
       const ctx = evidenceContexts.get(item);
@@ -700,6 +746,8 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       const prov = rowWriteProvenance(scenario, index, queryDef.entity, hid, step.actor, after.contract);
       // Pre-existing (initial) rows and post-creation modified rows fail closed here so legacy records are never silently dropped.
       if (!prov || prov.kind !== 'created') return null;
+      const writerCmd = after.contract.commands.find(c => c.id === prov.command);
+      if (!inputIndependentVisibility(queryDef, writerCmd, after.contract)) return null;
       const proof = findHidingEvidence(queryDef.entity, prov, stepRoles, keyOf(step), step.input ?? {});
       if (!proof) return null;
       matchedProof ??= proof;
@@ -715,6 +763,9 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
     if (!Number.isSafeInteger(targetId) || targetId < 1) return null;
     const prov = rowWriteProvenance(scenario, index, cmd.target.entity, targetId, step.actor, after.contract);
     if (!prov || prov.kind !== 'created') return null;
+    const writerCmd = after.contract.commands.find(c => c.id === prov.command);
+    const readerQueries = after.contract.queries.filter(q => q.entity === cmd.target.entity && hasRole(stepRoles, q.roles));
+    if (!readerQueries.length || !readerQueries.every(q => inputIndependentVisibility(q, writerCmd, after.contract))) return null;
     const directProof = evidence.find(item => {
       if (item.anchor || item.key !== keyOf(step) || !isDeepStrictEqual(item.roles, stepRoles)) return false;
       if (item.actual?.status !== 'denied' || item.actual?.code !== 'GUARD' ||

@@ -1094,4 +1094,23 @@ test('narrowed historical read accepts provenance-verified peer hiding while rej
   dropsLegacyDel.entities[0].fields.find(f => f.id === 'approved').default = false;
   assert.throws(() => preserveBusiness({ contract: legacyDeniedBefore }, { contract: dropsLegacyDel, verification }, { originals: [words] }),
     error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 1);
+
+  // 6) Negative D: input-dependent hiding (threshold on input.qty) MUST NOT fire narrowedHistoricalRead across different inputs!
+  const inputDependentAfter = structuredClone(after);
+  inputDependentAfter.commands[0].effects[0].set.approved = ['lte', ['input', 'qty'], 10];
+  const thresholdWitness = {
+    id: 'peerHiddenOverThreshold', sources: ['s2'],
+    steps: [
+      { actor: m1, command: 'create', input: { qty: 15 }, expect: { status: 'ok', id: 1 } },
+      { actor: m2, query: 'allItems', input: {}, expect: { status: 'ok', rows: [] } },
+    ],
+  };
+  const thresholdVerification = {
+    ...verification,
+    scenarios: [thresholdWitness],
+    passedIds: ['peerHiddenOverThreshold'],
+  };
+  assert.equal(replay(testContract(inputDependentAfter, thresholdVerification)).passed, true);
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: inputDependentAfter, verification: thresholdVerification }, { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 3);
 });

@@ -6,6 +6,7 @@ import { replay, testContract } from '../../kernel/runtime/replay.mjs';
 import { digest } from '../../kernel/runtime/storage.mjs';
 import { applyOutcomeAnchor } from '../../kernel/gen/expectation-outcome-anchor.mjs';
 import { readRoleContinuity, roleContinuityGaps } from '../../kernel/gen/role-continuity.mjs';
+import { verifyCommandCheckpointBinding } from '../../kernel/gen/preservation-command-checkpoints.mjs';
 import { adaptPreservationInputs } from './kernel-preservation-inputs.mjs';
 
 const operation = step => step.command ?? step.query;
@@ -398,7 +399,7 @@ function hasObservableChange(rule, evidence) {
 
 // The independent pass reads the current user sources and public signatures.
 // A citation added by the rule author cannot by itself excuse a regression.
-export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set(), authorizedRemovals = new Set() }) {
+export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set(), authorizedRemovals = new Set(), commandCheckpoints = false }) {
   const verification = structuredClone(after.verification);
   const scope = diffRules(before, after);
   const readScopes = readScopeChanges(scope, after.contract);
@@ -1514,6 +1515,27 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
         continue;
       }
       blocked(scenario.id, undefined, usesRemovedRole ? 'ROLE_REMOVED' : usesReplacedQuery ? 'QUERY_REMOVED' : 'PRIOR_OBSERVE_FAILED');
+    }
+    // The host enables this only after an independent review. Reconstruct the
+    // whole historical scene and its states, not merely the failing operation.
+    // Roles, queries and projected historical fields stay on the normal path.
+    const checkpoint = commandCheckpoints && verification.preservationCommandCheckpoints?.find(item =>
+      isDeepStrictEqual(item.receipt?.scenario, scenario) && isDeepStrictEqual(item.sources, sources));
+    if (checkpoint) {
+      if (!isDeepStrictEqual(before.contract.roles, after.contract.roles) ||
+          !isDeepStrictEqual(before.contract.queries, after.contract.queries) ||
+          Object.values(ignoredFields).some(fields => fields?.length)) {
+        blocked(scenario.id, undefined, 'CHECKPOINT_UNSUPPORTED_SCOPE');
+      }
+      const proof = verifyCommandCheckpointBinding({ previous:before, candidate:after, scenario, sources, originals,
+        beforeExtern, afterExtern });
+      if (proof.changed) {
+        held += proof.held;
+        for (const saved of checkpoint.receipt.checkpoints.filter(item => item.probe)) {
+          replaced.push({ scenario:scenario.id, step:saved.step, by:'independent-checkpoint' });
+        }
+        continue;
+      }
     }
     const narrowed = adaptPreservationInputs({ before:before.contract, after:after.contract, scenario, sources,
       verification, originals, beforeExtern, afterExtern,

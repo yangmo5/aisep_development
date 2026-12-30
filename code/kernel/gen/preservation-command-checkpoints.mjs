@@ -279,7 +279,11 @@ export async function recoverCommandCheckpoints({ previous, candidate, originals
   const prepared = history.map(({ scenario, sources }) => prepareCommandCheckpoints({
     before: previous.contract, after: candidate.contract, scenario, sources, now: verification.now, beforeExtern, afterExtern,
   }));
-  const receipts = await reviewCommandCheckpointBatch(prepared, { ask, sources: verification.sources, originals });
+  // Only actual current-turn statements and answers are trusted here. Other
+  // entries in a generated plan can be stale or model-authored and must not
+  // influence the independent decision about the newly rejected operation.
+  const reviewSources = verification.sources.filter(source => source.kind !== 'question' && originals.includes(source.text));
+  const receipts = await reviewCommandCheckpointBatch(prepared, { ask, sources: reviewSources, originals });
   const previousContractHash = digest(previous.contract);
   const additions = receipts.map((receipt, index) => ({ sources: structuredClone(history[index].sources), receipt,
     binding: { priorVersion: previous.number, priorRequest: previous.request, priorContractHash: previousContractHash,

@@ -39,6 +39,7 @@ import { probeRoleMigration } from './kernel-role-migration.mjs';
 import { createConversationRequests, untilStopped } from './kernel-requests.mjs';
 import { REFERENCE_CONTEXT_INSTRUCTION, resolveConversationReference } from './conversation-reference.mjs';
 import { preserveBusiness } from './kernel-preservation.mjs';
+import { checkpointHistoryAnchors, createCheckpointPreserver } from './kernel-preservation-checkpoints.mjs';
 import { beginKernelRun, readKernelRuns } from './kernel-orchestration.mjs';
 import { prepareStudioDelivery, defaultsReviewAccepted, publicAcceptance, publicExecutionEvidence, observedAcceptanceStatus, recordStudioAcceptance, writeStudioHarnessReceipt, clarifyNativeHandoff, createStudioStaging,
   sanitizeDeliveryEvidence, createDeliveryEventSink } from './kernel-delivery-evidence.mjs';
@@ -1629,6 +1630,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         throw error;
       }
     }
+    async function localAsyncStep(stage, perform, { dependsOn, artifact } = {}) {
+      const id = trace?.start({ stage, executor:'kernel', dependsOn });
+      try {
+        const value = await perform();
+        trace?.end(id, { status:'completed', artifact });
+        return { id, value };
+      } catch (error) {
+        trace?.end(id, { status:'failed', code:error.code });
+        throw error;
+      }
+    }
     try {
       if (referenceContext?.targetStatus === 'page-location-unverified' && contextInput?.source?.pageHash !== undefined) {
         const verified = await untilStopped(inspectPageReference(previous.html, contextInput.target.id), controller.signal);
@@ -1829,12 +1841,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         }
       }
       const originals=[...new Set([text,...(resume?.priorReplies ?? []),resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
-      function preserveRules(source, location) {
+      function preserveRules(source, location, commandCheckpoints = false) {
         const startedAt = new Date().toISOString();
         try {
           const result = preserveBusiness(previous,source,{ originals,
             beforeExtern:externDir(previous), afterExtern:location, trialReaders:new Set(Object.keys(actors(previous))),
-            authorizedRemovals });
+            authorizedRemovals, commandCheckpoints });
           writeJsonAtomic(join(dir,'preservation.json'),result.preservation);
           trace?.ledger({ agent:'preservation-guard', kind:'preserve', status:'completed', startedAt,
             finishedAt:new Date().toISOString(), summary:`held=${result.preservation.held}, replaced=${result.preservation.replaced.length}` });
@@ -1849,11 +1861,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
       }
+      const checkpointPreserve = previous && createCheckpointPreserver({ previous, originals, ask,
+        ...checkpointHistoryAnchors({ filename:file, turns:() => state.turns }),
+        beforeExtern:externDir(previous), checkCurrent:checkTurnBase, preserve:preserveRules,
+        // Reserve at most the first remaining correction round. Draft chains
+        // cannot supply an adopted SQLite anchor and therefore cannot review.
+        mayReview:source => !draft && (source.peerFixes ?? 0) === 0 });
       function preserveChecked(source) {
         checkTurnBase();
         // Returning to the adopted rules restores their original evidence.
         if (!checkedRules(source) || !diffRules(current,source).length) return;
-        return preserveRules(source,source.externDir);
+        return checkpointPreserve(source,source.externDir);
       }
       function roleMigrationEvidence(source) {
         checkTurnBase();
@@ -2095,7 +2113,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           let protectedChange = generated.preservation;
           if (!protectedChange && diffRules(current,source).length) {
             try {
-              const step = localStep('preserve', () => preserveRules(source,location), {artifact:'preservation.json'});
+              const step = await localAsyncStep('preserve', () => checkpointPreserve(source,location), {artifact:'preservation.json'});
               protectedChange = step.value;
               preservation = step.id;
             } catch (error) {
@@ -2113,7 +2131,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
                   preservation:rejected,ledger,lane,totalPeerFixes:generated.peerFixes ?? 0,maxFixRounds:1,
                   execution,checked:source,dir,initial:source,sources:source.verification.sources,previous,
                   orchestration:{
-                    preserve:candidate=>{checkTurnBase(); return preserveRules(candidate,location);},
+                    preserve:candidate=>{checkTurnBase(); return checkpointPreserve(candidate,location);},
                     roleMigrationEvidence,
                     checkRoleMigrationEvidence:checkTurnBase,
                   },

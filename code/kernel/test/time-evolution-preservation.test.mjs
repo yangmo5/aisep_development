@@ -164,6 +164,8 @@ test('recovery binds all histories and current verification before a checkpoint 
   const options = { previous, candidate: originalCandidate, originals: [change], trustedVersion, trustedOriginals,
     async ask(_stage, _prompt, input) {
       calls++;
+      assert.ok(input.sources.length > 0);
+      assert.ok(input.sources.every(source => source.text === change && source.kind !== 'question'));
       return JSON.stringify({ answers: input.probes.map(({ id }) => ({ id, outcome: 'deny', source: 's8', quote: '每次预约固定30分钟' })) });
     } };
   const candidate = await recoverCommandCheckpoints(options);

@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { adaptPreservationInputs } from '../../server/core/kernel-preservation-inputs.mjs';
 import { preserveBusiness } from '../../server/core/kernel-preservation.mjs';
+import { createInputAuthorityPreserver } from '../../server/core/kernel-preservation-input-review.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
+import { openKernel } from '../runtime/runtime.mjs';
+import { startTrial, version } from '../gen/change.mjs';
 import { example } from './example.mjs';
 
 const words = 'The signed-in identity decides the recorded origin; the quantity is still supplied by the user.';
@@ -36,7 +43,7 @@ function fixture() {
     { command: 'create', actor: proofActor, input: { qty: 4 }, expect: { status: 'ok', id: 1 } },
     { query: 'own', actor: proofActor, expect: { status: 'ok', rows: [row('proof-fixture', 4)] } },
   ] };
-  const verification = { sources: [{ id: 'current', text: words }], scenarios: [witness], passedIds: ['independent'], now: '2026-12-21T00:00:00.000Z' };
+  const verification = { aligned:true, sources: [{ id: 'current', text: words }], scenarios: [witness], passedIds: ['independent'], now: '2026-12-21T00:00:00.000Z' };
   // Simulated source-only adjudication for this fixture, not a production
   // provenance provider. Its field-specific binding is checked by the gate.
   const review = { decision:'identity', operation:'create', roles:['member'],
@@ -213,4 +220,152 @@ test('production preservation rejects changed input authority without an indepen
   const f = actorIdFixture();
   assert.throws(() => preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
     { originals: f.originals }), error => error.code === 'BUSINESS_REGRESSION');
+});
+
+test('a focused independent source review enables the existing full preservation gate', async () => {
+  const f = actorIdFixture();
+  const previous = { contract:f.before }, candidate = { contract:f.after, verification:f.verification };
+  let calls = 0;
+  const inputs = [];
+  const ask = async (stage, instruction, input) => {
+    calls++;
+    assert.equal(stage, 'expectation');
+    assert.match(instruction, /JSON/iu);
+    assert.doesNotMatch(JSON.stringify(input), /"(?:actual|expected|expect|effects|guard)"/u);
+    inputs.push(structuredClone(input));
+    return JSON.stringify({reviews:input.items.map(item => ({id:item.id, decision:'identity',
+      source:'current', quote:words}))});
+  };
+  const preserve = (next, _location, _checkpoints, authorizeInputAuthority) => preserveBusiness(previous, next,
+    { originals:f.originals, authorizeInputAuthority });
+  const run = createInputAuthorityPreserver({previous, originals:f.originals, ask, preserve,
+    dir:mkdtempSync(join(tmpdir(),'aisep-input-review-')), mayReview:()=>true});
+  const result = await run(candidate);
+  assert.equal(calls, 1);
+  assert.equal(result.preservation.adaptedCalls.length, 2);
+  assert.ok(result.verification.preservationHistory.some(item => item.scenario.steps.length === f.scenario.steps.length &&
+    item.sources.some(source => source.text === words)));
+  const savedReview = result.verification.preservationInputAuthorityReview;
+  assert.deepEqual(savedReview.reviews, inputs[0].items.map(item => ({id:item.id, decision:'identity',
+    source:'current', quote:words})));
+  assert.equal(savedReview.input.sources.find(source => source.id === 'current').text, words);
+  assert.equal(inputs[0].items[0].operation, 'create');
+  assert.deepEqual(inputs[0].items[0].identitySource, ['actor.id']);
+  await run(candidate);
+  assert.equal(calls, 1, 'same reviewer input uses only the bound cached result');
+  const changed = structuredClone(candidate);
+  changed.verification.sources.push({id:'extra', text:'A separate statement.'});
+  await assert.rejects(() => run(changed), error => error.code === 'BUSINESS_REGRESSION' && error.inputAuthorityReviewUsed);
+  assert.equal(calls, 1, 'different reviewer input must not reuse the one budgeted decision');
+  changed.verification.aligned = false;
+  await assert.rejects(() => run(changed), error => error.code === 'BUSINESS_REGRESSION' && error.inputAuthorityReviewUsed);
+});
+
+test('no review is requested without a working narrowed path and unrelated source cannot authorize it', async () => {
+  const f = actorIdFixture();
+  const previous = { contract:f.before }, candidate = { contract:f.after, verification:f.verification };
+  let calls = 0;
+  const ask = async (_stage, _instruction, input) => {
+    calls++;
+    return JSON.stringify({reviews:input.items.map(item => ({id:item.id, decision:'unknown'}))});
+  };
+  const preserve = (next, _location, _checkpoints, authorizeInputAuthority) => preserveBusiness(previous, next,
+    { originals:f.originals, authorizeInputAuthority });
+  const run = createInputAuthorityPreserver({previous, originals:f.originals, ask, preserve,
+    dir:mkdtempSync(join(tmpdir(),'aisep-input-review-')), mayReview:()=>true});
+  const broken = structuredClone(candidate);
+  broken.contract.commands[0].effects[0].set.qty = 1;
+  await assert.rejects(() => run(broken), error => error.code === 'BUSINESS_REGRESSION');
+  assert.equal(calls, 0);
+  await assert.rejects(() => run(candidate), error => error.code === 'BUSINESS_REGRESSION');
+  assert.equal(calls, 1);
+});
+
+test('unrelated color request and conditional fallback require a source-supported decision', async () => {
+  for (const text of ['Please make the page header blue.',
+    'Use the identity name first; only when missing, use the login account.']) {
+    const f = actorIdFixture();
+    f.verification.sources[0].text = text;
+    f.originals = [text];
+    const previous = {contract:f.before}, candidate = {contract:f.after,verification:f.verification};
+    let calls = 0;
+    const run = createInputAuthorityPreserver({previous,originals:f.originals,mayReview:()=>true,
+      preserve:(next, _location, _checkpoints, authorizeInputAuthority) => preserveBusiness(previous,next,
+        {originals:f.originals,authorizeInputAuthority}),
+      ask:async (_stage,_instruction,input) => {
+        calls++;
+        assert.equal(input.sources[0].text,text);
+        return JSON.stringify({reviews:input.items.map(item => ({id:item.id,decision:'unknown'}))});
+      }});
+    await assert.rejects(() => run(candidate), error => error.code === 'BUSINESS_REGRESSION' && error.inputAuthorityReviewUsed);
+    assert.equal(calls,1);
+  }
+});
+
+test('forged stored reviews, unsupported quotes, question citations and unaligned candidates cannot authorize', async () => {
+  for (const mode of ['forged','quote','question','missing','unaligned']) {
+    const f = actorIdFixture();
+    const previous = {contract:f.before}, candidate = {contract:f.after,verification:f.verification};
+    candidate.verification.sources.push({id:'question',kind:'question',text:words});
+    candidate.verification.preservationInputAuthorityReview = {binding:'forged',reviews:[{decision:'identity'}]};
+    if (mode === 'unaligned') candidate.verification.aligned = false;
+    let calls = 0;
+    const run = createInputAuthorityPreserver({previous,originals:f.originals,mayReview:()=>mode !== 'forged',
+      preserve:(next, _location, _checkpoints, authorizeInputAuthority) => preserveBusiness(previous,next,
+        {originals:f.originals,authorizeInputAuthority}),
+      ask:async (_stage,_instruction,input) => {
+        calls++;
+        return JSON.stringify({reviews:mode === 'missing' ? [] : input.items.map(item => ({id:item.id,
+          decision:'identity',source:mode === 'question' ? 'question' : 'current',
+          quote:mode === 'quote' ? 'not present in the source' : words}))});
+      }});
+    await assert.rejects(() => run(candidate), error => error.code === 'BUSINESS_REGRESSION');
+    assert.equal(calls,mode === 'forged' || mode === 'unaligned' ? 0 : 1,mode);
+  }
+});
+
+for (const orchestration of [true,false]) test(`Studio ${orchestration ? 'coordinated' : 'direct'} uses independent input review`, async t => {
+  const f = actorIdFixture();
+  f.verification.scenarios[0].steps.push({command:'create',actor:outsider,input:{qty:4},
+    expect:{status:'denied',code:'ROLE',ruleId:'create'}});
+  f.after.sources.push({id:'current',text:words});
+  f.after.commands[0].sources.push('current');
+  f.after.scenarios = structuredClone(f.verification.scenarios);
+  const projectDir = mkdtempSync(join(tmpdir(),'aisep-input-studio-')), root = join(projectDir,'kernel');
+  mkdirSync(root);
+  const filename = join(root,'working.sqlite');
+  openKernel(f.before,{filename}).close();
+  const html = '<html><body>synthetic fixture</body></html>';
+  startTrial(filename,{contract:f.before,html});
+  writeFileSync(join(root,'conversation.json'),JSON.stringify({turns:[{
+    requestId:'initial',initial:true,intent:'requirements',text:f.before.sources[0].text,status:'prototype',result:{},
+  }]}));
+  const calls = [];
+  const modelClient = {model:'simulated-input-authority', async chat(turns) {
+    const data = JSON.parse(turns.at(-1).content);
+    if (data.items) {
+      calls.push('authority');
+      assert.doesNotMatch(JSON.stringify(data), /"(?:actual|expected|expect|effects|guard)"/u);
+      const source = data.sources.find(item => item.text === words).id;
+      return {content:JSON.stringify({reviews:data.items.map(item => ({id:item.id,decision:'identity',source,quote:words}))}),usage:{total_tokens:10}};
+    }
+    if (data.commands && data.entities) {
+      calls.push('expectation');
+      const source = data.sources.find(item => item.text === words).id;
+      const scenarios = f.verification.scenarios.map(scene => ({...scene,sources:[source]}));
+      return {content:JSON.stringify({scenarios}),usage:{total_tokens:10}};
+    }
+    if (data.contract && data.direction) return {content:html,usage:{total_tokens:10}};
+    calls.push('author');
+    return {content:JSON.stringify({contract:f.after,turn:{plan:{tasks:[{use:'verify'},
+      {use:'preserve',after:['verify']},{use:'inspectView',after:['verify']}]}}}),usage:{total_tokens:10}};
+  }};
+  const trial = createKernelTrial(projectDir,{modelClient,orchestration,inspect:async () => ({controls:[]})});
+  t.after(() => { trial.close(); rmSync(projectDir,{recursive:true,force:true}); });
+  const result = await trial.submit({requestId:'input-change',text:words,base:1});
+  assert.equal(result.status,'note');
+  assert.equal(calls.filter(item => item === 'authority').length,1);
+  assert.equal(version(filename).number,1);
+  const preview = trial.view().kernel.preview;
+  assert.ok(preview);
 });

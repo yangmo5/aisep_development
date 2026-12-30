@@ -153,17 +153,19 @@ export function adaptPreservationInputs({ before, after, scenario, sources, veri
       if (!proof || (existing && !same(existing, proof.actor))) return;
       // Only a separately trusted, source-only reviewer may attest the actual
       // change of authority. A passing scenario citing an original statement
-      // does not establish that the statement concerns these fields. Production
-      // has no such reviewer connected yet, so the default is to reject.
+      // does not establish that the statement concerns these fields. Without
+      // a source-bound independent review the default is to reject.
       const request = { operation:step.command, roles:[...step.actor.roles].sort(),
         mappings:structuredClone(change.mappings), sources:verification.sources.filter(source =>
           source.kind !== 'question' && originals.includes(source.text) && proof.words.includes(source.text)) };
       const review = typeof authorizeInputAuthority === 'function'
         ? authorizeInputAuthority(structuredClone(request)) : undefined;
-      const cited = request.sources.find(source => source.id === review?.source);
+      const citations = review?.citations ?? request.mappings.map(() => ({source:review?.source, quote:review?.quote}));
       if (!review || review.decision !== 'identity' || review.operation !== request.operation ||
           !same(review.roles, request.roles) || !same(review.mappings, request.mappings) ||
-          typeof review.quote !== 'string' || !review.quote.trim() || !cited?.text.includes(review.quote)) return;
+          !Array.isArray(citations) || citations.length !== request.mappings.length || citations.some(citation =>
+            typeof citation?.quote !== 'string' || !citation.quote.trim() ||
+            !request.sources.find(source => source.id === citation.source)?.text.includes(citation.quote))) return;
       const oldId = step.actor.id, newId = proof.actor.id;
       if (scenario.steps.some(other => other.actor.id === oldId && !same(other.actor, step.actor))) return;
       if (oldId !== newId && (!canRename(before, after) || scenario.steps.some(other => other.actor.id === newId) ||

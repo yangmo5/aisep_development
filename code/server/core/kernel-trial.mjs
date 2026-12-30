@@ -40,6 +40,7 @@ import { createConversationRequests, untilStopped } from './kernel-requests.mjs'
 import { REFERENCE_CONTEXT_INSTRUCTION, resolveConversationReference } from './conversation-reference.mjs';
 import { preserveBusiness } from './kernel-preservation.mjs';
 import { checkpointHistoryAnchors, createCheckpointPreserver } from './kernel-preservation-checkpoints.mjs';
+import { createInputAuthorityPreserver } from './kernel-preservation-input-review.mjs';
 import { beginKernelRun, readKernelRuns } from './kernel-orchestration.mjs';
 import { prepareStudioDelivery, defaultsReviewAccepted, publicAcceptance, publicExecutionEvidence, observedAcceptanceStatus, recordStudioAcceptance, writeStudioHarnessReceipt, clarifyNativeHandoff, createStudioStaging,
   sanitizeDeliveryEvidence, createDeliveryEventSink } from './kernel-delivery-evidence.mjs';
@@ -1841,12 +1842,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         }
       }
       const originals=[...new Set([text,...(resume?.priorReplies ?? []),resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
-      function preserveRules(source, location, commandCheckpoints = false) {
+      function preserveRules(source, location, commandCheckpoints = false, authorizeInputAuthority) {
         const startedAt = new Date().toISOString();
         try {
           const result = preserveBusiness(previous,source,{ originals,
             beforeExtern:externDir(previous), afterExtern:location, trialReaders:new Set(Object.keys(actors(previous))),
-            authorizedRemovals, commandCheckpoints });
+            authorizedRemovals, commandCheckpoints, authorizeInputAuthority });
           writeJsonAtomic(join(dir,'preservation.json'),result.preservation);
           trace?.ledger({ agent:'preservation-guard', kind:'preserve', status:'completed', startedAt,
             finishedAt:new Date().toISOString(), summary:`held=${result.preservation.held}, replaced=${result.preservation.replaced.length}` });
@@ -1861,12 +1862,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
       }
-      const checkpointPreserve = previous && createCheckpointPreserver({ previous, originals, ask,
+      let checkpointPreserve;
+      const inputPreserve = previous && createInputAuthorityPreserver({previous,originals,ask,dir,
+        beforeExtern:externDir(previous),checkCurrent:checkTurnBase,preserve:preserveRules,
+        mayReview:source => !draft && (source.peerFixes ?? 0) === 0 && !checkpointPreserve?.reviewUsed()});
+      checkpointPreserve = previous && createCheckpointPreserver({ previous, originals, ask,
         ...checkpointHistoryAnchors({ filename:file, turns:() => state.turns }),
-        beforeExtern:externDir(previous), checkCurrent:checkTurnBase, preserve:preserveRules,
+        beforeExtern:externDir(previous), checkCurrent:checkTurnBase, preserve:inputPreserve,
         // Reserve at most the first remaining correction round. Draft chains
         // cannot supply an adopted SQLite anchor and therefore cannot review.
-        mayReview:source => !draft && (source.peerFixes ?? 0) === 0 });
+        mayReview:source => !draft && (source.peerFixes ?? 0) === 0 && !inputPreserve.reviewUsed() });
       function preserveChecked(source) {
         checkTurnBase();
         // Returning to the adopted rules restores their original evidence.
@@ -2117,7 +2122,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               protectedChange = step.value;
               preservation = step.id;
             } catch (error) {
-              if (error.code !== 'BUSINESS_REGRESSION' ||
+              if (error.inputAuthorityReviewUsed || error.code !== 'BUSINESS_REGRESSION' ||
                   !['OUTCOME_EVIDENCE_MISSING','INTERFACE_INPUT_UNVERIFIED','UNVERIFIED_ROLE'].includes(error.diagnostic?.reason)) throw error;
               // The non-coordinated verifier already has a one-round peer-fix
               // budget. Share it with this bounded independent recovery.

@@ -158,7 +158,7 @@ const identityTrace=(scenario,index)=>scenario.steps.slice(0,index).map(({comman
 // Only fixture identities may be renamed, and only when the contracts do not
 // make a named identity part of their policy. Opaque implementations cannot
 // establish that property, so they retain the exact-identity requirement.
-function identityRenamingSafe(contract) {
+export function identityRenamingSafe(contract) {
   const fields=new Set(['_createdBy',...contract.entities.flatMap(entity=>entity.fields
     .filter(field=>field.type==='actor').map(field=>field.id)),
     ...[...contract.commands,...contract.queries].flatMap(rule=>(rule.input ?? [])
@@ -399,7 +399,7 @@ function hasObservableChange(rule, evidence) {
 
 // The independent pass reads the current user sources and public signatures.
 // A citation added by the rule author cannot by itself excuse a regression.
-export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set(), authorizedRemovals = new Set(), commandCheckpoints = false }) {
+export function preserveBusiness(before, after, { originals, beforeExtern, afterExtern, trialReaders = new Set(), authorizedRemovals = new Set(), commandCheckpoints = false, authorizeInputAuthority }) {
   const verification = structuredClone(after.verification);
   const scope = diffRules(before, after);
   const readScopes = readScopeChanges(scope, after.contract);
@@ -1538,7 +1538,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       }
     }
     const narrowed = adaptPreservationInputs({ before:before.contract, after:after.contract, scenario, sources,
-      verification, originals, beforeExtern, afterExtern,
+      verification, originals, beforeExtern, afterExtern, authorizeInputAuthority,
       canRename:(old, next) => identityRenamingSafe(old) && identityRenamingSafe(next) });
     if (narrowed) {
       observed = observe(after,narrowed.scenario,sources,verification.now,afterExtern,readScopes);

@@ -37,10 +37,16 @@ function fixture() {
     { query: 'own', actor: proofActor, expect: { status: 'ok', rows: [row('proof-fixture', 4)] } },
   ] };
   const verification = { sources: [{ id: 'current', text: words }], scenarios: [witness], passedIds: ['independent'], now: '2026-12-21T00:00:00.000Z' };
-  return structuredClone({ before, after, scenario: prior, sources: before.sources, verification, originals: [words] });
+  // Simulated source-only adjudication for this fixture, not a production
+  // provenance provider. Its field-specific binding is checked by the gate.
+  const review = { decision:'identity', operation:'create', roles:['member'],
+    mappings:[{ field:'origin', entity:'item', column:'origin', value:['actor.attr', 'origin'] }],
+    source:'current', quote:words };
+  return structuredClone({ before, after, scenario: prior, sources: before.sources, verification, originals: [words], review });
 }
 
-const adapt = input => adaptPreservationInputs({ ...input, canRename: () => true });
+const adapt = input => adaptPreservationInputs({ ...input, canRename: () => true,
+  authorizeInputAuthority: () => input.review });
 
 test('replays every old call with an independently evidenced identity and retained inputs', () => {
   const f = fixture();
@@ -126,20 +132,16 @@ test('only the newly inserted decided field may take a different independently w
     { now: f.verification.now }).passed, true);
 });
 
-test('production preservation retains the adapted steps and source evidence in the next version', () => {
+test('production preservation rejects attribute changes without a separate authority review', () => {
   const f = fixture();
-  const first = preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
-    { originals: f.originals });
-  assert.equal(first.preservation.adaptedCalls.length, 2);
-  assert.ok(first.verification.preservationHistory.some(item => item.scenario.steps.length === f.scenario.steps.length &&
-    item.sources.some(source => source.text === words)));
-  assert.doesNotThrow(() => preserveBusiness({ contract: f.after, verification: first.verification },
-    { contract: structuredClone(f.after), verification: structuredClone(f.verification) }, { originals: f.originals }));
+  assert.throws(() => preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
+    { originals: f.originals }), error => error.code === 'BUSINESS_REGRESSION');
 });
 
 function actorIdFixture() {
   const f = fixture();
   f.after.commands[0].effects[0].set.origin = ['actor.id'];
+  f.review.mappings[0].value = ['actor.id'];
   for (const step of f.verification.scenarios[0].steps) step.actor = { id: 'proof-fixture', roles: ['member'] };
   f.verification.scenarios[0].steps[1].expect.rows[0].origin = 'proof-fixture';
   return f;
@@ -155,9 +157,6 @@ test('preserves an old input replaced directly by the authenticated actor id wit
   assert.deepEqual(result.scenario.steps[4].expect, { status: 'denied', code: 'ROLE', ruleId: 'create' });
   assert.equal(replay(testContract(f.after, { scenarios: [result.scenario], sources: f.sources }), undefined,
     { now: f.verification.now }).passed, true);
-  const preserved = preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
-    { originals: f.originals });
-  assert.equal(preserved.preservation.adaptedCalls.length, 2);
 });
 
 test('actor-id adaptation keeps hidden old rows and rejects unrelated changes or missing evidence', () => {
@@ -182,4 +181,36 @@ test('actor-id adaptation keeps hidden old rows and rejects unrelated changes or
     alter(changed);
     assert.equal(adapt(changed), undefined);
   }
+});
+
+test('a current source and a passing witness alone cannot authorize removed input authority', () => {
+  const f = actorIdFixture();
+  const unrelated = 'Please make the page header blue.';
+  f.verification.sources[0].text = unrelated;
+  f.originals = [unrelated];
+  assert.equal(adapt(f), undefined);
+});
+
+test('review bindings cannot be borrowed from another operation, field, role, identity or source', () => {
+  for (const alter of [
+    f => { f.review.operation = 'change'; },
+    f => { f.review.roles = ['viewer']; },
+    f => { f.review.mappings[0].field = 'qty'; },
+    f => { f.review.mappings[0].entity = 'other'; },
+    f => { f.review.mappings[0].column = 'qty'; },
+    f => { f.review.mappings[0].value = ['actor.attr', 'origin']; },
+    f => { f.review.source = 'missing'; },
+    f => { f.review.quote = 'not in source'; },
+    f => { f.review.decision = 'unknown'; },
+  ]) {
+    const f = actorIdFixture();
+    alter(f);
+    assert.equal(adapt(f), undefined);
+  }
+});
+
+test('production preservation rejects changed input authority without an independent review', () => {
+  const f = actorIdFixture();
+  assert.throws(() => preserveBusiness({ contract: f.before }, { contract: f.after, verification: f.verification },
+    { originals: f.originals }), error => error.code === 'BUSINESS_REGRESSION');
 });

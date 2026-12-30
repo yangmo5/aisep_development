@@ -112,7 +112,7 @@ function independentWitness({ verification, originals, after, scenario, step, fi
 // Only the specifically superseded fields of newly inserted rows can differ.
 // Every historical step and all rows are replayed.
 export function adaptPreservationInputs({ before, after, scenario, sources, verification, originals,
-  now = verification?.now, beforeExtern, afterExtern, canRename = () => false }) {
+  now = verification?.now, beforeExtern, afterExtern, canRename = () => false, authorizeInputAuthority }) {
   try {
     if (!before || !after || !scenario?.steps?.length || !Array.isArray(originals) || !verification?.sources ||
         !same(before.entities, after.entities) || !before.roles.length || !after.roles.length ||
@@ -151,6 +151,19 @@ export function adaptPreservationInputs({ before, after, scenario, sources, veri
         mappings: change.mappings, now, afterExtern, used:new Set([...renames.entries()]
           .filter(([id]) => id !== step.actor.id).map(([, id]) => id)) });
       if (!proof || (existing && !same(existing, proof.actor))) return;
+      // Only a separately trusted, source-only reviewer may attest the actual
+      // change of authority. A passing scenario citing an original statement
+      // does not establish that the statement concerns these fields. Production
+      // has no such reviewer connected yet, so the default is to reject.
+      const request = { operation:step.command, roles:[...step.actor.roles].sort(),
+        mappings:structuredClone(change.mappings), sources:verification.sources.filter(source =>
+          source.kind !== 'question' && originals.includes(source.text) && proof.words.includes(source.text)) };
+      const review = typeof authorizeInputAuthority === 'function'
+        ? authorizeInputAuthority(structuredClone(request)) : undefined;
+      const cited = request.sources.find(source => source.id === review?.source);
+      if (!review || review.decision !== 'identity' || review.operation !== request.operation ||
+          !same(review.roles, request.roles) || !same(review.mappings, request.mappings) ||
+          typeof review.quote !== 'string' || !review.quote.trim() || !cited?.text.includes(review.quote)) return;
       const oldId = step.actor.id, newId = proof.actor.id;
       if (scenario.steps.some(other => other.actor.id === oldId && !same(other.actor, step.actor))) return;
       if (oldId !== newId && (!canRename(before, after) || scenario.steps.some(other => other.actor.id === newId) ||

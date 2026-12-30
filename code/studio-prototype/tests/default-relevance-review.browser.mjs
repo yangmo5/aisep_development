@@ -108,3 +108,70 @@ test('a changed history digest invalidates the consent before submission', { tim
   await dialog.getByText('审阅内容已变化，本次确认已失效。请重新获取并核对。').waitFor();
   assert.equal(await page.evaluate(() => Boolean(window.submitted)), false);
 });
+
+test('native login boundary follows the selected delivery method and remains in its result', { timeout: 30000 }, async t => {
+  const { outputFiles } = await build({ stdin: {
+    contents: "import { reviewKernelExport } from './shared/studio/kernel-export.js'; window.openDeliveryReview = reviewKernelExport;",
+    resolveDir: resolve(import.meta.dirname, '../..'), sourcefile: 'entry.js', loader: 'js',
+  }, bundle: true, format: 'iife', write: false });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--disable-background-networking', '--disable-sync'] });
+  t.after(() => browser.close());
+
+  for (const available of [false, true]) {
+    const page = await browser.newPage();
+    await page.setContent('<button id="open">打开</button>');
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.evaluate(enabled => {
+      const review = { status: 'none', version: 1, hash: 'contract', digest: 'review', items: [] };
+      window.openDeliveryReview({ kernel: { current: { number: 1 }, session: 'session' }, hash: 'contract',
+        tr: zh => zh, trigger: document.querySelector('#open'), active: () => true,
+        harnesses: enabled ? [{ id: 'deepseek-harness', status: 'active' }] : [],
+        renderUnderstanding: () => document.createElement('div'),
+        requestReview: async () => ({ deliveryReview: review }),
+        confirm: async value => { window.submitted = value; return { number: 1,
+          deliveryEvidence: { acceptance: { status: 'passed' } } }; } });
+    }, available);
+    const dialog = page.getByTestId('kernel-export-review');
+    const note = dialog.getByTestId('kernel-export-native-auth-note');
+    await dialog.getByTestId('kernel-export-confirm').waitFor({ state: 'visible' });
+    if (available) {
+      assert.equal(await note.isVisible(), false);
+      await dialog.locator('details.ke-options > summary').click();
+      await dialog.locator('input[value="kernel-native"]').check();
+      assert.equal(await note.isVisible(), true);
+      await dialog.locator('input[value="deepseek-harness"]').check();
+      assert.equal(await note.isVisible(), false);
+      await dialog.locator('input[value="kernel-native"]').check();
+    }
+    assert.equal(await note.isVisible(), true);
+    assert.equal(await note.evaluate(node => node.parentElement.matches('dialog')), true);
+    assert.match(await note.innerText(), /需账号登录/u);
+    assert.match(await note.innerText(), /角色不代表匿名开放/u);
+    assert.match(await note.innerText(), /免登录访问.*不能.*验收/u);
+    await dialog.getByTestId('kernel-export-confirm').click();
+    const resultNote = dialog.getByTestId('kernel-export-native-auth-note');
+    await resultNote.waitFor({ state: 'visible' });
+    assert.match(await resultNote.innerText(), /免登录访问.*不能.*验收/u);
+    assert.match(await dialog.innerText(), /自动检查已通过.*未提供独立验收/u);
+    assert.equal((await page.evaluate(() => window.submitted)).harnessId, 'kernel-native');
+    await page.close();
+  }
+
+  const page = await browser.newPage();
+  await page.setContent('<button id="open">打开</button>');
+  await page.addScriptTag({ content: outputFiles[0].text });
+  await page.evaluate(() => {
+    window.openDeliveryReview({ kernel: { current: { number: 1 }, session: 'session' }, hash: 'contract',
+      tr: zh => zh, trigger: document.querySelector('#open'), active: () => true,
+      harnesses: [{ id: 'deepseek-harness', status: 'active' }],
+      renderUnderstanding: () => document.createElement('div'),
+      requestReview: async () => ({ deliveryReview: { status: 'none', version: 1, hash: 'contract', digest: 'review', items: [] } }),
+      confirm: async value => { window.submitted = value; return { number: 1, deliveryEvidence: { acceptance: { status: 'passed' } } }; } });
+  });
+  const dialog = page.getByTestId('kernel-export-review');
+  await dialog.getByTestId('kernel-export-confirm').click();
+  await dialog.getByText('检查结果').waitFor();
+  assert.equal(await dialog.getByTestId('kernel-export-native-auth-note').isVisible(), false);
+  assert.equal((await page.evaluate(() => window.submitted)).harnessId, 'deepseek-harness');
+});

@@ -46,6 +46,10 @@ export function reviewKernelExport({
   );
   contents.append(intro);
 
+  const reviewAuthNote = el('p', tr('本机应用需账号登录，预设角色不代表匿名开放。若需求包含免登录访问，本机应用尚不支持，不能计为已验收。',
+    'The local app requires account login; predefined roles do not grant anonymous access. Login-free access is not supported and cannot be considered accepted.'), 'ke-warning ke-native-auth');
+  reviewAuthNote.dataset.testid = 'kernel-export-native-auth-note';
+
   const reviewSection = el('section', '', 'ke-review');
   reviewSection.dataset.testid = 'kernel-export-facts';
   contents.append(reviewSection);
@@ -104,6 +108,7 @@ export function reviewKernelExport({
   function syncTrack() {
     selectedHarness = harness.radio.checked ? 'deepseek-harness' : 'kernel-native';
     config.hidden = selectedHarness !== 'deepseek-harness';
+    reviewAuthNote.hidden = selectedHarness !== 'kernel-native';
     selectedMethod.textContent = selectedHarness === 'deepseek-harness'
       ? tr('工程生成 · 可能调用模型', 'Engineering build · may use a model')
       : tr('本机应用 · 不调用模型', 'Local app · no model call');
@@ -146,7 +151,7 @@ export function reviewKernelExport({
   submit.dataset.testid = 'kernel-export-confirm';
   submit.disabled = true;
   actions.append(back, submit);
-  dialog.append(title, body, status, actions);
+  dialog.append(title, reviewAuthNote, body, status, actions);
 
   function close() {
     if (building) return;
@@ -349,7 +354,8 @@ export function reviewKernelExport({
       'Automated checks could not be completed. Review the delivery details.');
     return tr('尚无自动检查结果，请在使用前安排验收。', 'No automated check result is available. Arrange acceptance before use.');
   }
-  function showResult(result) {
+  function showResult(result, selectedMethod) {
+    reviewAuthNote.hidden = selectedMethod !== 'kernel-native';
     title.textContent = tr('应用已生成', 'App generated') + ` · V${result.number}`;
     const resultBody = el('section', '', 'ke-result');
     const outcome = el('div', '', 'ke-result-lead');
@@ -465,7 +471,7 @@ export function reviewKernelExport({
         harnessId: choice.harness, strategy: choice.strategy,
         executionMode: choice.executionMode, customPrompt: choice.customPrompt, runAcceptance: true });
       snapshot = consent = null;
-      showResult(result);
+      showResult(result, choice.harness);
     } catch (error) {
       const stale = ['STALE_BASE', 'STALE_REVIEW', 'EXPORT_DEFAULT_REVIEW_REQUIRED', 'PREVIEW_ACTIVE', 'UNIMPLEMENTED_CHANGE'].includes(error?.code);
       failReview(stale

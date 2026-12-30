@@ -11,7 +11,7 @@ node app/cli.mjs add local1 {{first}}
 node app/server.mjs
 ```
 
-默认用电脑浏览器打开 `http://127.0.0.1:4390/`，可用 `node app/server.mjs --port 4391` 更换端口。每个浏览器会话登录一个账号。换人请先退出，服务重启后重新登录。仅限本机，勿直接暴露到公网。按 Ctrl+C 停服。
+默认用电脑浏览器打开 `http://127.0.0.1:4390/`，可用 `node app/server.mjs --port 4391` 更换端口。本机应用需账号登录，预设角色不代表匿名开放。若需求包含免登录访问，本机应用尚不支持，不能计为已验收。每个浏览器会话登录一个账号。换人请先退出，服务重启后重新登录。仅限本机，勿直接暴露到公网。按 Ctrl+C 停服。
 
 ## 验收
 
@@ -19,7 +19,7 @@ node app/server.mjs
 node tests/acceptance.mjs
 ```
 
-在临时库中启动 HTTP 服务，逐场景登录、执行和比对。契约自测与 `tests/expectations.json` 中通过的独立场景分开计数，后者还会报告 `independentScenarios` 和 `independentSteps`。原版本仍有分歧时，已通过的场景照常执行，最后以 `UNRESOLVED_RULES` 和未对齐场景数 `unresolved` 提醒复核，返回非零。另查匿名访问、角色能力、退出与身份隔离。失败时进程返回非零，标准错误中的 JSON 标明场景、步骤和错误类型。通用检查没有场景编号。不会读写正式库。
+在临时库中启动 HTTP 服务，逐场景登录、执行和比对。契约自测与 `tests/expectations.json` 中通过的独立场景分开计数，后者还会报告 `independentScenarios` 和 `independentSteps`。原版本仍有分歧时，已通过的场景照常执行，最后以 `UNRESOLVED_RULES` 和未对齐场景数 `unresolved` 提醒复核，返回非零。另查未登录请求被拒绝、角色能力、退出与身份隔离。失败时进程返回非零，标准错误中的 JSON 标明场景、步骤和错误类型。通用检查没有场景编号。不会读写正式库。
 
 `release-manifest.json` 记录导出时的源码清单与内容摘要。源码与清单相符时，验收命令和启动命令分别将最近一次结果写入 `checks/`。启动成功记录的是命令当时监听成功。正式部署由实际部署流程确认。
 

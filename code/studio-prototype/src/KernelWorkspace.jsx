@@ -8,8 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { trialPeople } from './trial-people.mjs'
 import { KernelConversation } from './KernelConversation.jsx'
-import { KernelProjectUnderstanding } from './KernelProjectUnderstanding.jsx'
-import { selectTrialObservations } from './project-understanding-model.mjs'
+import { resolveTurnUnderstandingEntries, selectTrialObservations } from './project-understanding-model.mjs'
 import { WorkspaceHeader, WorkspaceRuleReturn } from './KernelNavigation.jsx'
 
 // Code-split Developer Mode panels so User Mode stays lean and fast.
@@ -154,8 +153,7 @@ export function KernelWorkspace({
   const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
   const [liveApp, setLiveApp] = useState(null)
-  const [rightMode, setRightMode] = useState('prototype')
-  const [blueprintFocus, setBlueprintFocus] = useState(null)
+  const [understandingTarget, setUnderstandingTarget] = useState(null)
   const [trialObservations, setTrialObservations] = useState([])
   const [locating, setLocating] = useState(null)
   const [previewControls, setPreviewControls] = useState(null)
@@ -231,44 +229,88 @@ export function KernelWorkspace({
     active.current = { kernel, locked, outstanding }
   }, [kernel, locked, outstanding])
   useEffect(() => {
-    setRightMode('prototype')
-    setBlueprintFocus(null)
+    setUnderstandingTarget(null)
     setReferences({})
     developerRound.current = null
   }, [p.id])
   useEffect(() => {
-    if (developer) setRightMode('prototype')
+    if (developer) setUnderstandingTarget(null)
   }, [developer])
   const liveBlueprintSpec = kernel?.preview ?? kernel?.current ?? null
-  const liveBlueprintPrevious = kernel?.preview
-    ? kernel?.current ?? null
-    : (kernel?.history?.at(-1) ?? null)
-  const historySnapshots = [...(kernel?.history ?? []), ...(kernel?.current ? [kernel.current] : [])]
-  const historyIndex = blueprintFocus?.isHistory
-    ? historySnapshots.findIndex((item) => item.request === blueprintFocus.spec?.request) : -1
-  const activeBlueprintPayload = rightMode !== 'blueprint' ? null : blueprintFocus?.isHistory
-    ? (historyIndex < 0 ? null : { spec: historySnapshots[historyIndex], previous: historySnapshots[historyIndex - 1] ?? null,
-      isPreview: false, isHistory: true })
-    : (liveBlueprintSpec ? { spec: liveBlueprintSpec, previous: liveBlueprintPrevious,
-      isPreview: Boolean(kernel?.preview), isHistory: false } : null)
+  const understandingEntries = useMemo(
+    () => resolveTurnUnderstandingEntries({ turns, kernel, zh: !en }),
+    [turns, kernel, en],
+  )
+  const activeUnderstandingEntry = useMemo(() => {
+    if (developer || !understandingTarget) return null
+    if (understandingTarget.mode === 'current') {
+      return understandingEntries.find((entry) => entry.isCurrent) ?? understandingEntries.at(-1) ?? null
+    }
+    if (understandingTarget.key) {
+      const exact = understandingEntries.find((entry) => entry.key === understandingTarget.key)
+      if (exact) return exact
+    }
+    if (understandingTarget.requestId) {
+      const byReq = understandingEntries.find((entry) => entry.requestId === understandingTarget.requestId)
+      if (byReq) return byReq
+    }
+    return understandingEntries.find((entry) => entry.isCurrent) ?? understandingEntries.at(-1) ?? null
+  }, [developer, understandingTarget, understandingEntries])
+  const activeBlueprintPayload = useMemo(() => {
+    if (!activeUnderstandingEntry) return null
+    return {
+      entryKey: activeUnderstandingEntry.key,
+      requestId: activeUnderstandingEntry.requestId,
+      spec: activeUnderstandingEntry.spec,
+      previous: activeUnderstandingEntry.previous,
+      isPreview: activeUnderstandingEntry.isPreview,
+      isHistory: activeUnderstandingEntry.isHistory,
+      isCurrent: activeUnderstandingEntry.isCurrent,
+      turnUnderstanding: activeUnderstandingEntry.turnUnderstanding,
+    }
+  }, [activeUnderstandingEntry])
   function handleOpenBlueprint(payload) {
     if (!developer) {
-      if (rightMode !== 'blueprint') overviewReturnFocus.current = document.activeElement
-      setBlueprintFocus(payload || null)
-      setRightMode('blueprint')
+      if (!understandingTarget) {
+        overviewReturnFocus.current = {
+          element: document.activeElement,
+          testId: payload?.isCurrent ? 'understanding-pill-current' : (payload?.testId ?? null),
+          requestId: payload?.requestId ?? null,
+        }
+      }
+      if (!payload || payload.isCurrent) {
+        setUnderstandingTarget({ mode: 'current', key: payload?.entryKey ?? null, requestId: payload?.requestId ?? null })
+      } else {
+        setUnderstandingTarget({ mode: 'turn', key: payload.entryKey ?? payload.requestId ?? null, requestId: payload.requestId ?? null })
+      }
     } else {
-      navigate('dsl', { requestId: payload?.spec?.request })
+      navigate('dsl', { requestId: payload?.requestId ?? payload?.spec?.request })
     }
   }
-  function handleChangeRightMode(mode) {
-    if (mode === 'blueprint') {
-      handleOpenBlueprint(null)
+  function handleSelectUnderstandingEntry(entry) {
+    if (!entry) return
+    if (entry.isCurrent) {
+      setUnderstandingTarget({ mode: 'current', key: entry.key, requestId: entry.requestId })
     } else {
-      setRightMode('prototype')
-      setBlueprintFocus(null)
-      const prior = overviewReturnFocus.current
-      requestAnimationFrame(() => { if (prior?.isConnected) prior.focus() })
+      setUnderstandingTarget({ mode: 'turn', key: entry.key, requestId: entry.requestId })
     }
+  }
+  function handleCloseBlueprint() {
+    setUnderstandingTarget(null)
+    const prior = overviewReturnFocus.current
+    overviewReturnFocus.current = null
+    requestAnimationFrame(() => {
+      if (prior?.element?.isConnected && typeof prior.element.focus === 'function') {
+        prior.element.focus({ preventScroll: true })
+        return
+      }
+      const selector = prior?.testId
+        ? `[data-testid="${prior.testId}"] button.kup-bar`
+        : prior?.requestId
+          ? `[data-request-id="${prior.requestId}"] button.kup-bar`
+          : '[data-testid="understanding-pill-current"] button.kup-bar'
+      document.querySelector(selector)?.focus({ preventScroll: true })
+    })
   }
   function handleCiteFromBlueprint(item) {
     if (!item?.quote || !item.source) return
@@ -278,14 +320,14 @@ export function KernelWorkspace({
     const removed = item.source.kind === 'history' && !(liveBlueprintSpec?.contract?.commands ?? []).some(command => command.id === item.targetId)
     const quote = removed ? `${item.quote} · ${t('当前已移除', 'removed from current version')}` : item.quote
     setReferences((items) => ({ ...items, [actor]: { ...item, quote, projectId:p.remoteId, contextReference } }))
-    setRightMode('prototype')
-    setBlueprintFocus(null)
+    setUnderstandingTarget(null)
+    overviewReturnFocus.current = null
     notify?.(t(`已引用「${item.quote}」到对话框，直接输入修改需求即可。`, `Cited "${item.quote}" in chat.`))
     setTimeout(() => inputRef?.current?.focus?.(), 20)
   }
   async function handleRevokeDefaultFromOverview(id) {
     if (!model.revokeDefault || busy) return
-    handleChangeRightMode('prototype')
+    handleCloseBlueprint()
     const result = await model.revokeDefault(id, owner)
     if (result?.ok) notify?.(t('已提出关闭请求，请核对预览后决定是否采用。', 'Close requested. Review the preview before applying it.'))
     else if (result?.turn?.status === 'blocked') {
@@ -782,7 +824,7 @@ export function KernelWorkspace({
             : t('原型会出现在这里', 'Your prototype will appear here')
   return (
     <>
-      <section className="chat-panel" inert={!developer && !!activeBlueprintPayload}>
+      <section className="chat-panel">
         {header}
         <KernelConversation
           {...{
@@ -810,13 +852,27 @@ export function KernelWorkspace({
             onChangeSettings,
             providers,
             onOpenSettings,
+            understandingEntries,
+            activeBlueprintPayload,
+            liveBlueprintSpec,
+            understandingObservations: activeBlueprintPayload
+              ? selectTrialObservations({
+                observations: trialObservations,
+                scope: observationScope(p.remoteId, kernel),
+                actor,
+                isHistory: activeBlueprintPayload.isHistory || activeBlueprintPayload.spec?.request !== liveBlueprintSpec?.request,
+              })
+              : [],
             onOpenBlueprint: developer ? undefined : handleOpenBlueprint,
-            activeBlueprintSpec: activeBlueprintPayload?.spec ?? null,
+            onCloseBlueprint: handleCloseBlueprint,
+            onSelectUnderstandingEntry: handleSelectUnderstandingEntry,
+            onCiteFromBlueprint: handleCiteFromBlueprint,
+            onRevokeDefaultFromOverview: model.revokeDefault ? handleRevokeDefaultFromOverview : undefined,
           }}
         />
         {split}
       </section>
-      <main className="stage k-stage" inert={!developer && !!activeBlueprintPayload}>
+      <main className="stage k-stage">
         <div className={'kw-workspace' + (developer ? ' kw-developer' : ' kw-user-canvas')}>
           <WorkspaceHeader
             {...{
@@ -834,8 +890,6 @@ export function KernelWorkspace({
               locked,
               liveApp,
               projectId: p.remoteId, deliveryRevision: delivery.revision,
-              rightMode,
-              onChangeRightMode: handleChangeRightMode,
               trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture,
                 onOpenTrialWindow: () => {
                   const url = new URL(location.pathname, location.origin)
@@ -946,24 +1000,6 @@ export function KernelWorkspace({
           )}
         </div>
       </main>
-      {!developer && activeBlueprintPayload && <KernelProjectUnderstanding
-        {...activeBlueprintPayload}
-        projectTitle={p.title}
-        comparisonSpec={activeBlueprintPayload.isHistory ? liveBlueprintSpec : null}
-        comparisonIsPreview={Boolean(kernel?.preview)}
-        pending={!activeBlueprintPayload.isHistory ? (kernel?.unimplemented ?? []) : []}
-        aiDefaults={activeBlueprintPayload.spec?.aiDefaults ?? (!activeBlueprintPayload.isHistory ? kernel?.visualModel?.aiDefaults : null) ?? []}
-        onRevokeDefault={model.revokeDefault ? handleRevokeDefaultFromOverview : undefined}
-        busy={busy}
-        observations={selectTrialObservations({ observations: trialObservations,
-          scope: observationScope(p.remoteId, kernel), actor,
-          isHistory: activeBlueprintPayload.isHistory || activeBlueprintPayload.spec?.request !== liveBlueprintSpec?.request })}
-        reference={!referenceStale && reference?.kind !== 'blueprint' ? reference : null}
-        onClose={() => handleChangeRightMode('prototype')}
-        onCite={handleCiteFromBlueprint}
-        t={t}
-        en={en}
-      />}
     </>
   )
 }

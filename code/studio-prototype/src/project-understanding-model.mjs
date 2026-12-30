@@ -560,9 +560,233 @@ function hasUnrepresentedCommandChange(change, spec, previous, stories, zh) {
   return false
 }
 
-export function buildProjectUnderstanding({ spec: input, previous: prior, zh = true, isPreview = false, isHistory = false } = {}) {
+function deriveTurnTopic(turn, spec, zh) {
+  const saved = turn?.understanding?.topic
+  if (typeof saved === 'string' && saved.trim()) return saved.trim()
+  const raw = turn?.result?.title || spec?.presentation?.brandTitle || spec?.design?.title || turn?.text || ''
+  const cleaned = String(raw).replace(/\s+/gu, ' ').trim()
+    .replace(/^(?:我想做一个|想做一个|帮我做一个|做一个|我想做|帮我做|请帮我|请|现在|把)/u, '')
+    .replace(/[。！？.!?]+$/u, '')
+    .trim()
+  if (!cleaned) return zh ? '需求讨论' : 'Discussion'
+  return cleaned.length > 26 ? `${cleaned.slice(0, 25)}…` : cleaned
+}
+
+function synthesizeTurnUnderstanding(turn, spec, { isPreview = false, isCurrent = false, zh = true } = {}) {
+  const base = turn?.understanding && typeof turn.understanding === 'object' ? turn.understanding : null
+  const questions = base?.openQuestions
+    ?? (turn?.result?.intake?.questions || turn?.result?.clarification?.questions || [])
+      .filter((q) => q && typeof q.text === 'string' && q.text.trim())
+      .map((q) => ({ id: q.id, text: q.text.trim(), ...(q.optional === true && { optional: true }) }))
+  const facts = Array.isArray(base?.facts) && base.facts.length
+    ? base.facts
+    : [
+      ...(typeof turn?.text === 'string' && turn.text.trim() ? [turn.text.trim()] : []),
+      ...(Array.isArray(turn?.answers) ? turn.answers.map((a) => a?.text?.trim()).filter(Boolean) : []),
+    ]
+  const phase = base?.phase ?? (
+    turn?.status === 'clarification' || turn?.status === 'plan_pending'
+      ? 'discussion'
+      : turn?.status === 'blocked'
+        ? 'blocked'
+        : isPreview
+          ? (spec?.presentationOnly ? 'appearance_preview' : 'preview')
+          : turn?.status === 'answered'
+            ? 'discussion'
+            : spec
+              ? (isCurrent ? 'adopted' : 'adopted')
+              : 'discussion'
+  )
+  const summary = base?.summary || (typeof turn?.result?.message === 'string' ? turn.result.message.trim().slice(0, 360) : '')
+  const proposedChanges = Array.isArray(base?.proposedChanges) ? base.proposedChanges : []
+  const version = base?.version ?? spec?.number ?? null
+  const baseVersion = base?.baseVersion ?? spec?.number ?? null
+  return {
+    requestId: turn?.requestId ?? null,
+    baseVersion,
+    version,
+    phase,
+    topic: deriveTurnTopic(turn, spec, zh),
+    summary,
+    facts,
+    openQuestions: questions,
+    proposedChanges,
+    hasSpec: Boolean(spec?.contract),
+    missingEvidence: Boolean(!base && !spec?.contract && !facts.length && !questions.length && !summary),
+  }
+}
+
+/**
+ * Resolve one canonical project-understanding entry per AISEP turn (plus a
+ * fallback entry only when a seeded project has a working spec with 0 turns).
+ * Guarantees at most one pill per turn and exactly one `understanding-pill-current`.
+ */
+export function resolveTurnUnderstandingEntries({ turns = [], kernel = null, zh = true } = {}) {
+  const safeTurns = Array.isArray(turns) ? turns : []
+  const activeSpec = kernel?.preview ?? kernel?.current ?? null
+  const isPreviewActive = Boolean(kernel?.preview)
+  const historyList = Array.isArray(kernel?.history) ? kernel.history : []
+  const comparing = Boolean(kernel?.preview && !kernel.preview.presentationOnly)
+  const orderedHistory = comparing ? [...historyList, kernel?.current].filter(Boolean) : historyList
+  const allSpecs = [...orderedHistory, ...(activeSpec ? [activeSpec] : [])]
+  const specByRequest = new Map()
+  const prevByRequest = new Map()
+  const matchedSpecRequests = new Set()
+  orderedHistory.forEach((item, idx) => {
+    if (item?.request) {
+      specByRequest.set(item.request, item)
+      prevByRequest.set(item.request, idx > 0 ? orderedHistory[idx - 1] : null)
+      if (safeTurns.some((t) => t?.requestId === item.request)) matchedSpecRequests.add(item.request)
+    }
+  })
+  // Legacy / seeded fixtures may store V1 with a generic request id (e.g. 'initial' or null)
+  // while conversation.json's opening turn uses a different requestId.
+  if (orderedHistory.length > 0 && safeTurns.length > 0) {
+    const firstHist = orderedHistory[0]
+    if (!firstHist.request || !matchedSpecRequests.has(firstHist.request)) {
+      const openingTurn = safeTurns.find((t) => t?.initial) || safeTurns.find((t) => t && t.status !== 'blocked')
+      if (openingTurn?.requestId && !specByRequest.has(openingTurn.requestId)) {
+        specByRequest.set(openingTurn.requestId, firstHist)
+        prevByRequest.set(openingTurn.requestId, null)
+      }
+    }
+  }
+  if (activeSpec?.request) {
+    specByRequest.set(activeSpec.request, activeSpec)
+    prevByRequest.set(activeSpec.request, isPreviewActive ? (kernel?.current ?? null) : (historyList.at(-1) ?? null))
+  }
+  const specByVersion = new Map(allSpecs.filter((item) => item?.number != null).map((item) => [item.number, item]))
+
+  if (!safeTurns.length) {
+    if (!activeSpec) return []
+    const previous = isPreviewActive ? (kernel?.current ?? null) : (historyList.at(-1) ?? null)
+    return [{
+      key: '__current__',
+      requestId: activeSpec.request ?? null,
+      turn: null,
+      spec: activeSpec,
+      previous,
+      isPreview: isPreviewActive,
+      isHistory: false,
+      isCurrent: true,
+      phase: isPreviewActive ? (activeSpec.presentationOnly ? 'appearance_preview' : 'preview') : 'adopted',
+      version: activeSpec.number ?? null,
+      baseVersion: previous?.number ?? activeSpec.number ?? null,
+      topic: deriveTurnTopic(null, activeSpec, zh),
+      turnUnderstanding: null,
+      testId: 'understanding-pill-current',
+    }]
+  }
+
+  // Pick the single turn that owns `understanding-pill-current`:
+  // Always choose the latest non-blocked turn (or activeSpec turn if later),
+  // so multiple discussion/Q&A turns on the same version each get their own pill
+  // and the latest valid turn stays current.
+  const specIdx = activeSpec?.request
+    ? safeTurns.findLastIndex((t) => t?.requestId === activeSpec.request)
+    : -1
+  const appearanceIdx = activeSpec?.appearances?.length
+    ? safeTurns.findLastIndex((t) => t?.requestId === activeSpec.appearances.at(-1))
+    : -1
+  const lastValidIdx = safeTurns.findLastIndex((t) => t && t.status !== 'blocked')
+  let currentTurnIndex = Math.max(specIdx, appearanceIdx, lastValidIdx)
+  if (currentTurnIndex < 0) currentTurnIndex = safeTurns.length - 1
+
+  // Claim canonical `understanding-pill-v{N}` on the last historical turn of each version
+  // (excluding whichever turn owns `understanding-pill-current`).
+  const canonicalHistoryTurnByVersion = new Map()
+  safeTurns.forEach((turn, idx) => {
+    if (idx === currentTurnIndex || turn?.status === 'blocked') return
+    const histSpec = specByRequest.get(turn.requestId)
+    if (histSpec && histSpec.number != null) {
+      canonicalHistoryTurnByVersion.set(histSpec.number, turn.requestId)
+    }
+  })
+
+  const entries = []
+  let lastKnownSpec = null
+  let lastKnownPrev = null
+  for (let idx = 0; idx < safeTurns.length; idx++) {
+    const turn = safeTurns[idx]
+    if (!turn?.requestId) continue
+    const isCurrent = idx === currentTurnIndex
+    const exactSpec = specByRequest.get(turn.requestId) ?? null
+    const exactPrev = prevByRequest.get(turn.requestId) ?? null
+    if (turn.status === 'blocked' && !isCurrent && !exactSpec) continue
+    const savedSpecRev = turn.understanding?.specRevision ?? turn.understanding?.version ?? null
+    const resolvedSpec = isCurrent
+      ? (activeSpec ?? exactSpec ?? (savedSpecRev != null ? specByVersion.get(savedSpecRev) ?? null : null))
+      : (exactSpec ?? (savedSpecRev != null ? specByVersion.get(savedSpecRev) ?? null : lastKnownSpec))
+    const resolvedPrev = isCurrent
+      ? (isPreviewActive ? (kernel?.current ?? null) : (historyList.at(-1) ?? exactPrev ?? null))
+      : (exactSpec ? exactPrev : lastKnownPrev)
+    if (exactSpec) {
+      lastKnownSpec = exactSpec
+      lastKnownPrev = exactPrev
+    }
+    const hasSubstance = Boolean(
+      resolvedSpec?.contract ||
+      (turn.status !== 'blocked' && (
+        turn.understanding ||
+        turn.status === 'clarification' ||
+        turn.status === 'plan_pending' ||
+        turn.status === 'answered' ||
+        turn.status === 'prototype' ||
+        turn.status === 'note'
+      ))
+    )
+    if (!hasSubstance) continue
+    const isPreview = Boolean(isCurrent && isPreviewActive)
+    const isHistory = !isCurrent
+    const turnUnderstanding = synthesizeTurnUnderstanding(turn, resolvedSpec, { isPreview, isCurrent, zh })
+    const isCanonicalHistory = isHistory && exactSpec &&
+      canonicalHistoryTurnByVersion.get(exactSpec.number) === turn.requestId
+    const testId = isCurrent
+      ? 'understanding-pill-current'
+      : isCanonicalHistory
+        ? `understanding-pill-v${exactSpec.number}`
+        : `understanding-pill-turn-${turn.requestId}`
+    entries.push({
+      key: turn.requestId,
+      requestId: turn.requestId,
+      turn,
+      spec: resolvedSpec,
+      previous: resolvedPrev,
+      isPreview,
+      isHistory,
+      isCurrent,
+      phase: isCurrent && isPreviewActive
+        ? (activeSpec?.presentationOnly ? 'appearance_preview' : 'preview')
+        : turnUnderstanding.phase,
+      version: isCurrent ? (activeSpec?.number ?? turnUnderstanding.version) : turnUnderstanding.version,
+      baseVersion: isCurrent && isPreviewActive
+        ? (kernel?.current?.number ?? turnUnderstanding.baseVersion)
+        : turnUnderstanding.baseVersion,
+      topic: turnUnderstanding.topic,
+      turnUnderstanding,
+      testId,
+    })
+  }
+  return entries
+}
+
+export function buildProjectUnderstanding({ spec: input, previous: prior, turnUnderstanding = null, zh = true, isPreview = false, isHistory = false } = {}) {
   const spec = normalizedSpec(input), previous = normalizedSpec(prior)
-  if (!spec) return null
+  if (!spec) {
+    if (!turnUnderstanding) return null
+    return {
+      hasSpec: false,
+      version: turnUnderstanding.version ?? null,
+      request: turnUnderstanding.requestId ?? null,
+      isPreview: false,
+      isHistory,
+      title: turnUnderstanding.topic || (zh ? '项目理解' : 'Project understanding'),
+      goal: turnUnderstanding.summary || '',
+      roles: [], groups: [], actions: [], removedActions: [], queries: [], constraints: [],
+      references: [], sequences: [], connections: [], changes: [], changeStories: [], gaps: [],
+      turnContext: turnUnderstanding,
+    }
+  }
   const contract = spec.contract
   const names = (group, id) => term(spec.labels, group, id, zh, label(id, zh))
   const entities = contract.entities.filter((entry) => entry?.id)
@@ -660,6 +884,7 @@ export function buildProjectUnderstanding({ spec: input, previous: prior, zh = t
     }
   }
   return {
+    hasSpec: true,
     version: spec.number, request: spec.request, isPreview, isHistory,
     title: spec.presentation?.brandTitle || spec.design?.title || '',
     goal: typeof spec.design?.goal === 'string' ? spec.design.goal : '',
@@ -670,5 +895,6 @@ export function buildProjectUnderstanding({ spec: input, previous: prior, zh = t
     groups, actions, removedActions, queries, constraints, references, sequences: [], connections, changes,
     changeStories,
     gaps: contract.gaps.map((gap) => typeof gap === 'string' ? { text: gap } : gap).filter((gap) => typeof gap?.text === 'string' && gap.text.trim()),
+    ...(turnUnderstanding && { turnContext: turnUnderstanding }),
   }
 }

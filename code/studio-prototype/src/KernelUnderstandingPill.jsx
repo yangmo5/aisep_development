@@ -302,6 +302,8 @@ export function KernelUnderstandingPill({
   previous = null,
   isPreview = false,
   isHistory = false,
+  turnEntry = null,
+  testId = null,
   activeRoleId = null,
   aiDefaults,
   onRevokeDefault,
@@ -355,32 +357,76 @@ export function KernelUnderstandingPill({
 
   const activeRole = roleViews.find((r) => r.id === selectedRoleId) ?? roleViews[0] ?? null
 
-  if (!spec?.contract) return null
+  const turnInfo = turnEntry?.turnUnderstanding ?? null
+  if (!spec?.contract && !turnInfo) return null
 
-  const rolesCount = list(spec.contract.roles).length
+  const rolesCount = list(spec?.contract?.roles).length
   const modulesCount = modules.length
+  const phase = turnEntry?.phase ?? (isPreview ? (spec?.presentationOnly ? 'appearance_preview' : 'preview') : (spec ? 'adopted' : 'discussion'))
+  const displayVersion = isPreview
+    ? (previous?.number ?? spec?.number ?? turnEntry?.baseVersion ?? null)
+    : (spec?.number ?? turnEntry?.version ?? null)
+  const topicText = turnEntry?.topic || turnInfo?.topic || ''
   const versionLabel = isPreview
-    ? t(`预览中 · 基于 V${previous?.number ?? spec.number}`, `Preview · from V${previous?.number ?? spec.number}`)
-    : spec.number
-      ? (isHistory ? `V${spec.number}` : t(`V${spec.number} 已生效`, `V${spec.number} active`))
-      : t('当前理解', 'Current understanding')
+    ? t(`预览中 · 基于 V${displayVersion ?? '?'}`, `Preview · from V${displayVersion ?? '?'}`)
+    : !spec?.contract
+      ? t(`项目理解 · 讨论中${topicText ? ` · ${topicText}` : ''}`, `Project understanding · Discussing${topicText ? ` · ${topicText}` : ''}`)
+      : displayVersion != null
+        ? (isHistory ? `V${displayVersion}` : t(`V${displayVersion} 已生效`, `V${displayVersion} active`))
+        : t('当前理解', 'Current understanding')
 
-  const leadChange = changes[0]
-    ? `${changes[0].label}：${changes[0].text}`
-    : t(`${modulesCount} 模块 · ${rolesCount} 角色`, `${modulesCount} modules · ${rolesCount} roles`)
+  const leadChange = !spec?.contract
+    ? (turnInfo?.openQuestions?.length
+      ? t(`待确认 ${turnInfo.openQuestions.length} 题`, `${turnInfo.openQuestions.length} open question(s)`)
+      : turnInfo?.summary || t('讨论中', 'Discussing'))
+    : changes[0]
+      ? `${changes[0].label}：${changes[0].text}`
+      : t(`${modulesCount} 模块 · ${rolesCount} 角色`, `${modulesCount} modules · ${rolesCount} roles`)
 
   const handleBarClick = () => {
     if (typeof onOpenBlueprint === 'function') {
-      onOpenBlueprint({ spec, previous, isPreview, isHistory })
+      onOpenBlueprint({
+        spec,
+        previous,
+        isPreview,
+        isHistory,
+        requestId: turnEntry?.requestId ?? spec?.request ?? null,
+        isCurrent: Boolean(turnEntry ? turnEntry.isCurrent : !isHistory),
+        turnUnderstanding: turnInfo,
+        entryKey: turnEntry?.key ?? null,
+      })
       return
     }
     setExpanded((v) => !v)
   }
 
+  const pillTestId = testId || (isHistory ? `understanding-pill-v${displayVersion ?? 'turn'}` : 'understanding-pill-current')
+  const blueprintHeading = (() => {
+    if (!spec?.contract) {
+      return t('项目理解 · 讨论中', 'Project understanding · Discussing')
+    }
+    if (isPreview && displayVersion != null) {
+      return t(`项目理解 · 基于 V${displayVersion}`, `Project understanding · from V${displayVersion}`)
+    }
+    const verPart = displayVersion == null ? '' : ` V${displayVersion}`
+    if (phase === 'discussion' && turnInfo) {
+      return t(`项目理解${verPart} · 讨论中`, `Project understanding${verPart} · Discussing`)
+    }
+    return t(`项目理解${verPart}`, `Project understanding${verPart}`)
+  })()
+  const blueprintMeta = (() => {
+    if (!spec?.contract) return topicText || t('尚未生成版本', 'Before V1')
+    if (phase === 'discussion' && turnInfo) return topicText || (isHistory ? t('历史讨论 · 只读', 'Past discussion · read only') : t('讨论中', 'Discussing'))
+    if (isHistory) return t('历史版本 · 只读', 'History · read only')
+    if (isPreview) return spec.presentationOnly ? t('外观预览', 'Appearance preview') : t('业务预览', 'Business preview')
+    return t('当前工作版', 'Working version')
+  })()
+
   return (
     <section
       className={`kup-shell ${isHistory ? 'kup-history' : 'kup-current'} ${expanded || isBlueprintActive ? 'kup-open' : ''}`}
-      data-testid={isHistory ? `understanding-pill-v${spec.number}` : 'understanding-pill-current'}
+      data-testid={pillTestId}
+      data-request-id={turnEntry?.requestId || undefined}
       data-expanded={expanded || isBlueprintActive ? 'true' : 'false'}
       aria-label={t('项目理解摘要', 'Project understanding summary')}
     >
@@ -394,16 +440,8 @@ export function KernelUnderstandingPill({
           <span className="kup-icon" aria-hidden="true">
             {isPreview ? <GitBranch size={14} weight="bold" /> : isHistory ? <Stack size={13} /> : <Sparkle size={14} weight="fill" />}
           </span>
-          <strong className="kup-version">{onOpenBlueprint
-            ? isPreview && previous?.number != null
-              ? t(`项目理解 · 基于 V${previous.number}`, `Project understanding · from V${previous.number}`)
-              : t(`项目理解${spec.number == null ? '' : ` V${spec.number}`}`, `Project understanding${spec.number == null ? '' : ` V${spec.number}`}`)
-            : versionLabel}</strong>
-          <span className="kup-meta" title={onOpenBlueprint ? undefined : leadChange}>{onOpenBlueprint
-            ? (isHistory ? t('历史版本 · 只读', 'History · read only') : isPreview
-              ? (spec.presentationOnly ? t('外观预览', 'Appearance preview') : t('业务预览', 'Business preview'))
-              : t('当前工作版', 'Working version'))
-            : leadChange}</span>
+          <strong className="kup-version">{onOpenBlueprint ? blueprintHeading : versionLabel}</strong>
+          <span className="kup-meta" title={onOpenBlueprint ? (topicText || undefined) : leadChange}>{onOpenBlueprint ? blueprintMeta : leadChange}</span>
         </span>
         <span className="kup-bar-right">
           {check && (
@@ -421,7 +459,7 @@ export function KernelUnderstandingPill({
         </span>
       </button>
 
-      {expanded && (
+      {expanded && spec?.contract && (
         <div className="kup-body" data-testid="understanding-pill-body">
           {/* Layer 1A: Round changes */}
           {changes.length > 0 && (

@@ -167,13 +167,13 @@ export function WorkspaceHeader({ t, developer, activeGroup, activeView, id, cho
       ) : null}
     </>
   )
-  const inTrial = kernel?.current && activeGroup === 'prototype' && (developer || rightMode === 'prototype')
+  const inTrial = kernel?.current && activeGroup === 'prototype'
   const version = kernel?.current && `V${kernel.current.number}`
   if (!developer) return (
     <header className="bar stage-bar k-toolbar">
       <div className="bar-title" style={{ gap: 6 }}>
         <Monitor size={19} weight="duotone" />
-        <b>{rightMode === 'blueprint' ? t('项目理解', 'Project understanding') : t('试用原型', 'Prototype')}</b>
+        <b>{t('试用原型', 'Prototype')}</b>
       </div>
       {version && <span className="k-rev">{kernel.preview ? t('预览中', 'Preview') : version}</span>}
       {inTrial && <TrialIdentity {...trial} />}

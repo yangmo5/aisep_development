@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ArrowUpRight, CaretDown, ChatCircleText, X } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, CaretDown, ChatCircleText, ClockCounterClockwise } from '@phosphor-icons/react'
 import { label, term } from '../../shared/kernel-vocabulary.js'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
 import { actionConditionGroups, buildBusinessLayout, buildProjectUnderstanding, buildTrialReadback } from './project-understanding-model.mjs'
@@ -255,45 +255,135 @@ function TextRules({ spec, previous, isPreview, isHistory, t }) {
   </details>
 }
 
-export function KernelProjectUnderstanding({ spec, previous, isPreview, isHistory, comparisonSpec, comparisonIsPreview, pending = [], aiDefaults = [], onRevokeDefault, busy, onClose, onCite, observations = [], reference, projectTitle, t, en }) {
-  const model = useMemo(() => buildProjectUnderstanding({ spec, previous, isPreview, isHistory, zh: !en }), [spec, previous, isPreview, isHistory, en])
-  const comparison = useMemo(() => isHistory && comparisonSpec && comparisonSpec.request !== spec.request
+export function KernelProjectUnderstanding({
+  spec, previous, isPreview, isHistory, comparisonSpec, comparisonIsPreview,
+  turnUnderstanding = null, turnEntries = [], activeEntryKey = null, onSelectEntry = null,
+  pending = [], aiDefaults = [], onRevokeDefault, busy, onClose, onCite,
+  observations = [], reference, projectTitle, t, en,
+}) {
+  const model = useMemo(() => buildProjectUnderstanding({ spec, previous, turnUnderstanding, isPreview, isHistory, zh: !en }), [spec, previous, turnUnderstanding, isPreview, isHistory, en])
+  const comparison = useMemo(() => isHistory && spec?.contract && comparisonSpec?.contract && comparisonSpec.request !== spec.request
     ? buildProjectUnderstanding({ spec: comparisonSpec, previous: spec, zh: !en }) : null, [isHistory, comparisonSpec, spec, en])
   const [role, setRole] = useState('all')
   const [selected, setSelected] = useState(null)
   const [removed, setRemoved] = useState(null)
   const close = useRef(null)
-  useLayoutEffect(() => { close.current?.focus() }, [])
-  useEffect(() => { setRole('all'); setSelected(null); setRemoved(null) }, [spec?.request, isHistory])
+  const openedRef = useRef(false)
+  useLayoutEffect(() => {
+    if (!openedRef.current) {
+      openedRef.current = true
+      close.current?.focus({ preventScroll: true })
+    }
+  }, [])
+  useEffect(() => { setRole('all'); setSelected(null); setRemoved(null) }, [activeEntryKey, spec?.request, isHistory])
   if (!model) return null
-  const appearance = Boolean(isPreview && spec.presentationOnly)
+  const hasSpec = model.hasSpec !== false && Boolean(spec?.contract)
+  const appearance = Boolean(isPreview && spec?.presentationOnly)
+  const turnCtx = model.turnContext ?? turnUnderstanding
+  const phase = turnCtx?.phase ?? (appearance ? 'appearance_preview' : isPreview ? 'preview' : hasSpec ? 'adopted' : 'discussion')
   const version = isPreview ? (previous?.number ?? model.version) : (model.version ?? previous?.number)
   const versionSuffix = version == null ? '' : ` V${version}`
-  const versionLabel = isHistory ? t(`历史版本${versionSuffix} · 只读`, `History${versionSuffix} · read only`)
-    : appearance ? t(`外观预览${version == null ? '' : ` · 基于 V${version}`}`, `Appearance preview${version == null ? '' : ` · from V${version}`}`)
-      : isPreview ? t(`业务预览${version == null ? '' : ` · 基于 V${version}`}`, `Business preview${version == null ? '' : ` · from V${version}`}`)
-        : t(`当前工作版${versionSuffix}`, `Working version${versionSuffix}`)
+  const versionLabel = !hasSpec
+    ? t(`讨论中${turnCtx?.topic ? ` · ${turnCtx.topic}` : ''}`, `Discussing${turnCtx?.topic ? ` · ${turnCtx.topic}` : ''}`)
+    : isHistory
+      ? (phase === 'discussion' && turnCtx?.topic
+        ? t(`历史${versionSuffix} · ${turnCtx.topic} · 只读`, `History${versionSuffix} · ${turnCtx.topic} · read only`)
+        : t(`历史版本${versionSuffix} · 只读`, `History${versionSuffix} · read only`))
+      : appearance
+        ? t(`外观预览${version == null ? '' : ` · 基于 V${version}`}`, `Appearance preview${version == null ? '' : ` · from V${version}`}`)
+        : isPreview
+          ? t(`业务预览${version == null ? '' : ` · 基于 V${version}`}`, `Business preview${version == null ? '' : ` · from V${version}`}`)
+          : phase === 'discussion' && turnCtx?.topic
+            ? t(`当前工作版${versionSuffix} · 讨论中`, `Working version${versionSuffix} · Discussing`)
+            : t(`当前工作版${versionSuffix}`, `Working version${versionSuffix}`)
   const changeVerb = { added: t('新增', 'Added'), changed: t('调整', 'Changed'), removed: t('移除', 'Removed') }
-  return <section className="ku-layer" role="dialog" aria-modal="false" aria-labelledby="ku-title" data-testid="project-understanding-view"
-    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }}>
-    <div className="ku-topbar"><div className="ku-brand"><span aria-hidden="true">✳</span><b>AISEP</b><i>/</i><span>{t('项目理解', 'Project understanding')}</span></div>
-      <button ref={close} type="button" className="ku-close" onClick={onClose} aria-label={t('返回试用工作台', 'Return to trial workspace')}><X size={17} /></button>
+  return <section className="ku-layer" role="region" aria-labelledby="ku-title" data-testid="project-understanding-view" data-phase={phase}>
+    <div className="ku-topbar">
+      <button ref={close} type="button" className="ku-back-btn" onClick={onClose} aria-label={t('返回试用工作台', 'Return to trial workspace')}>
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>{t('返回对话', 'Back to chat')}</span>
+      </button>
+      {turnEntries.length > 1 && onSelectEntry ? (
+        <label className="ku-turn-picker">
+          <ClockCounterClockwise size={14} aria-hidden="true" />
+          <select
+            aria-label={t('按对话轮次查看项目理解', 'View project understanding by turn')}
+            value={activeEntryKey || ''}
+            onChange={(event) => {
+              const target = turnEntries.find((entry) => entry.key === event.target.value)
+              if (target) onSelectEntry(target)
+            }}
+          >
+            {turnEntries.map((entry, idx) => {
+              const verTag = entry.isPreview
+                ? t(`预览 · 基于 V${entry.baseVersion ?? '?'}`, `Preview · V${entry.baseVersion ?? '?'}`)
+                : entry.version != null
+                  ? `V${entry.version}`
+                  : t('讨论中', 'Discussing')
+              const suffix = entry.topic ? ` · ${entry.topic}` : ''
+              const currentTag = entry.isCurrent ? t('（当前）', ' (Current)') : ''
+              return <option key={entry.key} value={entry.key}>{t(`第 ${idx + 1} 轮`, `Turn ${idx + 1}`)} · {verTag}{suffix}{currentTag}</option>
+            })}
+          </select>
+        </label>
+      ) : (
+        <span className="ku-topbar-tag">{t('项目理解', 'Project understanding')}</span>
+      )}
     </div>
     <div className="ku-scroll"><div className="ku-content">
-      <header className="ku-intro"><div className="ku-title-line"><h1 id="ku-title">{projectTitle || model.title || t('项目理解', 'Project understanding')}</h1><span className={isHistory ? 'ku-version is-history' : 'ku-version'}>{versionLabel}</span></div>
-        {model.goal && <details className="ku-goal"><summary>{t('查看项目设想', 'View project intent')} <CaretDown size={13} /></summary>
+      <header className="ku-intro"><div className="ku-title-line"><h1 id="ku-title">{projectTitle || model.title || t('项目理解', 'Project understanding')}</h1><span className={isHistory ? 'ku-version is-history' : !hasSpec || phase === 'discussion' ? 'ku-version is-discussion' : 'ku-version'}>{versionLabel}</span></div>
+        {isHistory && onSelectEntry && turnEntries.some((entry) => entry.isCurrent) && (
+          <button type="button" className="ku-to-latest" data-testid="ku-back-to-latest"
+            onClick={() => {
+              const latest = turnEntries.find((entry) => entry.isCurrent)
+              if (latest) onSelectEntry(latest)
+            }}>
+            {t('回到最新理解', 'Jump to latest understanding')} <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        )}
+        {model.goal && hasSpec && <details className="ku-goal"><summary>{t('查看项目设想', 'View project intent')} <CaretDown size={13} /></summary>
           <p>{model.goal}</p><small>{t('设想需要结合下方当前业务核对。', 'Check this intent against the current business below.')}</small></details>}
         {appearance && <p className="ku-appearance">{t('本次只预览外观，业务规则与当前工作版相同。', 'This preview changes appearance; business rules match the working version.')}</p>}
       </header>
+      {turnCtx && (!hasSpec || phase === 'discussion' || turnCtx.openQuestions?.length > 0 || turnCtx.missingEvidence) && (
+        <section className="ku-turn-brief" data-testid="ku-turn-brief" aria-label={t('本轮理解与事实', 'Turn understanding and facts')}>
+          <div className="ku-turn-brief-head">
+            <strong>{!hasSpec ? t('当前已理解的方向', 'Current understanding') : t('本轮讨论与结论', 'This turn’s discussion')}</strong>
+            {turnCtx.topic && <span>{turnCtx.topic}</span>}
+          </div>
+          {turnCtx.missingEvidence && (
+            <p className="ku-turn-missing">{t('此历史轮次缺少当时的结构化理解记录，以下仅展示已留存的依据。', 'Structured understanding was not recorded for this historical turn; only saved evidence is shown.')}</p>
+          )}
+          {turnCtx.summary && <p className="ku-turn-summary">{turnCtx.summary}</p>}
+          {turnCtx.facts?.length > 0 && (
+            <div className="ku-turn-block">
+              <small>{t('本轮用户原话与回答', 'Recorded user input & answers')}</small>
+              <ul>{turnCtx.facts.map((fact, idx) => <li key={idx}>{fact}</li>)}</ul>
+            </div>
+          )}
+          {turnCtx.openQuestions?.length > 0 && (
+            <div className="ku-turn-block is-open-questions">
+              <small>{t('待确认问题', 'Open questions')}</small>
+              <ul>{turnCtx.openQuestions.map((q, idx) => <li key={q.id || idx}>{q.text}{q.optional ? t('（可选）', ' (optional)') : ''}</li>)}</ul>
+            </div>
+          )}
+          {turnCtx.proposedChanges?.length > 0 && !hasSpec && (
+            <div className="ku-turn-block">
+              <small>{t('拟议变动', 'Proposed changes')}</small>
+              <ul>{turnCtx.proposedChanges.map((item, idx) => <li key={idx}>{item}</li>)}</ul>
+            </div>
+          )}
+        </section>
+      )}
       {comparison && !comparison.changes.length && <p className="ku-same-version">{t('与当前版本的业务规则相同', 'Business rules match the current version')}</p>}
-      {(comparison || !isHistory) && <ChangePanel model={comparison || model}
+      {hasSpec && (comparison || !isHistory) && <ChangePanel model={comparison || model}
         title={comparison ? t('与当前对比', 'Compared with current') : t('本轮变化', 'Changes in this round')}
         beforeLabel={comparison ? t(`历史 V${version ?? '?'}`, `History V${version ?? '?'}`) : t('之前', 'Before')}
         afterLabel={comparison ? (comparisonIsPreview ? t('当前预览', 'Current preview') : t(`当前 V${comparison.version ?? '?'}`, `Current V${comparison.version ?? '?'}`)) : t('现在', 'Now')}
         version={comparison ? version : previous?.number}
         citationSource={{ kind:'history', version:(comparison ? spec : previous)?.number, request:(comparison ? spec : previous)?.request ?? null }}
         {...{ removed, setRemoved, t, en, onCite }} />}
-      {model.roles.length > 0 && <div className="ku-roles"><span>{t('按角色查看', 'View by role')}</span><div role="group" aria-label={t('业务角色', 'Business roles')}>
+      {hasSpec && model.roles.length > 0 && <div className="ku-roles"><span>{t('按角色查看', 'View by role')}</span><div role="group" aria-label={t('业务角色', 'Business roles')}>
         {[{ id: 'all', label: t('全部', 'All') }, ...model.roles].map((item) => <button key={item.id} type="button" aria-pressed={role === item.id} onClick={() => setRole(item.id)}>{item.label}</button>)}
       </div>{role !== 'all' && model.roles.find((item) => item.id === role) && <span className="ku-role-description">{(() => {
         const active = model.roles.find((item) => item.id === role)
@@ -301,7 +391,7 @@ export function KernelProjectUnderstanding({ spec, previous, isPreview, isHistor
         const queries = active.queryLabels.length ? t(`可查看 ${join(active.queryLabels, en)}`, `Can view ${join(active.queryLabels, en)}`) : ''
         return [actions, queries].filter(Boolean).join(en ? ' · ' : ' · ') || t('当前版本未声明操作或查看权限', 'No actions or views are declared in this version')
       })()}</span>}</div>}
-      <section className="ku-map" aria-label={t('业务关系图', 'Business relationships')}><div className="ku-map-heading"><h2>{t('业务如何运作', 'How the business works')}</h2></div>
+      {hasSpec && <section className="ku-map" aria-label={t('业务关系图', 'Business relationships')}><div className="ku-map-heading"><h2>{t('业务如何运作', 'How the business works')}</h2></div>
         {model.groups.map((group) => {
           const actionById = new Map(group.actions.map((action) => [action.id, action]))
           const layout = buildBusinessLayout(group.actions, model.connections)
@@ -330,7 +420,7 @@ export function KernelProjectUnderstanding({ spec, previous, isPreview, isHistor
           </section>
         })}
         {!model.groups.length && <p className="ku-empty">{t('当前版本还没有可展示的业务对象。', 'This version has no business objects to display yet.')}</p>}
-      </section>
+      </section>}
       {model.gaps.length > 0 && <section className="ku-pending"><strong>{t('仍待决定', 'Still to decide')}</strong><div>{model.gaps.map((gap, index) => <p key={gap.id || index}>{gap.text}</p>)}</div></section>}
       {!isHistory && pending.length > 0 && <section className="ku-pending"><strong>{t('未落实的要求', 'Unimplemented requirements')}</strong><div>{pending.flatMap((item) => Array.isArray(item.quotes) ? item.quotes : []).map((quote, index) => <p key={index}>{quote}</p>)}
         {pending.some((item) => item.unlocated > 0) && <p>{t('另有未定位到原话的要求，请回到对话核对。', 'Some requirements could not be linked to the original text; check the conversation.')}</p>}</div></section>}
@@ -346,9 +436,9 @@ export function KernelProjectUnderstanding({ spec, previous, isPreview, isHistor
           </div>
           {!isHistory && item.active !== false && !item.revocationRequested && item.reversible !== false && onRevokeDefault && <button type="button" disabled={busy} onClick={() => onRevokeDefault(item.id)}>{t('请求关闭', 'Request removal')}</button>}
         </div>)}</div></details>}
-      {model.constraints.length > 0 && <details className="ku-constraints"><summary>{t('共同约束', 'Shared constraints')} · {model.constraints.length}<CaretDown size={14} /></summary><ul>{model.constraints.map((constraint) => <li key={constraint.id}><strong>{constraint.label}</strong>{constraint.condition && <span>{constraint.condition}</span>}</li>)}</ul></details>}
-      <TextRules {...{ spec, previous, isPreview, isHistory, t }} />
-      {!isHistory && <TrialStrip {...{ observations, spec, reference, t, en, onClose }} />}
+      {hasSpec && model.constraints.length > 0 && <details className="ku-constraints"><summary>{t('共同约束', 'Shared constraints')} · {model.constraints.length}<CaretDown size={14} /></summary><ul>{model.constraints.map((constraint) => <li key={constraint.id}><strong>{constraint.label}</strong>{constraint.condition && <span>{constraint.condition}</span>}</li>)}</ul></details>}
+      {hasSpec && <TextRules {...{ spec, previous, isPreview, isHistory, t }} />}
+      {hasSpec && !isHistory && <TrialStrip {...{ observations, spec, reference, t, en, onClose }} />}
     </div></div>
   </section>
 }

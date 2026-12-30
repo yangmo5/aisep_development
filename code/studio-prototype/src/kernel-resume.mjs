@@ -88,7 +88,7 @@ export function recoverView(kernel, turns, project, actor) {
 
 export function questionState(card, stored, resume) {
   const hash = card.hash ?? card.questionnaireHash
-  if (stored?.id === card.requestId && stored.hash === hash && card.questions[stored.index])
+  if (stored && stored.id === card.requestId && stored.hash === hash && card.questions[stored.index])
     return stored
   const state = { id: card.requestId, hash, index: 0, values: {}, custom: {} }
   if (resume?.answers) {

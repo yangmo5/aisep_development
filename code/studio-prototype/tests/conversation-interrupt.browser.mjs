@@ -216,6 +216,18 @@ test('Chrome stops an actual HTTP turn, keeps the next draft and ignores the lat
   assert.equal(await reopened.getByText('重启前迟到的答复', { exact:false }).count(), 0);
   assert.equal(await resumedEditor.inputValue(), '新一轮仍在这里。');
   assert.equal(calls, 5);
+  // Also verify opening Project Understanding in the middle column, expanding Recent Chat, and 2-step Escape preserve draft & composer
+  await reopened.getByTestId('understanding-pill-current').locator('button.kup-bar').click();
+  await reopened.getByTestId('project-understanding-view').waitFor();
+  assert.equal(await reopened.locator('.composer textarea').count(), 1);
+  assert.equal(await resumedEditor.inputValue(), '新一轮仍在这里。');
+  await reopened.getByTestId('recent-chat-toggle').click();
+  await reopened.getByTestId('recent-chat-log').waitFor();
+  await reopened.keyboard.press('Escape');
+  assert.equal(await reopened.getByTestId('recent-chat-log').count(), 0);
+  await reopened.keyboard.press('Escape');
+  await reopened.waitForFunction(() => !document.querySelector('[data-testid="project-understanding-view"]'));
+  assert.equal(await resumedEditor.inputValue(), '新一轮仍在这里。');
   if (evidence) await reopened.screenshot({ path:join(evidence,'07-restart-new-answer.png') });
   t.diagnostic(`Chrome ${browser.version()} · actual HTTP server · five simulated model calls, no replay on reload`);
 });

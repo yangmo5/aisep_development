@@ -98,3 +98,89 @@ test('a changed action condition is compared for each affected role rather than 
   assert.deepEqual(stories[0].roleLabels, ['报销人'])
   assert.match(stories[0].after.text, /本人创建/u)
 })
+
+test('pre-V1 clarification turn resolves a discussion-only understanding entry without fabricating a spec', () => {
+  const turns = [{
+    requestId: 'r1-clarify',
+    initial: true,
+    status: 'clarification',
+    text: '我想做一个轻量的留言板软件',
+    result: {
+      intake: {
+        questions: [
+          { id: 'q1', text: '谁可以看到留言？', options: [{ id: 'a', text: '仅本班师生' }] },
+        ],
+      },
+    },
+    understanding: {
+      requestId: 'r1-clarify',
+      baseVersion: null,
+      version: null,
+      phase: 'discussion',
+      topic: '轻量的留言板软件',
+      summary: '等待确认留言可见范围与删除权限。',
+      facts: ['我想做一个轻量的留言板软件'],
+      openQuestions: [{ id: 'q1', text: '谁可以看到留言？' }],
+      proposedChanges: [],
+      hasSpec: false,
+    },
+  }]
+  const entries = understanding.resolveTurnUnderstandingEntries({ turns, kernel: { history: [], current: null, preview: null } })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].testId, 'understanding-pill-current')
+  assert.equal(entries[0].isCurrent, true)
+  assert.equal(entries[0].spec, null)
+  assert.equal(entries[0].phase, 'discussion')
+  const model = buildProjectUnderstanding({ spec: null, turnUnderstanding: entries[0].turnUnderstanding })
+  assert.equal(model.hasSpec, false)
+  assert.equal(model.groups.length, 0)
+  assert.deepEqual(model.turnContext.facts, ['我想做一个轻量的留言板软件'])
+  assert.equal(model.turnContext.openQuestions[0].text, '谁可以看到留言？')
+})
+
+test('three distinct turns on the same business version V2 stay separate and only the latest owns current', () => {
+  const v1 = accounting()
+  v1.number = 1; v1.request = 'r1-v1'
+  const v2 = accounting()
+  v2.number = 2; v2.request = 'r2-v2'
+  const turns = [
+    { requestId: 'r1-v1', initial: true, status: 'prototype', text: '建立报销本', understanding: { requestId: 'r1-v1', version: 1, phase: 'adopted', topic: '首版报销本', summary: 'V1 已生效。', facts: ['建立报销本'], hasSpec: true, specRevision: 1 } },
+    { requestId: 'r2-v2', status: 'prototype', text: '增加访客隔离', understanding: { requestId: 'r2-v2', version: 2, phase: 'adopted', topic: '访客隔离', summary: 'V2 已生效，访客不可查看。', facts: ['增加访客隔离'], hasSpec: true, specRevision: 2 } },
+    { requestId: 'r3-disc-a', status: 'answered', text: '报销人和主管提交都要审核吗？', understanding: { requestId: 'r3-disc-a', version: 2, baseVersion: 2, phase: 'discussion', topic: '全员审核讨论', summary: '讨论全员提交都需要审核。', facts: ['报销人和主管提交都要审核吗？'], hasSpec: true, specRevision: 2 } },
+    { requestId: 'r4-disc-b', status: 'answered', text: '主管发的不用审核，只审普通成员。', understanding: { requestId: 'r4-disc-b', version: 2, baseVersion: 2, phase: 'discussion', topic: '仅审普通成员', summary: '主管直发，仅普通成员需审核。', facts: ['主管发的不用审核，只审普通成员。'], hasSpec: true, specRevision: 2 } },
+  ]
+  const entries = understanding.resolveTurnUnderstandingEntries({ turns, kernel: { history: [v1], current: v2, preview: null } })
+  assert.equal(entries.length, 4)
+  assert.equal(entries.filter((e) => e.testId === 'understanding-pill-current').length, 1)
+  assert.equal(entries[0].testId, 'understanding-pill-v1')
+  assert.equal(entries[1].testId, 'understanding-pill-v2')
+  assert.equal(entries[2].testId, 'understanding-pill-turn-r3-disc-a')
+  assert.equal(entries[3].testId, 'understanding-pill-current')
+  assert.equal(entries[1].turnUnderstanding.topic, '访客隔离')
+  assert.equal(entries[2].turnUnderstanding.topic, '全员审核讨论')
+  assert.equal(entries[3].turnUnderstanding.topic, '仅审普通成员')
+  assert.notEqual(entries[2].turnUnderstanding.summary, entries[3].turnUnderstanding.summary)
+  assert.equal(entries[2].isHistory, true)
+  assert.equal(entries[3].isCurrent, true)
+})
+
+test('legacy turn without recorded understanding or spec discloses missingEvidence instead of inventing facts', () => {
+  const turns = [{ requestId: 'legacy-empty', status: 'answered', text: '', result: {} }]
+  const entries = understanding.resolveTurnUnderstandingEntries({ turns, kernel: { history: [], current: null, preview: null } })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].turnUnderstanding.missingEvidence, true)
+  assert.deepEqual(entries[0].turnUnderstanding.facts, [])
+})
+
+test('blocked failure turn does not steal current understanding from the previous valid turn', () => {
+  const v1 = accounting()
+  v1.number = 1; v1.request = 'r1'
+  const turns = [
+    { requestId: 'r1', initial: true, status: 'prototype', text: '首版', result: { title: '报销' } },
+    { requestId: 'r2-fail', status: 'blocked', text: '触发失败的修改', result: { unimplemented: { code: 'MODEL_ERROR' } } },
+  ]
+  const entries = understanding.resolveTurnUnderstandingEntries({ turns, kernel: { history: [], current: v1, preview: null } })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].requestId, 'r1')
+  assert.equal(entries[0].testId, 'understanding-pill-current')
+})

@@ -340,6 +340,84 @@ function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
   return { kind: 'structured', summary, text, tokens, durationMs };
 }
 
+function conciseUnderstandingTopic({ turn, resultSpec, generated, text }) {
+  const candidates = [
+    turn?.result?.title,
+    resultSpec?.presentation?.brandTitle,
+    resultSpec?.design?.title,
+    generated?.brief,
+    generated?.understanding?.facts?.[0],
+    turn?.text,
+    text,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.replace(/\s+/gu, ' ').trim()
+      .replace(/^(?:我想做一个|想做一个|帮我做一个|做一个|我想做|帮我做|请帮我|请|现在|把)/u, '')
+      .replace(/[。！？.!?]+$/u, '')
+      .trim();
+    if (!cleaned) continue;
+    return cleaned.length > 26 ? `${cleaned.slice(0, 25)}…` : cleaned;
+  }
+  return '';
+}
+
+function buildTurnUnderstandingSnapshot({ turn, current, next, resultSpec, text, generated }) {
+  if (!turn || typeof turn !== 'object') return undefined;
+  const phase = turn.status === 'clarification' || turn.status === 'plan_pending'
+    ? 'discussion'
+    : turn.status === 'blocked'
+      ? 'blocked'
+      : next
+        ? (turn.result?.presentationOnly ? 'appearance_preview' : 'preview')
+        : turn.status === 'answered'
+          ? 'discussion'
+          : (resultSpec || turn.initial || turn.result?.directApplied)
+            ? 'adopted'
+            : 'discussion';
+  const baseVersion = current?.number ?? null;
+  const effectiveSpec = resultSpec ?? (turn.status === 'answered' ? current : null);
+  const version = effectiveSpec?.number ?? baseVersion;
+  const questions = (turn.result?.intake?.questions || turn.result?.clarification?.questions || [])
+    .filter(q => q && typeof q.text === 'string' && q.text.trim())
+    .map(q => ({ id: q.id, text: q.text.trim(), ...(q.optional === true && { optional: true }) }));
+  const facts = [];
+  if (typeof turn.text === 'string' && turn.text.trim()) facts.push(turn.text.trim());
+  else if (typeof text === 'string' && text.trim()) facts.push(text.trim());
+  if (Array.isArray(turn.answers)) {
+    for (const ans of turn.answers) {
+      if (typeof ans?.text === 'string' && ans.text.trim()) facts.push(ans.text.trim());
+    }
+  }
+  const summarySource = typeof generated?.brief === 'string' && generated.brief.trim()
+    ? generated.brief.trim()
+    : typeof turn.result?.message === 'string' && turn.result.message.trim()
+      ? turn.result.message.trim()
+      : '';
+  const summary = summarySource.length > 360 ? `${summarySource.slice(0, 359)}…` : summarySource;
+  const proposedChanges = Array.isArray(next?.entry?.changes)
+    ? next.entry.changes.slice(0, 12).map(ch => `${ch.group}.${ch.id}`)
+    : Array.isArray(turn.result?.planProposal?.steps)
+      ? turn.result.planProposal.steps.slice(0, 8).map(step => typeof step === 'string' ? step : step?.title).filter(Boolean)
+      : [];
+  const topic = conciseUnderstandingTopic({ turn, resultSpec: effectiveSpec, generated, text });
+  return {
+    requestId: turn.requestId,
+    baseVersion,
+    version,
+    phase,
+    ...(topic && { topic }),
+    ...(summary && { summary }),
+    facts: [...new Set(facts)].slice(0, 8),
+    ...(questions.length > 0 && { openQuestions: questions }),
+    ...(proposedChanges.length > 0 && { proposedChanges }),
+    hasSpec: Boolean(effectiveSpec?.contract),
+    specRevision: effectiveSpec?.number ?? null,
+    specRequest: effectiveSpec?.request ?? (turn.initial ? turn.requestId : (next ? turn.requestId : current?.request ?? null)),
+    recordedAt: turn.finishedAt || new Date().toISOString(),
+  };
+}
+
 function syncGuidancePackInPlace(target, next) {
   if (!target || !next || typeof next !== 'object') return next ?? target;
   for (const key of Object.keys(target)) {
@@ -1600,6 +1678,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         if (run) turn.result.runId = run.id;
         if (cached) turn.result.viewFailures=point.failures;
         turn.finishedAt = new Date().toISOString();
+        const turnUnderstanding = buildTurnUnderstandingSnapshot({
+          turn,
+          current,
+          next,
+          resultSpec,
+          text,
+          generated: lastGenerated,
+        });
+        if (turnUnderstanding) turn.understanding = turnUnderstanding;
         const prior=state;
         const pending=turn.result.unimplemented;
         const outstanding=pending?.revision!==undefined && unimplemented();

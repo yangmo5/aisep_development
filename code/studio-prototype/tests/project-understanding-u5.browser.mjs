@@ -158,3 +158,297 @@ test('archived understanding and failed execution remain readable without changi
     boardVersion: 2, qaFailure: failure.id, screenshots, bodies,
   }, null, 2))
 })
+
+function checkReading(before, after) {
+  assert.equal(after.trialSession, before.trialSession)
+  assert.equal(after.draft, before.draft)
+  assert.ok(Math.abs(after.rightWidth - before.rightWidth) <= 1, `rightWidth shifted: ${after.rightWidth} vs ${before.rightWidth}`)
+  assert.ok(Math.abs(after.rightLeft - before.rightLeft) <= 1, `rightLeft shifted: ${after.rightLeft} vs ${before.rightLeft}`)
+  assert.equal(after.modelCalls, before.modelCalls)
+  assert.equal(after.builds, before.builds)
+  assert.equal(after.composers, 1)
+}
+
+test('middle-column understanding handles pre-V1 clarification, same-V2 turns, live updates, recent drawer, 2-step Escape, reload and project switch', { timeout: 120_000 }, async t => {
+  const { startTrial, previewChange } = await import('../../kernel/gen/change.mjs')
+  const { openKernel } = await import('../../kernel/runtime/runtime.mjs')
+  const { example } = await import('../../kernel/test/example.mjs')
+  const { deriveFallbackPresentation } = await import('../../kernel/dsl/presentation.mjs')
+  const { renderPresentationHtml } = await import('../../kernel/render/index.mjs')
+
+  using temp = mkdtempDisposableSync(join(tmpdir(), 'aisep-b1-middle-'))
+  const { outputFiles } = await build({ absWorkingDir: studio, entryPoints: ['src/main.jsx'], bundle: true,
+    outdir: 'assets', platform: 'browser', write: false, loader: { '.woff2': 'dataurl' } })
+  const assets = new Map(outputFiles.map(file => ['/assets/' + basename(file.path), file.contents]))
+  const html = readFileSync(join(studio, 'index.html'), 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+    .replace('/src/main.jsx', '/assets/main.js')
+
+  let modelCalls = 0, builds = 0
+  const modelClient = {
+    async chat(messages) {
+      modelCalls += 1
+      const prompt = String(messages[1]?.content || '')
+      if (prompt.includes('我想做一个轻量的留言板软件')) {
+        return {
+          content: JSON.stringify({
+            intent: 'clarify',
+            title: '轻量留言板',
+            reply: '先确认一下谁能看到留言以及删除权限。',
+            questions: [
+              {
+                id: 'q_scope',
+                text: '这个留言板主要是谁来使用和查看？',
+                options: [
+                  { id: 'class_only', text: '仅本班师生：班内可见，班外不可进入' },
+                  { id: 'public_read', text: '所有人可读：公开展示' },
+                ],
+                recommendation: { optionId: 'class_only', kind: 'ai', reason: '班级场景通常默认仅限班内成员访问。' },
+              },
+            ],
+          }),
+          usage: { total_tokens: 40 },
+        }
+      }
+      if (prompt.includes('只审核学生')) {
+        return { content: JSON.stringify({ feedback: 'answer', reply: '明白，老师发布的新留言直接可见，只审核学生的新留言，旧留言保持原样。' }), usage: { total_tokens: 24 } }
+      }
+      if (prompt.includes('都要审核')) {
+        return { content: JSON.stringify({ feedback: 'answer', reply: '已记录讨论：师生新留言都需审核，待审期间仅作者与老师可见。' }), usage: { total_tokens: 22 } }
+      }
+      return { content: JSON.stringify({ feedback: 'answer', reply: '已结合当前工作版记录你的说明。' }), usage: { total_tokens: 18 } }
+    },
+  }
+  const app = studioKernel({
+    options: { dataRoot: temp.path, engine: 'v2', loadEnv: false, env: {}, newTrialBackend: 'kernel', orchestration: true,
+      titleModelClient: { async chat() { return { content: '轻量留言板' } } } },
+    modelClient,
+  })
+  const server = createServer((req, res) => app.handler(req, res, () => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(html)
+    if (assets.has(path)) return res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }).end(assets.get(path))
+    res.writeHead(path === '/favicon.ico' ? 204 : 404).end()
+  }))
+  server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  let browser
+  t.after(async () => { await browser?.close(); await app.close(); await new Promise(done => server.close(done)) })
+  const origin = `http://127.0.0.1:${server.address().port}`
+
+  // 1) Project A: Pre-V1 clarification (seeded via real API turn from single opening sentence)
+  const { project: clarifyProject } = await postJson(origin + '/api/projects', { title: '留言板首次澄清' }).then(r => r.json())
+  const clarifyDir = join(temp.path, 'projects', clarifyProject.id, 'kernel')
+  mkdirSync(clarifyDir, { recursive: true })
+  writeFileSync(join(clarifyDir, 'conversation.json'), JSON.stringify({
+    authoring: 'rdl',
+    turns: [{
+      requestId: 'r-clarify-1',
+      initial: true,
+      intent: 'requirements',
+      status: 'clarification',
+      text: '我想做一个轻量的留言板软件',
+      result: {
+        message: '先确认一下谁能看到留言。',
+        intake: {
+          requestId: 'r-clarify-1',
+          hash: 'h-clarify-1',
+          questions: [{
+            id: 'q_scope',
+            text: '这个留言板主要是谁来使用和查看？',
+            options: [{ id: 'class_only', text: '仅本班师生：班内可见' }],
+          }],
+        },
+      },
+      understanding: {
+        requestId: 'r-clarify-1',
+        baseVersion: null,
+        version: null,
+        phase: 'discussion',
+        topic: '轻量的留言板软件',
+        summary: '先确认一下谁能看到留言。',
+        facts: ['我想做一个轻量的留言板软件'],
+        openQuestions: [{ id: 'q_scope', text: '这个留言板主要是谁来使用和查看？' }],
+        proposedChanges: [],
+        hasSpec: false,
+      },
+    }],
+  }, null, 2))
+
+  // 2) Project B: V1 -> V2 with real Kernel + real trial iframe so we test same-V2 multiple turns, live updates, checkReading & live prototype writes
+  const { project: boardProject } = await postJson(origin + '/api/projects', { title: '班级留言板演进' }).then(r => r.json())
+  const boardDir = join(temp.path, 'projects', boardProject.id, 'kernel')
+  mkdirSync(boardDir, { recursive: true })
+  const boardFile = join(boardDir, 'working.sqlite')
+  const c1 = example()
+  const p1 = deriveFallbackPresentation(c1, {})
+  const spec1 = { contract: c1, presentation: p1, html: renderPresentationHtml({ contract: c1, presentation: p1 }) }
+  openKernel(c1, { filename: boardFile }).close()
+  startTrial(boardFile, spec1)
+  const c2 = structuredClone(c1)
+  c2.commands.find(c => c.id === 'create').input.find(f => f.id === 'qty').min = 2
+  const p2 = deriveFallbackPresentation(c2, {})
+  const spec2 = { contract: c2, presentation: p2, html: renderPresentationHtml({ contract: c2, presentation: p2 }) }
+  const actors = { 'member-1': { id: 'member-1', roles: ['member'] }, 'member-2': { id: 'member-2', roles: ['member'] } }
+  assert.equal(previewChange({ filename: boardFile, candidate: spec2, actors }).adopt('turn-v2').number, 2)
+  writeFileSync(join(boardDir, 'conversation.json'), JSON.stringify({
+    authoring: 'rdl',
+    turns: [
+      { requestId: 'turn-v1', initial: true, intent: 'requirements', status: 'prototype', text: '建立轻量留言与数量记录', result: { title: '首版' },
+        understanding: { requestId: 'turn-v1', version: 1, baseVersion: null, phase: 'adopted', topic: '首版基础规则', summary: '已建立 V1。', facts: ['建立轻量留言与数量记录'], hasSpec: true, specRevision: 1 } },
+      { requestId: 'turn-v2', intent: 'feedback', status: 'prototype', text: '最低数量改为 2', result: { title: 'V2 调整下限' },
+        understanding: { requestId: 'turn-v2', version: 2, baseVersion: 1, phase: 'adopted', topic: '下限调至 2', summary: 'V2 已生效。', facts: ['最低数量改为 2'], hasSpec: true, specRevision: 2 } },
+      { requestId: 'turn-v2-disc1', intent: 'feedback', status: 'answered', text: '师生发的新留言都要审核吗？', result: { message: '已记录讨论：师生新留言都需审核。' },
+        understanding: { requestId: 'turn-v2-disc1', version: 2, baseVersion: 2, phase: 'discussion', topic: '师生都要审核讨论', summary: '已记录讨论：师生新留言都需审核。', facts: ['师生发的新留言都要审核吗？'], hasSpec: true, specRevision: 2 } },
+    ],
+  }, null, 2))
+
+  browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block' })
+  await context.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort())
+  const page = await context.newPage(), errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  page.setDefaultTimeout(15_000)
+
+  // Step 1: Pre-V1 clarification project shows discussion understanding inside middle column with 0 model calls
+  await page.goto(`${origin}/?project=${clarifyProject.id}`)
+  const clarifyPill = page.getByTestId('understanding-pill-current').locator('button.kup-bar')
+  await clarifyPill.waitFor()
+  assert.match(await clarifyPill.innerText(), /讨论中/u)
+  const stageBeforeClarify = await page.locator('.stage').boundingBox()
+  await clarifyPill.click()
+  const overview = page.getByTestId('project-understanding-view')
+  await overview.waitFor()
+  const stageAfterClarify = await page.locator('.stage').boundingBox()
+  assert.ok(Math.abs(stageAfterClarify.width - stageBeforeClarify.width) <= 1)
+  assert.ok(Math.abs(stageAfterClarify.x - stageBeforeClarify.x) <= 1)
+  assert.match(await overview.innerText(), /我想做一个轻量的留言板软件/u)
+  assert.match(await overview.innerText(), /这个留言板主要是谁来使用和查看/u)
+  assert.equal(modelCalls, 0)
+  // Open recent chat drawer on clarification project to verify question card is accessible
+  await page.getByTestId('recent-chat-toggle').click()
+  await page.getByTestId('recent-chat-log').locator('.k-questions').waitFor()
+  // Escape #1 collapses drawer; Escape #2 returns to full chat
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByTestId('recent-chat-log').count(), 0)
+  await overview.waitFor()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('[data-testid="project-understanding-view"]'))
+
+  // Step 2: Switch to Project B (V1 + V2 + V2 discussion turn) and test same-V2 separation, checkReading, live prototype write, live in-place update & drawer drag
+  await page.goto(`${origin}/?project=${boardProject.id}`)
+  const frame = page.frameLocator('iframe[data-kernel-frame]')
+  await frame.locator('input, button').first().waitFor()
+  const iframeEl = page.locator('iframe[data-kernel-frame]')
+  await iframeEl.evaluate(el => { el.dataset.b1Live = 'same-instance' })
+
+  // Verify 1 pill per turn and exactly 1 current pill
+  assert.equal(await page.getByTestId('understanding-pill-current').count(), 1)
+  assert.equal(await page.getByTestId('understanding-pill-v1').count(), 1)
+  assert.equal(await page.getByTestId('understanding-pill-v2').count(), 1)
+
+  const composer = page.getByRole('textbox', { name: '对话', exact: true })
+  await composer.fill('准备验证的草稿内容')
+  const wbBefore = await (await fetch(`${origin}/api/projects/${boardProject.id}/requirement-space/workbench`)).json()
+  const stageBefore = await page.locator('.stage').boundingBox()
+  const beforeSnap = {
+    trialSession: wbBefore.kernel.session,
+    draft: await composer.inputValue(),
+    rightWidth: stageBefore.width,
+    rightLeft: stageBefore.x,
+    modelCalls,
+    builds,
+    composers: await page.locator('.composer textarea').count(),
+  }
+
+  // Open current turn (V2 discussion #1)
+  await page.getByTestId('understanding-pill-current').locator('button.kup-bar').click()
+  await overview.waitFor()
+  assert.match(await overview.innerText(), /师生都要审核讨论/u)
+  const stageAfter1440 = await page.locator('.stage').boundingBox()
+  const wbAfter = await (await fetch(`${origin}/api/projects/${boardProject.id}/requirement-space/workbench`)).json()
+  checkReading(beforeSnap, {
+    trialSession: wbAfter.kernel.session,
+    draft: await composer.inputValue(),
+    rightWidth: stageAfter1440.width,
+    rightLeft: stageAfter1440.x,
+    modelCalls,
+    builds,
+    composers: await page.locator('.composer textarea').count(),
+  })
+  // Verify right prototype stays live and operable while Project Understanding is open!
+  assert.equal(await iframeEl.getAttribute('data-b1-live'), 'same-instance')
+  const qtyInput = frame.locator('input[type="number"], input[name="qty"]').first()
+  await qtyInput.fill('5')
+  await frame.locator('button[type="submit"], button').filter({ hasText: /创建|新增|提交|Create/i }).first().click()
+  await frame.getByText('5', { exact: false }).first().waitFor()
+  assert.equal(await overview.isVisible(), true)
+
+  // Check 1280x800 geometry & no horizontal overflow
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const stage1280Open = await page.locator('.stage').boundingBox()
+  assert.ok(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  assert.equal(await page.locator('.composer textarea').count(), 1)
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Step 3: Send a new message from the SINGLE persistent composer while Project Understanding is open!
+  // Reading must stay open, update in place to Turn 4 (still V2, different conclusion), and show `有新回复` badge on collapsed recent drawer.
+  await composer.fill('老师发的不用审核，只审核学生的，旧留言保持可见。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await page.waitForFunction(() => {
+    const view = document.querySelector('[data-testid="project-understanding-view"]')
+    return view && /只审核学生/u.test(view.innerText)
+  })
+  assert.equal(await iframeEl.getAttribute('data-b1-live'), 'same-instance')
+  await page.getByTestId('recent-chat-unread').waitFor()
+  assert.equal(await page.locator('.composer textarea').count(), 1)
+
+  // Step 4: Expand Recent Chat drawer, verify unread badge clears, drag handle up, then verify 2-step Escape
+  const grab = page.getByTestId('recent-chat-toggle')
+  await grab.click()
+  const recentLog = page.getByTestId('recent-chat-log')
+  await recentLog.waitFor()
+  assert.equal(await page.getByTestId('recent-chat-unread').count(), 0)
+  assert.match(await recentLog.innerText(), /只审核学生/u)
+  assert.equal(await page.locator('.composer textarea').count(), 1)
+  const hBeforeDrag = (await recentLog.boundingBox()).height
+  const grabBox = await grab.boundingBox()
+  await page.mouse.move(grabBox.x + grabBox.width / 2, grabBox.y + grabBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(grabBox.x + grabBox.width / 2, grabBox.y + grabBox.height / 2 - 90, { steps: 6 })
+  await page.mouse.up()
+  const hAfterDrag = (await recentLog.boundingBox()).height
+  assert.ok(hAfterDrag > hBeforeDrag + 20, `dragging recent handle up should grow drawer (${hBeforeDrag} -> ${hAfterDrag})`)
+
+  // Switch back to earlier V2 turn inside recent drawer -> shows distinct Turn 3 understanding while still V2
+  await recentLog.getByTestId('recent-pill-turn-v2-disc1').click()
+  assert.match(await overview.innerText(), /师生都要审核讨论/u)
+  assert.match(await overview.innerText(), /历史 V2/u)
+  await page.getByTestId('compose-history-hint').waitFor()
+  // Jump back to latest
+  await overview.getByTestId('ku-back-to-latest').click()
+  assert.match(await overview.innerText(), /只审核学生/u)
+
+  // Two-step Escape: #1 collapses recent drawer + focuses grab, #2 returns to full chat + restores focus
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByTestId('recent-chat-log').count(), 0)
+  assert.equal(await overview.isVisible(), true)
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'recent-chat-toggle')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('[data-testid="project-understanding-view"]'))
+
+  // Step 5: Reload persists all 3 distinct V2 turns (turn-v2, turn-v2-disc1, and the new turn 4)
+  await page.reload()
+  await page.getByTestId('understanding-pill-current').waitFor()
+  assert.equal(await page.getByTestId('understanding-pill-v1').count(), 1)
+  assert.equal(await page.getByTestId('understanding-pill-v2').count(), 1)
+  assert.equal(await page.getByTestId('understanding-pill-turn-turn-v2-disc1').count(), 1)
+  await page.getByTestId('understanding-pill-turn-turn-v2-disc1').locator('button.kup-bar').click()
+  assert.match(await overview.innerText(), /师生都要审核讨论/u)
+  // Switch to Project A -> closes understanding cleanly with zero leakage
+  await page.locator(`button.project-item-btn[data-project-id="${clarifyProject.id}"]`).click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="project-understanding-view"]'))
+  assert.match(await page.getByTestId('understanding-pill-current').innerText(), /讨论中/u)
+  assert.deepEqual(errors, [])
+  t.diagnostic(`Chrome ${browser.version()} · Batch 1 full middle-column understanding verified · modelCalls=${modelCalls}`)
+})

@@ -1,10 +1,12 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowCounterClockwise,
   ArrowRight,
   ArrowUp,
   Brain,
   CaretDown,
+  CaretUp,
+  ChatsCircle,
   Check,
   CheckCircle,
   Circle,
@@ -31,6 +33,7 @@ import { replyForTurn } from './kernel-conversation-reply.mjs'
 import { answerValues, questionState, sameReplies, viewFailure } from './kernel-resume.mjs'
 import { renderWorkspaceSummary } from './kernel-summary.mjs'
 import { KernelPlanCard } from './KernelPlanCard.jsx'
+import { KernelProjectUnderstanding } from './KernelProjectUnderstanding.jsx'
 import { KernelUnderstandingPill } from './KernelUnderstandingPill.jsx'
 import {
   recordLabel,
@@ -532,7 +535,7 @@ function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings
   )
 }
 
-function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, onOpenBlueprint, activeBlueprintSpec = null, media, onZoom, suppressFailureReply = false }) {
+function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, understandingEntry = null, activeRoleId = null, rawAiDefaults = null, onRevokeDefault = null, busy = false, canUndo = false, onUndoToTurn = null, onLocate, onOpenBlueprint, activeBlueprintKey = null, recentMode = false, media, onZoom, suppressFailureReply = false }) {
   const [confirmingUndo, setConfirmingUndo] = useState(false)
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
@@ -543,11 +546,12 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
   const displayText = media?.displayText ?? turn.text
   const persistedAttachments = Array.isArray(turn.attachments) ? turn.attachments : []
   const replyText = replyForTurn(turn, kernel, t, turns, {
-    hasVersionFootnote: Boolean(historySpec || hasCurrentFootnote),
+    hasVersionFootnote: Boolean(understandingEntry?.spec),
     developer,
   })
+  const isEntryActive = Boolean(activeBlueprintKey && understandingEntry && activeBlueprintKey === understandingEntry.key)
   return (
-    <div className="turn">
+    <div className={recentMode ? 'turn k-recent-turn' : 'turn'}>
       {(displayText || quote || media?.screenshots?.length > 0 || persistedAttachments.length > 0) && (
         <Bubble
           text={displayText}
@@ -573,7 +577,7 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
           ))}
         </details>
       )}
-      {!suppressFailureReply && <div className="by">
+      {!suppressFailureReply && !recentMode && <div className="by">
         <Brand size={15} />
         <b>AISEP</b>
         {canUndo && onUndoToTurn && (
@@ -614,24 +618,56 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
           </span>
         )}
       </div>}
-      {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} developer={developer} />}
+      {workStyle === 'engineering' && !recentMode && <ThoughtCard turn={turn} t={t} developer={developer} />}
       {!suppressFailureReply && <ReplyProse text={replyText} />}
-      {developer && showStrategyHint && <StrategyHint turn={turn} t={t} />}
-      {developer && <Activity {...{ turn, locale, t }} />}
-      {historySpec && (
+      {developer && showStrategyHint && !recentMode && <StrategyHint turn={turn} t={t} />}
+      {developer && !recentMode && <Activity {...{ turn, locale, t }} />}
+      {understandingEntry && (recentMode ? (
+        <button
+          type="button"
+          className={'k-recent-capsule' + (isEntryActive ? ' is-active' : '')}
+          data-testid={`recent-pill-${understandingEntry.key}`}
+          onClick={() => onOpenBlueprint?.({
+            spec: understandingEntry.spec,
+            previous: understandingEntry.previous,
+            isPreview: understandingEntry.isPreview,
+            isHistory: understandingEntry.isHistory,
+            requestId: understandingEntry.requestId,
+            isCurrent: understandingEntry.isCurrent,
+            turnUnderstanding: understandingEntry.turnUnderstanding,
+            entryKey: understandingEntry.key,
+            testId: understandingEntry.testId,
+          })}
+        >
+          <FileText size={13} aria-hidden="true" />
+          <strong>
+            {understandingEntry.version != null
+              ? t(`项目理解 V${understandingEntry.version}`, `Understanding V${understandingEntry.version}`)
+              : t('项目理解 · 讨论中', 'Understanding · Discussing')}
+          </strong>
+          {understandingEntry.topic && <span>{understandingEntry.topic}</span>}
+        </button>
+      ) : (
         <KernelUnderstandingPill
           kernel={kernel}
-          spec={historySpec}
-          previous={historyPrevious}
-          isHistory
+          spec={understandingEntry.spec}
+          previous={understandingEntry.previous}
+          isPreview={understandingEntry.isPreview}
+          isHistory={understandingEntry.isHistory}
+          turnEntry={understandingEntry}
+          testId={understandingEntry.testId}
+          activeRoleId={understandingEntry.isCurrent ? activeRoleId : null}
+          aiDefaults={understandingEntry.isCurrent ? rawAiDefaults : undefined}
+          onRevokeDefault={understandingEntry.isCurrent ? onRevokeDefault : undefined}
+          busy={busy}
           onLocate={onLocate}
           onOpenBlueprint={onOpenBlueprint}
-          isBlueprintActive={activeBlueprintSpec === historySpec}
+          isBlueprintActive={isEntryActive}
           t={t}
           en={en}
         />
-      )}
-      <div className="k-history-slot" id={'turn-' + turn.requestId} />
+      ))}
+      {!recentMode && <div className="k-history-slot" id={'turn-' + turn.requestId} />}
     </div>
   )
 }
@@ -895,8 +931,15 @@ export function KernelConversation({
   onChangeSettings,
   providers,
   onOpenSettings,
+  understandingEntries = [],
+  activeBlueprintPayload = null,
+  liveBlueprintSpec = null,
+  understandingObservations = [],
   onOpenBlueprint,
-  activeBlueprintSpec = null,
+  onCloseBlueprint,
+  onSelectUnderstandingEntry,
+  onCiteFromBlueprint,
+  onRevokeDefaultFromOverview,
 }) {
   const { kernel, turns, steps, loading, problem, send, busy, refresh, compactContext, undoToTurn, trialAction } = model
   const handleUndoToTurn = undoToTurn ? async (targetRequestId) => {
@@ -932,14 +975,28 @@ export function KernelConversation({
   const [sentMedia, setSentMedia] = useState({})
   const [zoomShot, setZoomShot] = useState(null)
   const [dragOver, setDragOver] = useState(false)
+  const [recentHeight, setRecentHeight] = useState(0)
+  const [isDraggingRecent, setIsDraggingRecent] = useState(false)
+  const [hasUnreadInReading, setHasUnreadInReading] = useState(false)
+  const recentLogId = useId()
   const pendingMediaRef = useRef(null)
   const checkingReference = useRef(false)
   const currentSubmission = useRef(null)
+  const midStackRef = useRef(null)
+  const recentLogRef = useRef(null)
+  const recentGrabRef = useRef(null)
+  const recentDragRef = useRef(null)
+  const recentNoTapRef = useRef(false)
+  const savedThreadScrollRef = useRef(0)
+  const wasUnderstandingOpenRef = useRef(false)
+  const lastSeenTurnRef = useRef({ count: turns.length, id: turns.at(-1)?.requestId ?? null })
+  const turnsArrivedWhileReadingRef = useRef(false)
   const log = useRef(),
     thread = useRef(),
     file = useRef(),
     follow = useRef()
   follow.current = locate
+  const isUnderstandingOpen = Boolean(!developer && activeBlueprintPayload)
   const locale = en ? 'en' : 'zh-CN',
     card = currentCard(turns, kernel),
     flight = p.inFlight
@@ -1005,22 +1062,9 @@ export function KernelConversation({
       }
     }
   }
-  const comparing = Boolean(kernel?.preview && !kernel.preview.presentationOnly)
   const activeUnderstandingSpec = kernel?.preview ?? kernel?.current
-  const historyList = Array.isArray(kernel?.history) ? kernel.history : []
-  const activePreviousSpec = kernel?.preview
-    ? kernel?.current
-    : historyList.at(-1) ?? null
-  const historyByRequest = new Map()
-  const orderedHistory = comparing ? [...historyList, kernel?.current].filter(Boolean) : historyList
-  orderedHistory.forEach((specItem, idx) => {
-    if (specItem?.request) {
-      historyByRequest.set(specItem.request, {
-        spec: specItem,
-        previous: idx > 0 ? orderedHistory[idx - 1] : null,
-      })
-    }
-  })
+  const entryByRequest = new Map(understandingEntries.filter((entry) => entry?.requestId).map((entry) => [entry.requestId, entry]))
+  const standaloneCurrentEntry = !turns.length ? (understandingEntries[0] ?? null) : null
   const activeRoleId = kernel?.actors?.find((a) => a.id === actor)?.roles?.[0] ?? null
   const rawAiDefaults = kernel?.visualModel?.aiDefaults ??
     activeUnderstandingSpec?.aiDefaults ??
@@ -1032,9 +1076,86 @@ export function KernelConversation({
       notify?.(t('未能关闭该默认护栏，请查看下方原因。', 'Could not disable this default. See details below.'))
     }
   } : null
+
+  const maxRecentPull = () => {
+    const h = midStackRef.current?.offsetHeight || 680
+    return Math.max(120, Math.min(390, Math.round(h * 0.56)))
+  }
+  const setRecentLift = (px, scrollToBottom = false) => {
+    const next = Math.min(Math.max(0, Math.round(px)), maxRecentPull())
+    setRecentHeight(next)
+    if (next > 0) {
+      setHasUnreadInReading(false)
+      if (scrollToBottom) {
+        requestAnimationFrame(() => {
+          const el = recentLogRef.current
+          if (el) el.scrollTop = el.scrollHeight
+        })
+      }
+    }
+  }
+
+  useEffect(() => {
+    setRecentHeight(0)
+    setHasUnreadInReading(false)
+    wasUnderstandingOpenRef.current = false
+  }, [p.id])
+
+  useLayoutEffect(() => {
+    const wasOpen = wasUnderstandingOpenRef.current
+    if (isUnderstandingOpen && !wasOpen) {
+      savedThreadScrollRef.current = thread.current?.scrollTop ?? 0
+      turnsArrivedWhileReadingRef.current = false
+      lastSeenTurnRef.current = { count: turns.length, id: turns.at(-1)?.requestId ?? null }
+    } else if (!isUnderstandingOpen && wasOpen) {
+      setRecentHeight(0)
+      setHasUnreadInReading(false)
+      if (thread.current && !turnsArrivedWhileReadingRef.current) {
+        thread.current.scrollTop = savedThreadScrollRef.current
+      }
+    }
+    wasUnderstandingOpenRef.current = isUnderstandingOpen
+  }, [isUnderstandingOpen])
+
+  useEffect(() => {
+    const nextCount = turns.length
+    const nextId = turns.at(-1)?.requestId ?? null
+    const prev = lastSeenTurnRef.current
+    const changed = nextCount !== prev.count || nextId !== prev.id
+    lastSeenTurnRef.current = { count: nextCount, id: nextId }
+    if (!isUnderstandingOpen) return
+    if (changed) {
+      turnsArrivedWhileReadingRef.current = true
+      if (recentHeight === 0) setHasUnreadInReading(true)
+      else if (recentLogRef.current) {
+        requestAnimationFrame(() => {
+          if (recentLogRef.current) recentLogRef.current.scrollTop = recentLogRef.current.scrollHeight
+        })
+      }
+    }
+  }, [turns.length, turns.at(-1)?.requestId, isUnderstandingOpen, recentHeight])
+
+  useEffect(() => {
+    if (!isUnderstandingOpen) return
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
+      if (document.querySelector('dialog[open], [data-testid="settings-modal"], [data-testid="kernel-export-review"]')) return
+      if (event.target instanceof Element && event.target.closest('.dropdown, .k-model-menu')) return
+      event.preventDefault()
+      if (recentHeight > 0) {
+        setRecentHeight(0)
+        recentGrabRef.current?.focus({ preventScroll: true })
+      } else {
+        onCloseBlueprint?.()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isUnderstandingOpen, recentHeight, onCloseBlueprint])
+
   useEffect(() => {
     const area = thread.current
-    if (!area) return
+    if (!area || isUnderstandingOpen) return
     const focus =
       area.querySelector('.k-questions,.k-error,.k-running') ||
       area.querySelector('.k-turns > .turn:last-child')
@@ -1043,7 +1164,7 @@ export function KernelConversation({
         0,
         focus.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop - 22,
       )
-  }, [turns.length, kernel?.session, flight?.requestId, error, card?.requestId, stored?.index, owner, !!resume])
+  }, [turns.length, kernel?.session, flight?.requestId, error, card?.requestId, stored?.index, owner, !!resume, isUnderstandingOpen])
   useEffect(() => {
     const reqId = flight?.requestId
     if (!reqId || !pendingMediaRef.current) return
@@ -1176,9 +1297,110 @@ export function KernelConversation({
     const files = e.dataTransfer?.files
     if (files?.length) ingestFiles(files)
   }
+  const activeQuestionCard = card && !flight ? (cardActor && cardActor !== actor ? (
+    <div className="k-page-notice" role="status">
+      {t('请切回引用记录时的身份作答。', 'Switch back to the identity that selected the record to answer.')}
+    </div>
+  ) : (
+    <Questions
+      key={`${owner}/${card.requestId}`}
+      {...{
+        card,
+        t,
+        busy,
+        resume,
+        error: kernel?.viewError,
+        stored,
+        save: (answers) => saveDraft({ answers }),
+        submit: (body) => send(body, owner),
+      }}
+    />
+  )) : null
+
+  const activePendingBlock = flight ? (
+    <Pending
+      {...{ steps, locale, developer, t }}
+      onCancel={!flight.owner || flight.owner === owner ? model.abortRequest : undefined}
+      media={sentMedia[flight.requestId] ?? null}
+      onZoom={setZoomShot}
+      flight={flight.owner && flight.owner !== owner ? { startedAt: flight.startedAt } : flight}
+    />
+  ) : null
+
+  const activeErrorBlock = error ? (
+    <div className="k-error" role="alert">
+      <WarningCircle size={19} />
+      <div>
+        {[issue(error, t), versionHint, retryHint].filter(Boolean).join(' ')}
+        {generationError && (
+          <details key={error}>
+            <summary>{t('错误详情', 'Error details')}</summary>
+            <code>{error}</code>
+          </details>
+        )}
+      </div>
+      {p.remoteId && !generationError && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW', 'REQUEST_STOPPED'].includes(error) && (
+        <button
+          onClick={() => {
+            patch(p.id, { error: null })
+            refresh()
+          }}
+        >
+          <ArrowsClockwise size={15} />
+          {t('重新载入', 'Reload')}
+        </button>
+      )}
+    </div>
+  ) : null
+
+  const onRecentPointerDown = (event) => {
+    if (event.button !== 0) return
+    recentNoTapRef.current = false
+    const el = recentLogRef.current
+    recentDragRef.current = {
+      y: event.clientY,
+      h: recentHeight,
+      atBottom: !el || (el.scrollHeight - el.scrollTop - el.clientHeight < 12),
+    }
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
+  }
+  const onRecentPointerMove = (event) => {
+    const drag = recentDragRef.current
+    if (!drag) return
+    const dy = drag.y - event.clientY
+    if (!recentNoTapRef.current && Math.abs(dy) < 4) return
+    recentNoTapRef.current = true
+    setIsDraggingRecent(true)
+    setRecentLift(drag.h + dy, drag.h === 0 || drag.atBottom)
+  }
+  const onRecentPointerEnd = () => {
+    if (!recentDragRef.current) return
+    recentDragRef.current = null
+    setIsDraggingRecent(false)
+    if (recentNoTapRef.current) {
+      setRecentLift(recentHeight < 85 ? 0 : Math.max(140, recentHeight), false)
+      setTimeout(() => { recentNoTapRef.current = false }, 220)
+    }
+  }
+  const onRecentClick = (event) => {
+    if (recentNoTapRef.current && event.detail) {
+      recentNoTapRef.current = false
+      return
+    }
+    setRecentLift(recentHeight > 0 ? 0 : Math.min(230, maxRecentPull()), true)
+  }
+  const onRecentKeyDown = (event) => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    if (event.key === 'Home') setRecentLift(0, false)
+    else if (event.key === 'End') setRecentLift(maxRecentPull(), true)
+    else if (event.key === 'ArrowUp') setRecentLift(Math.max(150, recentHeight + 55), true)
+    else setRecentLift(recentHeight < 155 ? 0 : recentHeight - 55, true)
+  }
+
   return (
-    <>
-      <div className="thread k-thread" ref={thread}>
+    <div className={isUnderstandingOpen ? 'k-mid-stack is-reading' : 'k-mid-stack'} ref={midStackRef}>
+      <div className="thread k-thread" ref={thread} hidden={isUnderstandingOpen}>
         <div className="thread-in">
           {welcome && (
             <div className="welcome">
@@ -1195,8 +1417,7 @@ export function KernelConversation({
           <div ref={log} className="k-log">
             <div className="k-turns">
               {turns.map((turn, idx) => {
-                const hist = historyByRequest.get(turn.requestId)
-                const isLatestWithFootnote = Boolean(activeUnderstandingSpec && idx === turns.length - 1)
+                const entry = entryByRequest.get(turn.requestId) ?? null
                 return (
                   <Turn
                     key={turn.requestId}
@@ -1204,9 +1425,11 @@ export function KernelConversation({
                     projectId={p.remoteId}
                     workStyle={workStyle}
                     showStrategyHint={!!settings?.showStrategyHintInChat}
-                    historySpec={hist?.spec ?? null}
-                    historyPrevious={hist?.previous ?? null}
-                    hasCurrentFootnote={isLatestWithFootnote}
+                    understandingEntry={entry}
+                    activeRoleId={activeRoleId}
+                    rawAiDefaults={rawAiDefaults}
+                    onRevokeDefault={handleRevokeDefault}
+                    busy={busy}
                     suppressFailureReply={Boolean(generationError && p.failed?.requestId === turn.requestId &&
                       turn.status === 'blocked' && turn.result?.unimplemented?.code === error)}
                     canUndo={Boolean(turns.length > 1 && idx < turns.length - 1 && !busy && !pending && handleUndoToTurn)}
@@ -1215,30 +1438,33 @@ export function KernelConversation({
                     onZoom={setZoomShot}
                     onLocate={(ref) => follow.current?.(ref)}
                     onOpenBlueprint={onOpenBlueprint}
-                    activeBlueprintSpec={activeBlueprintSpec}
+                    activeBlueprintKey={activeBlueprintPayload?.entryKey ?? null}
                   />
                 )
               })}
             </div>
-            {activeUnderstandingSpec && (
+            {standaloneCurrentEntry && (
               <KernelUnderstandingPill
                 kernel={kernel}
-                spec={activeUnderstandingSpec}
-                previous={activePreviousSpec}
-                isPreview={Boolean(kernel?.preview)}
+                spec={standaloneCurrentEntry.spec}
+                previous={standaloneCurrentEntry.previous}
+                isPreview={standaloneCurrentEntry.isPreview}
+                isHistory={false}
+                turnEntry={standaloneCurrentEntry}
+                testId={standaloneCurrentEntry.testId}
                 activeRoleId={activeRoleId}
                 aiDefaults={rawAiDefaults}
                 onRevokeDefault={handleRevokeDefault}
                 busy={busy}
                 onLocate={(ref) => follow.current?.(ref)}
                 onOpenBlueprint={onOpenBlueprint}
-                isBlueprintActive={activeBlueprintSpec === activeUnderstandingSpec}
+                isBlueprintActive={activeBlueprintPayload?.entryKey === standaloneCurrentEntry.key}
                 t={t}
                 en={en}
               />
             )}
           </div>
-          {!flight && kernel?.pendingPlan && (
+          {!isUnderstandingOpen && !flight && kernel?.pendingPlan && (
             <KernelPlanCard
               pendingPlan={kernel.pendingPlan}
               busy={busy}
@@ -1259,42 +1485,14 @@ export function KernelConversation({
               } : null}
             />
           )}
-          {flight && <Pending {...{ steps, locale, developer, t }}
-            onCancel={!flight.owner || flight.owner === owner ? model.abortRequest : undefined}
-            media={sentMedia[flight.requestId] ?? null}
-            onZoom={setZoomShot}
-            flight={flight.owner && flight.owner !== owner ? { startedAt: flight.startedAt } : flight} />}
-          {!flight && p.requestNotice === 'committed' && (
+          {!isUnderstandingOpen && activePendingBlock}
+          {!isUnderstandingOpen && !flight && p.requestNotice === 'committed' && (
             <div className="k-page-notice" role="status">
               {t('本轮已完成并提交，停止请求没有撤回结果。', 'This turn was already committed; the stop request did not undo it.')}
             </div>
           )}
-          {error && (
-            <div className="k-error" role="alert">
-              <WarningCircle size={19} />
-              <div>
-                {[issue(error, t), versionHint, retryHint].filter(Boolean).join(' ')}
-                {generationError && (
-                  <details key={error}>
-                    <summary>{t('错误详情', 'Error details')}</summary>
-                    <code>{error}</code>
-                  </details>
-                )}
-              </div>
-              {p.remoteId && !generationError && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW', 'REQUEST_STOPPED'].includes(error) && (
-                  <button
-                    onClick={() => {
-                      patch(p.id, { error: null })
-                      refresh()
-                    }}
-                  >
-                    <ArrowsClockwise size={15} />
-                    {t('重新载入', 'Reload')}
-                  </button>
-              )}
-            </div>
-          )}
-          {failedText && (
+          {!isUnderstandingOpen && activeErrorBlock}
+          {!isUnderstandingOpen && failedText && (
             <details className="kw-failed-draft">
               <summary>{t('上次发送的文字', 'Previous submission')}</summary>
               <p>{failedText}</p>
@@ -1304,25 +1502,7 @@ export function KernelConversation({
               }}>{t('加入草稿', 'Add to draft')}</button>
             </details>
           )}
-          {card && !flight && (cardActor && cardActor !== actor ? (
-            <div className="k-page-notice" role="status">
-              {t('请切回引用记录时的身份作答。', 'Switch back to the identity that selected the record to answer.')}
-            </div>
-          ) : (
-            <Questions
-              key={`${owner}/${card.requestId}`}
-              {...{
-                card,
-                t,
-                busy,
-                resume,
-                error: kernel?.viewError,
-                stored,
-                save: (answers) => saveDraft({ answers }),
-                submit: (body) => send(body, owner),
-              }}
-            />
-          ))}
+          {!isUnderstandingOpen && activeQuestionCard}
           {welcome && (
             <div className="starters">
               <small>{t('从一句话开始', 'Start with a sentence')}</small>
@@ -1346,193 +1526,291 @@ export function KernelConversation({
           )}
         </div>
       </div>
-      <OutstandingChanges {...{ model, t }} />
-      {showComposer && (
-        <div className="compose-wrap">
-          {!card && resume && <PageNotice {...{ t, resume }} error={kernel.viewError} changed={!matching} />}
-          <div
-            className={'composer' + (dragOver ? ' is-drag-over' : '')}
-            onDragOver={(e) => {
-              if (editorDisabled) return
-              e.preventDefault()
-              if (!dragOver) setDragOver(true)
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false)
-            }}
-            onDrop={handleDrop}
-          >
-            {reference && (
+
+      {isUnderstandingOpen && (
+        <KernelProjectUnderstanding
+          {...activeBlueprintPayload}
+          projectTitle={p.title}
+          turnEntries={understandingEntries}
+          activeEntryKey={activeBlueprintPayload.entryKey}
+          onSelectEntry={onSelectUnderstandingEntry}
+          comparisonSpec={activeBlueprintPayload.isHistory ? liveBlueprintSpec : null}
+          comparisonIsPreview={Boolean(kernel?.preview)}
+          pending={!activeBlueprintPayload.isHistory ? (kernel?.unimplemented ?? []) : []}
+          aiDefaults={activeBlueprintPayload.spec?.aiDefaults ?? (!activeBlueprintPayload.isHistory ? kernel?.visualModel?.aiDefaults : null) ?? []}
+          onRevokeDefault={onRevokeDefaultFromOverview}
+          busy={busy}
+          observations={understandingObservations}
+          reference={!referenceStale && reference?.kind !== 'blueprint' ? reference : null}
+          onClose={onCloseBlueprint}
+          onCite={onCiteFromBlueprint}
+          t={t}
+          en={en}
+        />
+      )}
+
+      <div className={isUnderstandingOpen ? 'k-lower is-reading' : 'k-lower'}>
+        {isUnderstandingOpen && (
+          <div className={`k-recent-sheet${recentHeight > 0 ? ' is-open' : ''}${isDraggingRecent ? ' is-dragging' : ''}`}>
+            <button
+              ref={recentGrabRef}
+              type="button"
+              className="k-recent-grab"
+              data-testid="recent-chat-toggle"
+              aria-expanded={recentHeight > 0}
+              aria-controls={recentLogId}
+              aria-label={recentHeight > 0
+                ? t('收起最近对话，可上下拖动', 'Collapse recent chat, drag up or down')
+                : t('展开最近对话，可上下拖动', 'Expand recent chat, drag up or down')}
+              onPointerDown={onRecentPointerDown}
+              onPointerMove={onRecentPointerMove}
+              onPointerUp={onRecentPointerEnd}
+              onPointerCancel={onRecentPointerEnd}
+              onClick={onRecentClick}
+              onKeyDown={onRecentKeyDown}
+            >
+              <span className="k-recent-grip" aria-hidden="true" />
+              <span className="k-recent-title">
+                <ChatsCircle size={14} aria-hidden="true" />
+                <span>{t('最近对话', 'Recent chat')}</span>
+                {flight && <span className="k-recent-status">{t('处理中…', 'Working…')}</span>}
+                {!flight && hasUnreadInReading && recentHeight === 0 && (
+                  <span className="k-recent-new" data-testid="recent-chat-unread">{t('有新回复', 'New reply')}</span>
+                )}
+                {!flight && card && recentHeight === 0 && (
+                  <span className="k-recent-new">{t('待确认问题', 'Open questions')}</span>
+                )}
+              </span>
+              <span className="k-recent-chev" aria-hidden="true">
+                {recentHeight > 0 ? <CaretDown size={13} /> : <CaretUp size={13} />}
+              </span>
+            </button>
+            {recentHeight > 0 && (
               <div
-                className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : reference.kind === 'blueprint' ? ' is-ui is-blueprint' : '')}
-                title={reference.uiElement?.cssPath || undefined}
-                data-testid={reference.kind === 'ui' ? 'ui-element-reference' : reference.kind === 'blueprint' ? 'blueprint-reference' : 'record-reference'}
+                id={recentLogId}
+                ref={recentLogRef}
+                className="k-recent-log"
+                data-testid="recent-chat-log"
+                style={{ height: `${recentHeight}px` }}
+                aria-label={t('最近对话', 'Recent chat')}
               >
-                {reference.previewDataUrl && (
+                {turns.map((turn) => (
+                  <Turn
+                    key={turn.requestId}
+                    {...{ turn, turns, kernel, t, locale, en, developer }}
+                    projectId={p.remoteId}
+                    workStyle={workStyle}
+                    understandingEntry={entryByRequest.get(turn.requestId) ?? null}
+                    recentMode
+                    suppressFailureReply={Boolean(generationError && p.failed?.requestId === turn.requestId &&
+                      turn.status === 'blocked' && turn.result?.unimplemented?.code === error)}
+                    media={sentMedia[turn.requestId] ?? null}
+                    onZoom={setZoomShot}
+                    onLocate={(ref) => follow.current?.(ref)}
+                    onOpenBlueprint={onOpenBlueprint}
+                    activeBlueprintKey={activeBlueprintPayload?.entryKey ?? null}
+                  />
+                ))}
+                {activePendingBlock}
+                {activeErrorBlock}
+                {activeQuestionCard}
+              </div>
+            )}
+          </div>
+        )}
+        <OutstandingChanges {...{ model, t }} />
+        {showComposer && (
+          <div className="compose-wrap">
+            {!card && resume && <PageNotice {...{ t, resume }} error={kernel.viewError} changed={!matching} />}
+            <div
+              className={'composer' + (dragOver ? ' is-drag-over' : '')}
+              onDragOver={(e) => {
+                if (editorDisabled) return
+                e.preventDefault()
+                if (!dragOver) setDragOver(true)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false)
+              }}
+              onDrop={handleDrop}
+            >
+              {reference && (
+                <div
+                  className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : reference.kind === 'blueprint' ? ' is-ui is-blueprint' : '')}
+                  title={reference.uiElement?.cssPath || undefined}
+                  data-testid={reference.kind === 'ui' ? 'ui-element-reference' : reference.kind === 'blueprint' ? 'blueprint-reference' : 'record-reference'}
+                >
+                  {reference.previewDataUrl && (
+                    <button
+                      type="button"
+                      className="ref-thumb"
+                      onClick={() => setZoomShot({ dataUrl: reference.previewDataUrl, label: reference.quote })}
+                      aria-label={t('放大元素预览图', 'Zoom element preview')}
+                    >
+                      <img src={reference.previewDataUrl} alt="" />
+                    </button>
+                  )}
+                  {reference.kind === 'ui' ? <Crosshair size={14} /> : reference.kind === 'blueprint' ? <SquaresFour size={14} weight="duotone" /> : <Selection size={14} />}
+                  <span>{reference.quote}</span>
+                  {referenceStale && <small>{t('请重新选择或移除引用', 'Reselect or remove this reference')}</small>}
+                  {!referenceStale && !reference.binding && reference.contextReference?.target?.id?.startsWith('css:') &&
+                    <small>{reference.contextReference.source?.pageHash && /^css:#[A-Za-z_][\w-]*$/u.test(reference.contextReference.target.id)
+                      ? t('发送时会核对当前页面和目标；失效时请重新选择。', 'The current page and target will be checked when you send. Reselect if they are no longer valid.')
+                      : t('此页面元素的位置尚未核实；可以提问，修改请移除引用后描述目标。', 'This page location is unverified; ask about it, or remove the reference and describe the target to change it.')}</small>}
+                  <IconButton
+                    as={X}
+                    size={13}
+                    label={t('取消引用', 'Remove reference')}
+                    onClick={() => {
+                      if (resume?.reference || resume?.contextReference) saveDraft({
+                        ...(resume.reference && { removedBinding:resume.reference.binding }),
+                        ...(resume.contextReference && { removedContextReferenceId:resume.contextReference.id }),
+                      })
+                      clearReference()
+                    }}
+                  />
+                </div>
+              )}
+              {attachments.length > 0 && (
+                <div className="compose-attachments" data-testid="compose-attachments" aria-label={t('已添加附件', 'Attached files')}>
+                  {attachments.map((att) => (
+                    isImageAttachment(att) ? (
+                      <div key={att.id} className="attach-card">
+                        <button
+                          type="button"
+                          className="attach-preview"
+                          onClick={() => setZoomShot(att)}
+                          title={att.label || att.name || t('点击放大查看图片', 'Click to zoom image')}
+                          aria-label={att.label || att.name || t('查看图片', 'View image')}
+                        >
+                          <img src={att.dataUrl} alt={att.label || att.name || t('图片附件', 'Image attachment')} />
+                        </button>
+                        <button
+                          type="button"
+                          className="attach-remove"
+                          aria-label={t('移除附件', 'Remove attachment')}
+                          onClick={() => removeAttachment?.(att.id)}
+                        >
+                          <X size={11} weight="bold" />
+                        </button>
+                        <span className="attach-meta">
+                          {att.width && att.height ? `${att.width}×${att.height}` : formatAttachmentSize(att.size)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div key={att.id} className="attach-doc-chip" data-testid="attach-doc-chip">
+                        <FileText size={15} className="attach-doc-icon" aria-hidden="true" />
+                        <div className="attach-doc-info">
+                          <span className="attach-doc-name" title={att.name}>{att.name || att.label}</span>
+                          <small className="attach-doc-meta">
+                            {attachmentExtBadge(att.name, att.mime)} · {formatAttachmentSize(att.size)}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="attach-doc-remove"
+                          aria-label={t('移除附件', 'Remove attachment')}
+                          onClick={() => removeAttachment?.(att.id)}
+                        >
+                          <X size={11} weight="bold" />
+                        </button>
+                      </div>
+                    )
+                  ))}
+                </div>
+              )}
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={text}
+                disabled={editorDisabled}
+                aria-label={t('对话', 'Chat')}
+                placeholder={
+                  attachments.length > 0 && !text.trim()
+                    ? t('请补充一句说明（例如「参考这份表格做采购单」）…', 'Add a short note explaining what to do with the attachment…')
+                    : pending
+                      ? t('可以先写下一条，处理完成后再发送…', 'Draft your next message while this runs…')
+                      : kernel?.preview
+                        ? t('继续修改这份预览，或问一问结果…', 'Keep editing this preview, or ask about its results…')
+                        : kernel?.current
+                          ? t('说说你想怎么改…', 'What would you like to change?')
+                          : t('描述你的想法，支持拖拽或粘贴图片与文档…', 'Describe your idea, or drop/paste images & documents…')
+                }
+                onChange={(e) => setText(e.target.value)}
+                onPaste={handlePaste}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !disabled) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
+              />
+              <div className="compose-bottom">
+                <input
+                  hidden
+                  ref={file}
+                  type="file"
+                  multiple
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.csv,.txt,.md"
+                  onChange={attach}
+                />
+                <IconButton
+                  as={Paperclip}
+                  label={t('添加图片或文档（PDF / Word / Excel / 文本）', 'Attach images or documents (PDF / Word / Excel / Text)')}
+                  disabled={editorDisabled}
+                  onClick={() => file.current.click()}
+                />
+                <ModelPicker
+                  providers={providers}
+                  selectedModelId={selectedModelId}
+                  onSelectModel={handleSelectModel}
+                  onOpenSettings={onOpenSettings}
+                  t={t}
+                  en={en}
+                />
+                <ContextMeter
+                  contextUsage={kernel?.contextUsage ?? null}
+                  kernel={kernel}
+                  turns={turns}
+                  providers={providers}
+                  modelId={selectedModelId}
+                  harnessId={selectedHarnessId}
+                  canCompact={Boolean(p.remoteId && turns.length > 0 && !busy)}
+                  compacting={trialAction === 'compactContext'}
+                  onCompact={handleCompactContext}
+                  onOpenSettings={onOpenSettings}
+                  t={t}
+                  en={en}
+                />
+                {isUnderstandingOpen && activeBlueprintPayload?.isHistory && (
+                  <span className="k-compose-context" data-testid="compose-history-hint">
+                    {t('发给当前项目', 'To current project')}
+                  </span>
+                )}
+                {matching ? (
+                  <button className="primary k-resume" disabled={disabled} onClick={() => {
+                    setText(text)
+                    send({ ...resume, resumeView: true }, owner)
+                  }}>
+                    {t('只续画原型', 'Resume page only')}
+                    <ArrowRight size={15} />
+                  </button>
+                ) : (
                   <button
-                    type="button"
-                    className="ref-thumb"
-                    onClick={() => setZoomShot({ dataUrl: reference.previewDataUrl, label: reference.quote })}
-                    aria-label={t('放大元素预览图', 'Zoom element preview')}
+                    className="send"
+                    aria-label={t('发送', 'Send')}
+                    onClick={submit}
+                    disabled={disabled || !text.trim()}
                   >
-                    <img src={reference.previewDataUrl} alt="" />
+                    <ArrowUp size={18} weight="bold" />
                   </button>
                 )}
-                {reference.kind === 'ui' ? <Crosshair size={14} /> : reference.kind === 'blueprint' ? <SquaresFour size={14} weight="duotone" /> : <Selection size={14} />}
-                <span>{reference.quote}</span>
-                {referenceStale && <small>{t('请重新选择或移除引用', 'Reselect or remove this reference')}</small>}
-                {!referenceStale && !reference.binding && reference.contextReference?.target?.id?.startsWith('css:') &&
-                  <small>{reference.contextReference.source?.pageHash && /^css:#[A-Za-z_][\w-]*$/u.test(reference.contextReference.target.id)
-                    ? t('发送时会核对当前页面和目标；失效时请重新选择。', 'The current page and target will be checked when you send. Reselect if they are no longer valid.')
-                    : t('此页面元素的位置尚未核实；可以提问，修改请移除引用后描述目标。', 'This page location is unverified; ask about it, or remove the reference and describe the target to change it.')}</small>}
-                <IconButton
-                  as={X}
-                  size={13}
-                  label={t('取消引用', 'Remove reference')}
-                  onClick={() => {
-                    if (resume?.reference || resume?.contextReference) saveDraft({
-                      ...(resume.reference && { removedBinding:resume.reference.binding }),
-                      ...(resume.contextReference && { removedContextReferenceId:resume.contextReference.id }),
-                    })
-                    clearReference()
-                  }}
-                />
               </div>
-            )}
-            {attachments.length > 0 && (
-              <div className="compose-attachments" data-testid="compose-attachments" aria-label={t('已添加附件', 'Attached files')}>
-                {attachments.map((att) => (
-                  isImageAttachment(att) ? (
-                    <div key={att.id} className="attach-card">
-                      <button
-                        type="button"
-                        className="attach-preview"
-                        onClick={() => setZoomShot(att)}
-                        title={att.label || att.name || t('点击放大查看图片', 'Click to zoom image')}
-                        aria-label={att.label || att.name || t('查看图片', 'View image')}
-                      >
-                        <img src={att.dataUrl} alt={att.label || att.name || t('图片附件', 'Image attachment')} />
-                      </button>
-                      <button
-                        type="button"
-                        className="attach-remove"
-                        aria-label={t('移除附件', 'Remove attachment')}
-                        onClick={() => removeAttachment?.(att.id)}
-                      >
-                        <X size={11} weight="bold" />
-                      </button>
-                      <span className="attach-meta">
-                        {att.width && att.height ? `${att.width}×${att.height}` : formatAttachmentSize(att.size)}
-                      </span>
-                    </div>
-                  ) : (
-                    <div key={att.id} className="attach-doc-chip" data-testid="attach-doc-chip">
-                      <FileText size={15} className="attach-doc-icon" aria-hidden="true" />
-                      <div className="attach-doc-info">
-                        <span className="attach-doc-name" title={att.name}>{att.name || att.label}</span>
-                        <small className="attach-doc-meta">
-                          {attachmentExtBadge(att.name, att.mime)} · {formatAttachmentSize(att.size)}
-                        </small>
-                      </div>
-                      <button
-                        type="button"
-                        className="attach-doc-remove"
-                        aria-label={t('移除附件', 'Remove attachment')}
-                        onClick={() => removeAttachment?.(att.id)}
-                      >
-                        <X size={11} weight="bold" />
-                      </button>
-                    </div>
-                  )
-                ))}
-              </div>
-            )}
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={text}
-              disabled={editorDisabled}
-              aria-label={t('对话', 'Chat')}
-              placeholder={
-                attachments.length > 0 && !text.trim()
-                  ? t('请补充一句说明（例如「参考这份表格做采购单」）…', 'Add a short note explaining what to do with the attachment…')
-                  : pending
-                    ? t('可以先写下一条，处理完成后再发送…', 'Draft your next message while this runs…')
-                    : kernel?.preview
-                      ? t('继续修改这份预览，或问一问结果…', 'Keep editing this preview, or ask about its results…')
-                      : kernel?.current
-                        ? t('说说你想怎么改…', 'What would you like to change?')
-                        : t('描述你的想法，支持拖拽或粘贴图片与文档…', 'Describe your idea, or drop/paste images & documents…')
-              }
-              onChange={(e) => setText(e.target.value)}
-              onPaste={handlePaste}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !disabled) {
-                  e.preventDefault()
-                  submit()
-                }
-              }}
-            />
-            <div className="compose-bottom">
-              <input
-                hidden
-                ref={file}
-                type="file"
-                multiple
-                accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.csv,.txt,.md"
-                onChange={attach}
-              />
-              <IconButton
-                as={Paperclip}
-                label={t('添加图片或文档（PDF / Word / Excel / 文本）', 'Attach images or documents (PDF / Word / Excel / Text)')}
-                disabled={editorDisabled}
-                onClick={() => file.current.click()}
-              />
-              <ModelPicker
-                providers={providers}
-                selectedModelId={selectedModelId}
-                onSelectModel={handleSelectModel}
-                onOpenSettings={onOpenSettings}
-                t={t}
-                en={en}
-              />
-              <ContextMeter
-                contextUsage={kernel?.contextUsage ?? null}
-                kernel={kernel}
-                turns={turns}
-                providers={providers}
-                modelId={selectedModelId}
-                harnessId={selectedHarnessId}
-                canCompact={Boolean(p.remoteId && turns.length > 0 && !busy)}
-                compacting={trialAction === 'compactContext'}
-                onCompact={handleCompactContext}
-                onOpenSettings={onOpenSettings}
-                t={t}
-                en={en}
-              />
-              {matching ? (
-                <button className="primary k-resume" disabled={disabled} onClick={() => {
-                  setText(text)
-                  send({ ...resume, resumeView: true }, owner)
-                }}>
-                  {t('只续画原型', 'Resume page only')}
-                  <ArrowRight size={15} />
-                </button>
-              ) : (
-                <button
-                  className="send"
-                  aria-label={t('发送', 'Send')}
-                  onClick={submit}
-                  disabled={disabled || !text.trim()}
-                >
-                  <ArrowUp size={18} weight="bold" />
-                </button>
-              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <CaptureLightbox shot={zoomShot} close={() => setZoomShot(null)} t={t} />
-    </>
+    </div>
   )
 }

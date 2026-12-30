@@ -445,9 +445,15 @@ test('independent correction replaces the provisional view, drawing from the pri
   const early = base.html.replace('Up to four','Up to five');
   const final = base.html.replace('Up to four','Up to six');
   const earlyEdits = edits.slice(0,2).map(edit=>({...edit,to:5}));
-  const input = offline(t,{contract:[{ruleEdits:earlyEdits},{ruleEdits:edits}],expectation:[checks()],ui:[early,final]});
+  const alignedEdits = edits.map((edit,index)=>index < 2 ? {...edit,from:5} : edit);
+  const input = offline(t,{contract:[{ruleEdits:earlyEdits},{ruleEdits:alignedEdits}],expectation:[checks()],ui:[early,final]});
   const result = await generateTurn({...input,text:newLimit,previous:base,sources:base.contract.sources});
   const [verify,provisional,redraw] = input.nodes;
+  const contractCalls = input.calls.filter(call=>call.stage==='contract');
+  assert.equal(contractCalls.length,2);
+  assert.equal(contractCalls[1].data.previous.contract.commands[0].guard[2],5);
+  assert.equal(contractCalls[1].data.previous.contract.commands[0].ensures[0][2],5);
+  assert.equal(input.calls.filter(call=>call.stage==='expectation').length,1);
   assert.equal(result.verification.aligned,true);
   assert.equal(result.contract.commands[0].guard[2],6);
   assert.equal(result.page.html,final);

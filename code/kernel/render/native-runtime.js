@@ -31,7 +31,10 @@
     caps: { commands: [], queries: [] },
     rowsByQuery: new Map(),
     queryProblems: new Map(),
+    queryInputs: new Map(),
+    clearedQueries: new Set(),
     refreshing: false,
+    queryBusy: new Set(),
     viewId: '',
     subsystemId: '',
     tabByNode: new Map(),
@@ -61,6 +64,10 @@
   let deferredFocusRender = false;
   let activeAutoRowActionsByEntity = new Map();
   let activeHoistedCreateNodes = [];
+  let activeQueryFormTargets = new Map();
+  const queryGenerations = new Map();
+
+  function invalidateQuery(id) { queryGenerations.set(id, (queryGenerations.get(id) || 0) + 1); }
 
   function setBanner(next) {
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
@@ -535,9 +542,9 @@
   }
 
   function queryProblemText(problem) {
-    return problem === 'input'
-      ? (isEn ? 'This view needs query input before records can be shown.' : '此视图需要查询条件，暂不能显示记录。')
-      : (isEn ? 'Could not load records. Please try again.' : '无法读取记录，请重试。');
+    if (problem === 'input') return isEn ? 'Enter the query conditions to see records.' : '请填写查询条件后查看记录。';
+    if (problem === 'loading') return isEn ? 'Loading records…' : '正在查询记录…';
+    return isEn ? 'Could not load records. Please try again.' : '无法读取记录，请重试。';
   }
 
   // Fold only a count strip proven to repeat an adjacent workflow's same query and states.
@@ -590,13 +597,14 @@
         if (f.default !== undefined) out[f.id] = f.default;
         else if (!f.required) out[f.id] = null;
         else if (f.type === 'text') out[f.id] = '';
+        else if (f.type === 'boolean') out[f.id] = false;
         continue;
       }
       if (f.type === 'integer' || String(f.type).startsWith('ref(')) {
         const num = Number(raw);
         out[f.id] = Number.isSafeInteger(num) ? num : raw;
       } else if (f.type === 'boolean') {
-        out[f.id] = Boolean(raw);
+        out[f.id] = typeof raw === 'string' ? (raw === 'true' ? true : raw === 'false' ? false : raw) : Boolean(raw);
       } else if (f.type === 'time' && typeof raw === 'string' && !raw.endsWith('Z')) {
         const dt = new Date(raw);
         out[f.id] = Number.isFinite(dt.getTime()) ? dt.toISOString() : raw;
@@ -605,6 +613,71 @@
       }
     }
     return out;
+  }
+
+  function resetQueryFilters(queryId) {
+    function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'table' && node.query === queryId) {
+        ui.tableSearch.delete(node.id);
+        ui.tableFilter.delete(node.id);
+      }
+      for (const slot of ['children', 'headerActions', 'rowActions']) if (Array.isArray(node[slot])) node[slot].forEach(walk);
+      for (const slot of ['content', 'item']) if (node[slot]) walk(node[slot]);
+      for (const slot of ['items', 'steps']) if (Array.isArray(node[slot])) node[slot].forEach(entry => walk(entry?.content));
+    }
+    for (const view of presentation.views || []) walk(view.root);
+  }
+
+  function runQuery(query, values) {
+    if (!findCapQuery(query.id)) return;
+    resetQueryFilters(query.id);
+    invalidateQuery(query.id);
+    const generation = queryGenerations.get(query.id);
+    ui.queryBusy.add(query.id);
+    ui.queryInputs.set(query.id, coerceInputValues(query, values));
+    ui.clearedQueries.delete(query.id);
+    ui.rowsByQuery.delete(query.id);
+    ui.queryProblems.set(query.id, 'loading');
+    render();
+    (async () => {
+      try {
+        const result = await window.aisep.query(query.id, ui.queryInputs.get(query.id));
+        if (generation !== queryGenerations.get(query.id) || !findCapQuery(query.id)) return;
+        if (result?.status !== 'ok' || !Array.isArray(result.rows)) throw new Error('Query failed');
+        ui.rowsByQuery.set(query.id, result.rows);
+        ui.queryProblems.delete(query.id);
+        if (ui.overlay?.row && ui.overlay.query === query.id) {
+          const row = result.rows.find(item => item._id === ui.overlay.row?._id);
+          if (row && ui.overlay.kind === 'detail') ui.overlay = { ...ui.overlay, row };
+          else if (!row) ui.overlay = null;
+        }
+      } catch {
+        if (generation !== queryGenerations.get(query.id) || !findCapQuery(query.id)) return;
+        ui.rowsByQuery.delete(query.id);
+        ui.queryProblems.set(query.id, 'error');
+      } finally {
+        if (generation === queryGenerations.get(query.id)) {
+          ui.queryBusy.delete(query.id);
+          if (pointerDownInMount) deferredFocusRender = true;
+          else renderPreservingFocus();
+        }
+      }
+    })();
+  }
+
+  function clearQuery(query, formKey) {
+    // Invalidate this query without canceling unrelated reads in flight.
+    invalidateQuery(query.id);
+    ui.queryBusy.delete(query.id);
+    resetQueryFilters(query.id);
+    ui.queryInputs.delete(query.id);
+    ui.clearedQueries.add(query.id);
+    ui.formState.set(formKey, {});
+    ui.dirtyForms.delete(formKey);
+    ui.rowsByQuery.delete(query.id);
+    ui.queryProblems.set(query.id, 'input');
+    render();
   }
 
   async function refreshAll({ preserveFocus = false } = {}) {
@@ -636,6 +709,10 @@
     const rolesChanged = capsLoaded && lastRoleKey !== roleKey(nextCaps);
     ui.caps = nextCaps;
     capsUnavailable = false;
+    if (JSON.stringify(previousCaps) !== JSON.stringify(nextCaps)) {
+      for (const id of ui.queryBusy) invalidateQuery(id);
+      ui.queryBusy.clear();
+    }
     lastRoleKey = roleKey(nextCaps);
     capsLoaded = true;
     if (rolesChanged) {
@@ -648,28 +725,59 @@
       ui.rawMinuteFields.clear();
       ui.unconfirmedForms.clear();
       ui.unconfirmedActions.clear();
+      ui.queryBusy.clear();
+      for (const id of queryGenerations.keys()) invalidateQuery(id);
+      ui.queryInputs.clear();
+      ui.clearedQueries.clear();
       ui.rowsByQuery = new Map();
       ui.queryProblems = new Map();
       render();
     }
+    const permittedQueries = new Set((ui.caps.queries || []).map(query => query.id));
+    for (const id of ui.queryInputs.keys()) {
+      if (!permittedQueries.has(id)) {
+        invalidateQuery(id);
+        ui.queryInputs.delete(id);
+        ui.queryBusy.delete(id);
+        ui.clearedQueries.delete(id);
+        ui.formState.delete(`query:${id}`);
+        ui.dirtyForms.delete(`query:${id}`);
+      }
+    }
     const nextRows = new Map();
     const problems = new Map();
+    const observedGenerations = new Map((ui.caps.queries || []).map(q => [q.id, queryGenerations.get(q.id) || 0]));
     const runnable = (ui.caps.queries || []).filter((q) => {
       const specQ = findContractQuery(q.id);
       const reqInputs = (specQ?.input || []).filter((f) => f.required && f.default === undefined);
-      if (reqInputs.length) problems.set(q.id, 'input');
-      return reqInputs.length === 0;
+      const needsInput = !ui.queryInputs.has(q.id) && (reqInputs.length > 0 || ui.clearedQueries.has(q.id));
+      if (needsInput) problems.set(q.id, 'input');
+      return !needsInput;
     });
+    const refreshRequests = new Map(runnable.map(q => {
+      invalidateQuery(q.id);
+      return [q.id, queryGenerations.get(q.id)];
+    }));
     await Promise.all(runnable.map(async (q) => {
       try {
-        const res = await window.aisep.query(q.id, {});
+        const res = await window.aisep.query(q.id, ui.queryInputs.get(q.id) || {});
+        if (refreshRequests.get(q.id) !== queryGenerations.get(q.id)) return;
         if (res?.status === 'ok' && Array.isArray(res.rows)) nextRows.set(q.id, res.rows);
         else problems.set(q.id, 'error');
       } catch {
+        if (refreshRequests.get(q.id) !== queryGenerations.get(q.id)) return;
         problems.set(q.id, 'error');
       }
     }));
     if (sequence !== refreshSequence) return;
+    for (const q of ui.caps.queries || []) {
+      const expected = refreshRequests.get(q.id) ?? observedGenerations.get(q.id);
+      if ((queryGenerations.get(q.id) || 0) === expected) continue;
+      nextRows.delete(q.id);
+      problems.delete(q.id);
+      if (ui.rowsByQuery.has(q.id)) nextRows.set(q.id, ui.rowsByQuery.get(q.id));
+      else if (ui.queryProblems.has(q.id)) problems.set(q.id, ui.queryProblems.get(q.id));
+    }
     // A read that removes or changes visible data, revokes capabilities, or
     // fails must update the screen immediately. An additive/no-op focus read
     // can wait until the current pointer activation has completed.
@@ -1068,6 +1176,10 @@
   function resolveInputLabel(cmdDef, fieldId) {
     const fromInput = labelFor('inputs', `${cmdDef?.id}.${fieldId}`, '');
     if (fromInput) return fromInput;
+    if (cmdDef?.entity) {
+      const fromEntity = labelFor('fields', `${cmdDef.entity}.${fieldId}`, '');
+      if (fromEntity) return fromEntity;
+    }
     if (cmdDef?.target?.entity) {
       const fromTarget = labelFor('fields', `${cmdDef.target.entity}.${fieldId}`, '');
       if (fromTarget) return fromTarget;
@@ -1375,12 +1487,19 @@
     return vals.length ? vals.join(' · ') : `#${row._id}`;
   }
 
-  function renderFormControl(node, cmdDef, row, entityCtx = null, canSubmit = true) {
-    const formKey = `${node.id}:${row?._id ?? 'root'}:r${row?._rev ?? 0}`;
+  function renderFormControl(node, cmdDef, row, entityCtx = null, canSubmit = true, { query = false } = {}) {
+    const formKey = query ? `query:${cmdDef.id}` : `${node.id}:${row?._id ?? 'root'}:r${row?._rev ?? 0}`;
     const targetBy = cmdDef?.target?.by;
     const hideTargetInput = Boolean(row && targetBy);
     if (!ui.formState.has(formKey)) {
       const seeded = { ...(node.presetInput || {}) };
+      if (query) {
+        for (const f of cmdDef?.input || []) {
+          if (f.default !== undefined) {
+            seeded[f.id] = f.default;
+          } else if (f.type === 'boolean' && f.required) seeded[f.id] = false;
+        }
+      }
       if (row && typeof row === 'object') {
         for (const f of cmdDef?.input || []) {
           if (f.id === targetBy || Object.hasOwn(seeded, f.id)) continue;
@@ -1409,7 +1528,7 @@
             : f.type === 'integer'
               ? 'number'
               : f.type === 'boolean'
-                ? 'checkbox'
+                ? (query && !f.required ? 'select' : 'checkbox')
                 : f.type === 'enum'
                   ? 'select'
                   : f.type === 'time'
@@ -1418,7 +1537,9 @@
                       ? 'textarea'
                       : 'text',
           required: Boolean(f.required),
-          options: Array.isArray(f.values)
+          options: query && f.type === 'boolean' && !f.required
+            ? [{ value: 'true', label: isEn ? 'Yes' : '是' }, { value: 'false', label: isEn ? 'No' : '否' }]
+            : Array.isArray(f.values)
             ? f.values.map((v) => ({
                 value: v,
                 label: resolveEnumLabel(v, { entityId: cmdDef?.target?.entity || entityCtx, cmdId: cmdDef?.id, fieldId: f.id }),
@@ -1428,8 +1549,9 @@
     const defs = hideTargetInput ? rawDefs.filter((f) => f.name !== targetBy) : rawDefs;
 
     const submitForm = (targetForm) => {
-      if (ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey)) return;
+      if (ui.busy || !canSubmit || (!query && ui.unconfirmedForms.has(formKey))) return;
       const input = { ...draft };
+      if (query) { runQuery(cmdDef, input); return; }
       if (node.presetInput) Object.assign(input, node.presetInput);
       if (cmdDef?.target?.by && row?._id !== undefined) input[cmdDef.target.by] = row._id;
       const visibleFields = new Set([...(targetForm?.querySelectorAll('textarea[data-aisep-input], input[data-aisep-input], select[data-aisep-input]') || [])]
@@ -1437,8 +1559,10 @@
       runCommand(node.command, input, { clearFormKey: formKey, closeOverlay: Boolean(ui.overlay), sourceForm: node, visibleFields });
     };
     const formEl = el('form', {
-      class: `dsl-form${node.layout === 'inline' ? ' layout-inline' : ''}`,
-      'data-aisep-command': node.command,
+      class: `dsl-form${query ? ' dsl-query-form' : ''}${node.layout === 'inline' ? ' layout-inline' : ''}`,
+      // Query conditions are ephemeral view state. The Studio command-draft
+      // agent must not restore them after Clear or carry them across identities.
+      ...(query ? { 'data-aisep-query': cmdDef.id, 'data-aisep-private': '' } : { 'data-aisep-command': node.command }),
       onSubmit: (e) => {
         e.preventDefault();
         submitForm(e.currentTarget);
@@ -1447,7 +1571,7 @@
       !canSubmit && el('div', { class: 'dsl-query-problem', role: 'status' }, isEn
         ? 'This action is no longer available. Your input is kept; close and select the record again.'
         : '此操作当前不可用，输入已保留；请关闭后重新选择记录。'),
-      ui.unconfirmedForms.has(formKey) && el('div', { class: 'dsl-query-problem', role: 'status' }, [
+      !query && ui.unconfirmedForms.has(formKey) && el('div', { class: 'dsl-query-problem', role: 'status' }, [
         el('span', {}, isEn
           ? 'The previous submission is unconfirmed. Read and check the records before continuing.'
           : '上次提交结果未确认，请先读取并核对记录。'),
@@ -1460,8 +1584,16 @@
       ]),
       ...defs.map((f) => {
         const controlId = `dsl-${node.id}-${row?._id ?? 'root'}-${f.name}`.replace(/[^a-zA-Z0-9_-]/gu, '_');
-        const currentVal = draft[f.name] ?? '';
+        let currentVal = draft[f.name] ?? '';
         const inputSpec = cmdInputsById.get(f.name);
+        if (inputSpec?.type === 'time' && typeof currentVal === 'string' && currentVal.endsWith('Z')) {
+          const date = new Date(currentVal);
+          if (Number.isFinite(date.getTime())) {
+            const localIso = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString();
+            currentVal = localIso.endsWith(':00.000Z') ? localIso.slice(0, 16)
+              : localIso.endsWith('.000Z') ? localIso.slice(0, 19) : localIso.slice(0, 23);
+          }
+        }
         const refEntity = parseRefEntity(inputSpec?.type);
         const refRows = refEntity ? rowsForEntity(refEntity) : [];
         let resolvedOptions = Array.isArray(f.options) && f.options.length
@@ -1490,10 +1622,10 @@
             name: f.name, 'data-aisep-input': f.name, required: f.required,
             onChange: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
           }, [
-            !f.required && el('option', { value: '' }, '—'),
+            (!f.required || query) && el('option', { value: '', selected: currentVal === '' }, '—'),
             ...resolvedOptions.map((opt) => el('option', { value: opt.value, selected: String(currentVal) === String(opt.value) }, opt.label || opt.value)),
           ]);
-          if (currentVal === '' && f.required && resolvedOptions[0]) {
+          if (!query && currentVal === '' && f.required && resolvedOptions[0]) {
             draft[f.name] = resolvedOptions[0].value;
             inputEl.value = resolvedOptions[0].value;
           }
@@ -1552,6 +1684,7 @@
         } else if (f.widget === 'textarea') {
           inputEl = el('textarea', {
             name: f.name, 'data-aisep-input': f.name, required: f.required,
+            ...(query && inputSpec?.type === 'text' ? { maxLength: inputSpec.maxLength } : {}),
             placeholder: f.placeholder || '',
             onInput: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
           });
@@ -1566,6 +1699,10 @@
           inputEl = el('input', {
             type: isNumeric ? 'number' : f.widget === 'datetime-local' ? 'datetime-local' : 'text',
             name: f.name, 'data-aisep-input': f.name, required: f.required,
+            ...(query && inputSpec?.type === 'integer' ? { min: inputSpec.min, max: inputSpec.max, step: 1 } : {}),
+            ...(query && refEntity ? { min: 1, step: 1 } : {}),
+            ...(query && inputSpec?.type === 'time' ? { step: '0.001' } : {}),
+            ...(query && inputSpec?.type === 'text' ? { maxLength: inputSpec.maxLength } : {}),
             placeholder: f.placeholder || (refEntity ? (isEn ? 'Record ID' : '请输入关联记录编号') : ''),
             value: String(currentVal),
             onInput: (e) => { draft[f.name] = e.target.value; ui.dirtyForms.add(formKey); },
@@ -1589,40 +1726,83 @@
             fieldError.remove();
           });
         }
-        applyOverrides(inputEl, `${node.id}::input.${f.name}`, `Input · ${f.label || f.name}`, { command: node.command, field: f.name, part: `input.${f.name}` });
+        const anchor = { ...(query ? { query: cmdDef.id } : { command: node.command }), field: f.name };
+        applyOverrides(inputEl, `${node.id}::input.${f.name}`, `Input · ${f.label || f.name}`, { ...anchor, part: `input.${f.name}` });
         const labelEl = f.label && applyOverrides(
           el('label', { for: controlId }, f.label),
-          `${node.id}::label.${f.name}`, `Label · ${f.label}`, { command: node.command, field: f.name, part: `label.${f.name}` },
+          `${node.id}::label.${f.name}`, `Label · ${f.label}`, { ...anchor, part: `label.${f.name}` },
         );
         return el('div', { class: 'dsl-field' }, [labelEl, inputGroup || inputEl, fieldError]);
       }),
       el('div', { class: 'dsl-form-foot' }, [
-        Boolean(ui.overlay) && el('button', {
+        !query && Boolean(ui.overlay) && el('button', {
           type: 'button',
           class: 'dsl-btn v-ghost',
           onClick: closeOverlay,
         }, isEn ? 'Cancel' : '取消'),
+        query && el('button', { type: 'button', class: 'dsl-btn v-ghost',
+          onClick: () => clearQuery(cmdDef, formKey) }, isEn ? 'Clear' : '清空'),
         applyOverrides(
           el('button', {
             type: 'submit',
             class: 'dsl-btn v-primary',
-            'data-aisep-submit': '1',
-            disabled: ui.busy || !canSubmit || ui.unconfirmedForms.has(formKey),
+            ...(!query && { 'data-aisep-submit': '1' }),
+            disabled: ui.busy || !canSubmit || (!query && ui.unconfirmedForms.has(formKey)),
             onClick: (e) => {
               e.preventDefault();
               if (!formEl.noValidate && typeof formEl.reportValidity === 'function' && !formEl.reportValidity()) return;
               submitForm(formEl);
             },
-          }, node.submitLabel || labelFor('commands', node.command, node.command)),
-          `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
+          }, query ? (isEn ? 'Search' : '查询') : (node.submitLabel || labelFor('commands', node.command, node.command))),
+          `${node.id}::submit`, `Submit · ${query ? cmdDef.id : (node.submitLabel || node.command)}`,
+          { ...(query ? { query: cmdDef.id } : { command: node.command }), part: 'submit' },
         ),
       ]),
     ]);
-    return applyOverrides(formEl, node.id, `Form · ${node.command}`, { command: node.command, part: 'form' });
+    return applyOverrides(formEl, node.id, `Form · ${query ? cmdDef.id : node.command}`,
+      { ...(query ? { query: cmdDef.id } : { command: node.command }), part: 'form' });
   }
 
-  function renderNode(node, row = null, entityCtx = null) {
+  function queryFormTargets(root, overlayNode) {
+    const targets = new Map();
+    function walk(node) {
+      if (!node || typeof node !== 'object' || !roleVisible(node.visibleTo)) return;
+      const def = node.query && findContractQuery(node.query);
+      if (def?.input?.length && findCapQuery(node.query)) {
+        const rank = ['table', 'repeat', 'tree'].includes(node.type) ? 2 : 1;
+        if (!targets.has(node.query) || rank > targets.get(node.query).rank) targets.set(node.query, { id: node.id, rank });
+      }
+      if (node.type === 'tabs') {
+        const items = (node.items || []).filter(item => roleVisible(item.visibleTo));
+        const selected = items.find(item => item.id === ui.tabByNode.get(node.id)) || items[0];
+        walk(selected?.content);
+        return;
+      }
+      if (node.type === 'stepper') {
+        const steps = (node.steps || []).filter(step => roleVisible(step.visibleTo));
+        walk(steps[Math.min(steps.length - 1, Math.max(0, ui.stepByNode.get(node.id) || 0))]?.content);
+        return;
+      }
+      if (node.type === 'repeat') return;
+      for (const slot of ['children', 'headerActions']) if (Array.isArray(node[slot])) node[slot].forEach(walk);
+      if (!['modal', 'drawer'].includes(node.type)) {
+        if (node.content) walk(node.content);
+        if (node.item) walk(node.item);
+      }
+    }
+    walk(root);
+    walk(overlayNode);
+    return new Map([...targets].map(([id, target]) => [id, target.id]));
+  }
+
+  function renderNode(node, row = null, entityCtx = null, skipQueryForm = false) {
     if (!node || typeof node !== 'object' || !roleVisible(node.visibleTo)) return null;
+
+    if (!skipQueryForm && !row && node.query && activeQueryFormTargets.get(node.query) === node.id) {
+      const definition = findContractQuery(node.query);
+      const form = renderFormControl({ id: `query_${node.query}`, layout: 'inline' }, definition, null, definition.entity, true, { query: true });
+      return el('div', { class: 'dsl-query-block' }, [form, renderNode(node, row, entityCtx, true)]);
+    }
 
     const problem = queryProblem(node.query);
     if (problem && !['metric', 'workflow'].includes(node.type)) {
@@ -2512,6 +2692,7 @@
       : { cleanedRoot: null, hoisted: [], rowActionsByEntity: new Map() };
     activeAutoRowActionsByEntity = rowActionsByEntity;
     activeHoistedCreateNodes = hoisted;
+    activeQueryFormTargets = queryFormTargets(cleanedRoot, ui.overlay?.node);
     const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);
 
     let headerEl = null;

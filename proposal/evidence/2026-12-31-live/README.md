@@ -117,7 +117,7 @@ node app/server.mjs --port 4393
   - `15e03661`：`fix(preservation): require input-independent visibility for narrowed historical reads`（收紧收窄读回为仅对输入无关的角色可见性生效，确保阈值/输入相关用例严格走原归档对照路径）
   - `7918c2b2`：`fix(render): keep button[type=submit] with preventDefault and reportValidity in native-runtime`（全量浏览器回归发现 `2cc0c7cf` 改 `type="button"` 破坏 13 个 Kernel 与 1 个 Studio `button[type="submit"]` 用例，恢复 `type="submit"` 并以 `e.preventDefault() + reportValidity()` 兼顾沙盒防错与原生提交）
   - 本回执提交：见 `git log -1 --oneline refs/heads/refactor/aisep-20261230`（仅新增本目录 `proposal/evidence/2026-12-31-live/`）
-- **远端备份核对**：推送目标仅限 `origin/refactor/aisep-20261230`（推送后立即以 `git rev-parse` 与 `git ls-remote` 逐字核对 SHA 一致）；`refs/heads/main` 保持 `333438d682fec656fa9dc2fde7c1d1222ab978f9` 不动，未强推、未改写历史。
+- **远端备份核对**：推送目标仅限 `origin/refactor/aisep-20261230`（推送后立即以 `git rev-parse` 与 `git ls-remote` 逐字核对 SHA 一致）；`refs/heads/main` 保持 `333438d682fec656fa9dc2fde7c1d1222ab978f9` 不动，未强推、未改写历史。本目录 `screenshots/` 下 31 张实拍截图保存于本机 `E:\AISEP_New\proposal\evidence\2026-12-31-live\screenshots\`（按仓库 `.gitignore:22` 规则 `/proposal/evidence/**/*.png` 忽略，未随 GitHub 备份，请保留本机目录）。
 - **本轮全量回归结果（工作区 `E:\AISEP_New\code`，最终代码 `7918c2b2`）**：
   - **非浏览器全量（`npm test`）**：
     - `test/*.test.mjs` + `kernel/test/*.test.mjs`（`--test-concurrency=4` 首次）：`1,629` 通过、`1` 失败（`export.test.mjs:200` Windows Node 24 SQLite 并发子进程退出码 `3221226505`）、`1` 跳过（`the real QA archive keeps a different query frozen when one query is named # The separate QA archive is not available.`）。

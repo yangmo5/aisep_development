@@ -942,3 +942,156 @@ test('verified additive projection of an existing or system column preserves pri
     { originals: [words] }),
     error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'oldFlow' && error.diagnostic.step === 2);
 });
+
+test('narrowed historical read accepts provenance-verified peer hiding while rejecting legacy drops, self-hiding, and retained-row regressions', () => {
+  const words = 'New member records require review before other members can see them; existing records stay visible.';
+  const bob = { id: 'bob', roles: ['member'] };
+  const reviewer = { id: 'rev-1', roles: ['reviewer'] };
+  const before = {
+    version: 'rdl-k/1',
+    roles: ['member'],
+    sources: [{ id: 's1', text: 'Members share items.' }],
+    entities: [{ id: 'item', fields: [{ id: 'qty', type: 'integer', required: true }] }],
+    commands: [{
+      id: 'create', roles: ['member'], sources: ['s1'],
+      input: [{ id: 'qty', type: 'integer', required: true }],
+      guard: ['gt', ['input', 'qty'], 0],
+      effects: [{ op: 'insert', entity: 'item', set: { qty: ['input', 'qty'] } }],
+      modifies: ['item.qty'], ensures: [],
+    }],
+    queries: [{
+      id: 'allItems', roles: ['member'], sources: ['s1'], entity: 'item', input: [],
+      where: true, fields: ['_id', 'qty', '_createdBy'], order: [{ field: '_id', direction: 'asc' }],
+    }],
+    invariants: [], gaps: [],
+    scenarios: [{
+      id: 'sharedList', sources: ['s1'],
+      initial: { item: [{ _id: 1, _rev: 1, _createdAt: '2026-01-01T00:00:00.000Z', _createdBy: 'alice', qty: 10 }] },
+      steps: [
+        { actor: bob, command: 'create', input: { qty: 20 }, expect: { status: 'ok', id: 2 } },
+        { actor: bob, query: 'allItems', input: {}, expect: { status: 'ok', rows: [
+          { _id: 1, qty: 10, _createdBy: 'alice' },
+          { _id: 2, qty: 20, _createdBy: 'bob' },
+        ] } },
+        { actor: alice, query: 'allItems', input: {}, expect: { status: 'ok', rows: [
+          { _id: 1, qty: 10, _createdBy: 'alice' },
+          { _id: 2, qty: 20, _createdBy: 'bob' },
+        ] } },
+      ],
+    }],
+  };
+  assert.equal(replay(before).passed, true);
+
+  const after = structuredClone(before);
+  after.roles = ['member', 'reviewer'];
+  after.sources.push({ id: 's2', text: words });
+  after.entities[0].fields.push({ id: 'approved', type: 'boolean', required: true, default: true });
+  after.commands[0].effects[0].set.approved = false;
+  after.commands[0].modifies.push('item.approved');
+  after.commands[0].sources.push('s2');
+  after.queries[0].where = ['or', ['eq', ['row', 'approved'], true], ['eq', ['row', '_createdBy'], ['actor.id']]];
+  after.queries[0].sources.push('s2');
+  after.scenarios = [];
+
+  const m1 = { id: 'm1', roles: ['member'] };
+  const m2 = { id: 'm2', roles: ['member'] };
+  const witness = {
+    id: 'peerHiddenBeforeReview', sources: ['s2'],
+    steps: [
+      { actor: m1, command: 'create', input: { qty: 5 }, expect: { status: 'ok', id: 1 } },
+      { actor: m1, query: 'allItems', input: {}, expect: { status: 'ok', rows: [{ _id: 1, qty: 5, _createdBy: 'm1' }] } },
+      { actor: m2, query: 'allItems', input: {}, expect: { status: 'ok', rows: [] } },
+    ],
+  };
+  const verification = {
+    now: '2026-01-01T00:00:00.000Z',
+    sources: [{ id: 's2', text: words }],
+    scenarios: [witness],
+    passedIds: ['peerHiddenBeforeReview'],
+    aligned: true, disagreements: [],
+  };
+  assert.equal(replay(testContract(after, verification)).passed, true);
+
+  // 1) Positive: alice sees legacy initial row #1 intact while bob's new unapproved row #2 is hidden,
+  //    proven by independent scenario peerHiddenBeforeReview (same command, writer role, reader role, peer relation).
+  const ok = preserveBusiness({ contract: before }, { contract: after, verification }, { originals: [words] });
+  assert.ok(ok.preservation.held >= 2);
+  assert.ok(ok.preservation.replaced.some(r => r.scenario === 'sharedList' && r.step === 3 && r.by === 'peerHiddenBeforeReview'));
+
+  // 2) Negative A: accidentally hiding legacy initial row #1 (default: false) MUST still be rejected!
+  const dropsLegacy = structuredClone(after);
+  dropsLegacy.entities[0].fields.find(f => f.id === 'approved').default = false;
+  assert.equal(replay(testContract(dropsLegacy, verification)).passed, true);
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: dropsLegacy, verification }, { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 2);
+
+  // 3) Negative B: accidentally hiding author's OWN newly created row (sameActor=true) MUST be rejected!
+  const hidesSelf = structuredClone(after);
+  hidesSelf.queries[0].where = ['eq', ['row', 'approved'], true];
+  const hidesSelfVerification = {
+    ...verification,
+    scenarios: [{
+      id: 'peerHiddenOnly', sources: ['s2'],
+      steps: [
+        { actor: m1, command: 'create', input: { qty: 5 }, expect: { status: 'ok', id: 1 } },
+        { actor: m2, query: 'allItems', input: {}, expect: { status: 'ok', rows: [] } },
+      ],
+    }],
+    passedIds: ['peerHiddenOnly'],
+  };
+  assert.equal(replay(testContract(hidesSelf, hidesSelfVerification)).passed, true);
+  assert.throws(() => preserveBusiness({ contract: before }, { contract: hidesSelf, verification: hidesSelfVerification }, { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 2);
+
+  // 4) Negative C: different writer role (reviewer) hiding must NOT borrow member-writer proof!
+  const withReviewerBefore = structuredClone(before);
+  withReviewerBefore.roles = ['member', 'reviewer'];
+  withReviewerBefore.commands[0].roles = ['member', 'reviewer'];
+  withReviewerBefore.scenarios[0].steps[0].actor = reviewer;
+  withReviewerBefore.scenarios[0].steps[1].actor = alice;
+  withReviewerBefore.scenarios[0].steps[1].expect.rows[1]._createdBy = reviewer.id;
+  withReviewerBefore.scenarios[0].steps = withReviewerBefore.scenarios[0].steps.slice(0, 2);
+  const withReviewerAfter = structuredClone(after);
+  withReviewerAfter.commands[0].roles = ['member', 'reviewer'];
+  assert.throws(() => preserveBusiness({ contract: withReviewerBefore }, { contract: withReviewerAfter, verification }, { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 2);
+
+  // 5) Provenance-verified peer hiding also preserves GUARD -> TARGET transitions on targeted commands (still denied, unchanged),
+  //    while rejecting ok -> TARGET or GUARD -> TARGET on legacy initial rows!
+  const withDeleteBefore = structuredClone(before);
+  withDeleteBefore.commands.push({
+    id: 'remove', roles: ['member'], sources: ['s1'],
+    target: { entity: 'item', by: 'id' },
+    input: [{ id: 'id', type: 'integer', required: true }],
+    guard: ['eq', ['row', '_createdBy'], ['actor.id']],
+    effects: [{ op: 'delete', entity: 'item' }],
+    modifies: ['item.qty'], ensures: [],
+  });
+  withDeleteBefore.scenarios[0].steps.push(
+    { actor: alice, command: 'remove', input: { id: 2 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'remove' } },
+    { actor: bob, command: 'remove', input: { id: 2 }, expect: { status: 'ok', id: 2 } },
+  );
+  assert.equal(replay(withDeleteBefore).passed, true);
+
+  const withDeleteAfter = structuredClone(after);
+  withDeleteAfter.commands.push({
+    id: 'remove', roles: ['member'], sources: ['s1'],
+    target: { entity: 'item', by: 'id' },
+    input: [{ id: 'id', type: 'integer', required: true }],
+    guard: ['eq', ['row', '_createdBy'], ['actor.id']],
+    effects: [{ op: 'delete', entity: 'item' }],
+    modifies: ['item.qty', 'item.approved'], ensures: [],
+  });
+  const delOk = preserveBusiness({ contract: withDeleteBefore }, { contract: withDeleteAfter, verification }, { originals: [words] });
+  assert.ok(delOk.preservation.replaced.some(r => r.scenario === 'sharedList' && r.step === 4 && r.by === 'peerHiddenBeforeReview'));
+
+  // Negative: legacy initial row #1 turning GUARD -> TARGET MUST be rejected!
+  const legacyDeniedBefore = structuredClone(withDeleteBefore);
+  legacyDeniedBefore.scenarios[0].steps = [
+    { actor: bob, command: 'remove', input: { id: 1 }, expect: { status: 'denied', code: 'GUARD', ruleId: 'remove' } },
+  ];
+  const dropsLegacyDel = structuredClone(withDeleteAfter);
+  dropsLegacyDel.entities[0].fields.find(f => f.id === 'approved').default = false;
+  assert.throws(() => preserveBusiness({ contract: legacyDeniedBefore }, { contract: dropsLegacyDel, verification }, { originals: [words] }),
+    error => error.code === 'BUSINESS_REGRESSION' && error.diagnostic.rule === 'sharedList' && error.diagnostic.step === 1);
+});

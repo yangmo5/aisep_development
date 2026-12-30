@@ -430,7 +430,7 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       const item = { key:keyOf(step), roles:[...step.actor.roles].sort(), expected, change, grants, readProfiles, scenario:scenario.id, actual, words,
         demonstrated:actual && !isDeepStrictEqual(actual,step.expect) };
       evidenceContexts.set(item, { actor:step.actor, context:outcomeContext(current.adapted, i, observed, current),
-        trace:identityTrace(current.adapted,i) });
+        trace:identityTrace(current.adapted,i), scenario:current.adapted, index:i, step });
       evidence.push(item);
     });
   }
@@ -633,6 +633,100 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
       return { expected:{...step.expect, rows}, proof };
     }
   }
+  function rowWriteProvenance(scenario, stepIndex, entity, rowId, readerActor, contract) {
+    if ((scenario.initial?.[entity] ?? []).some(r => r._id === rowId)) return { kind: 'initial' };
+    let origin = null;
+    for (let k = 0; k < stepIndex; k++) {
+      const s = scenario.steps[k];
+      if (!s?.command || s.expect?.status !== 'ok') continue;
+      const cmd = contract.commands.find(c => c.id === s.command);
+      if (!cmd) continue;
+      if (!origin && !cmd.target && !cmd.impl && s.expect.id === rowId &&
+          cmd.effects?.length === 1 && cmd.effects[0]?.op === 'insert' && cmd.effects[0]?.entity === entity) {
+        origin = {
+          kind: 'created',
+          command: s.command,
+          writerRoles: [...s.actor.roles].sort(),
+          sameActor: s.actor.id === readerActor.id,
+        };
+        continue;
+      }
+      if (origin && (cmd.impl ||
+          (cmd.target?.entity === entity && s.input?.[cmd.target.by] === rowId) ||
+          cmd.effects?.some(e => e.entity === entity && e.op !== 'insert'))) {
+        return null;
+      }
+    }
+    return origin;
+  }
+  function findHidingEvidence(entity, prov, stepRoles, queryKey, queryInput) {
+    return evidence.find(item => {
+      if (item.anchor || !isDeepStrictEqual(item.roles, stepRoles)) return false;
+      if (queryKey && item.key !== queryKey) return false;
+      if (!item.key.startsWith('queries.')) return false;
+      const qDef = after.contract.queries.find(q => `queries.${q.id}` === item.key);
+      if (!qDef || qDef.entity !== entity) return false;
+      if (item.actual?.status !== 'ok' || !Array.isArray(item.actual.rows) ||
+          item.expected?.status !== 'ok' || !Array.isArray(item.expected.rows)) return false;
+      const ctx = evidenceContexts.get(item);
+      if (!ctx?.scenario || !ctx?.step) return false;
+      if (queryInput !== undefined && !isDeepStrictEqual(ctx.step.input ?? {}, queryInput)) return false;
+      const afterProofIds = new Set(item.expected.rows.map(r => r?._id));
+      const proofHiddenIds = item.actual.rows.map(r => r?._id).filter(id => Number.isSafeInteger(id) && id > 0 && !afterProofIds.has(id));
+      return proofHiddenIds.some(proofHid =>
+        isDeepStrictEqual(rowWriteProvenance(ctx.scenario, ctx.index, entity, proofHid, ctx.actor, after.contract), prov));
+    });
+  }
+  function narrowedHistoricalRead(scenario, step, index, projected, actual, stepRoles) {
+    if (!step.query || step.expect?.status !== 'ok' || actual?.status !== 'ok' ||
+        !Array.isArray(step.expect.rows) || !Array.isArray(projected?.rows)) return null;
+    const queryDef = after.contract.queries.find(q => q.id === step.query);
+    if (!queryDef) return null;
+    const oldRows = step.expect.rows;
+    const newRows = projected.rows;
+    if (newRows.length >= oldRows.length) return null;
+    const oldIds = oldRows.map(r => r?._id);
+    const newIds = newRows.map(r => r?._id);
+    if (oldIds.some(id => !Number.isSafeInteger(id) || id < 1) ||
+        newIds.some(id => !Number.isSafeInteger(id) || id < 1) ||
+        new Set(oldIds).size !== oldIds.length || new Set(newIds).size !== newIds.length) return null;
+    const newIdSet = new Set(newIds);
+    // Strict value- and order-preserving subset: retained rows must stay identical and no extra rows may appear.
+    if (!isDeepStrictEqual(newRows, oldRows.filter(r => newIdSet.has(r._id)))) return null;
+    const hiddenIds = oldIds.filter(id => !newIdSet.has(id));
+    if (!hiddenIds.length) return null;
+    let matchedProof = null;
+    for (const hid of hiddenIds) {
+      const prov = rowWriteProvenance(scenario, index, queryDef.entity, hid, step.actor, after.contract);
+      // Pre-existing (initial) rows and post-creation modified rows fail closed here so legacy records are never silently dropped.
+      if (!prov || prov.kind !== 'created') return null;
+      const proof = findHidingEvidence(queryDef.entity, prov, stepRoles, keyOf(step), step.input ?? {});
+      if (!proof) return null;
+      matchedProof ??= proof;
+    }
+    return matchedProof ? { expected: projected, proof: matchedProof } : null;
+  }
+  function narrowedTargetDenial(scenario, step, index, actual, stepRoles) {
+    if (!step.command || step.expect?.status !== 'denied' || step.expect?.code !== 'GUARD' ||
+        actual?.status !== 'denied' || actual?.code !== 'TARGET' || actual?.ruleId !== step.command) return null;
+    const cmd = after.contract.commands.find(c => c.id === step.command);
+    if (!cmd?.target?.entity || !cmd.target.by) return null;
+    const targetId = step.input?.[cmd.target.by];
+    if (!Number.isSafeInteger(targetId) || targetId < 1) return null;
+    const prov = rowWriteProvenance(scenario, index, cmd.target.entity, targetId, step.actor, after.contract);
+    if (!prov || prov.kind !== 'created') return null;
+    const directProof = evidence.find(item => {
+      if (item.anchor || item.key !== keyOf(step) || !isDeepStrictEqual(item.roles, stepRoles)) return false;
+      if (item.actual?.status !== 'denied' || item.actual?.code !== 'GUARD' ||
+          item.expected?.status !== 'denied' || item.expected?.code !== 'TARGET') return false;
+      const ctx = evidenceContexts.get(item);
+      const proofTargetId = ctx?.step?.input?.[cmd.target.by];
+      if (!ctx?.scenario || !Number.isSafeInteger(proofTargetId)) return false;
+      return isDeepStrictEqual(rowWriteProvenance(ctx.scenario, ctx.index, cmd.target.entity, proofTargetId, ctx.actor, after.contract), prov);
+    });
+    const proof = directProof ?? findHidingEvidence(cmd.target.entity, prov, stepRoles, null, undefined);
+    return proof ? { expected: actual, proof } : null;
+  }
   function checkObservedStep(scenario, step, i, observedStep, scopedStep, allowSyntheticRole = false, context,
     ignoredFields = [], capture, currentObserved, stepNumber = i + 1) {
     const {actual, unchanged} = observedStep;
@@ -705,7 +799,9 @@ export function preserveBusiness(before, after, { originals, beforeExtern, after
         ));
       let scopedReadProof;
       if (!matching.length) {
-        const reused = reuseHistoricalRead(scenario, step, i, actual, queryScope, grants, stepRoles, currentObserved);
+        const reused = reuseHistoricalRead(scenario, step, i, actual, queryScope, grants, stepRoles, currentObserved)
+          ?? narrowedHistoricalRead(scenario, step, i, projected, actual, stepRoles)
+          ?? narrowedTargetDenial(scenario, step, i, actual, stepRoles);
         if (reused) {
           independent = reused.expected;
           scopedReadProof = { ...reused.proof, expected:reused.expected, anchor:false };

@@ -313,16 +313,20 @@ test('bounded peer self-heal recovers from preservation-guard BUSINESS_REGRESSIO
 
 // --- Objective 2: Balanced Requirement Parsing (Lightweight Reversible AI Defaults + revokeDefault) ---
 
-test('normalizeAiDefaults caps at 2 lightweight reversible items and revokeDefault disables an AI default without touching user rules', async t => {
+test('normalizeAiDefaults retains granular reversible items (capped at 12) and revokeDefault disables an AI default without touching user rules', async t => {
   const normalized = normalizeAiDefaults([
     { id: 'non_empty_note', label: 'Non-empty note', summary: 'Reject blank note submissions.', ruleRefs: ['commands.create.guard'] },
     { id: 'default_order', label: 'Stable order', summary: 'Sort entries by id ascending.', ruleRefs: ['queries.own'] },
-    { id: 'third_dropped', label: 'Extra', summary: 'Should be dropped by 2-item cap.', ruleRefs: ['commands.create'] },
+    { id: 'third_kept', label: 'Granular third', summary: 'Retained without silent 2-item truncation.', ruleRefs: ['commands.create'] },
     { id: 'bad id!', label: 'Invalid', summary: 'Invalid id skipped.', ruleRefs: [] },
   ]);
-  assert.equal(normalized.length, 2);
+  assert.equal(normalized.length, 3);
   assert.equal(normalized[0].reversible, true);
   assert.equal(normalized[0].active, true);
+  const capped = normalizeAiDefaults(Array.from({ length: 15 }, (_, i) => ({
+    id: `item_${i}`, label: `Item ${i}`, summary: `Summary ${i}`, ruleRefs: [],
+  })));
+  assert.equal(capped.length, 12);
 
   // First turn keeps aiDefaults separate from contract.sources
   const fresh = example();

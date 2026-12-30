@@ -97,26 +97,8 @@ function buildSwarmSteps(run, turns) {
       }
     })
   }
-  // Fallback for showcase turns without run trace yet
-  const latestTurn = Array.isArray(turns) ? turns.at(-1) : null
-  if (!latestTurn) return []
-  return [
-    {
-      id: 'fallback-route',
-      seq: 1,
-      agent: 'coordinator',
-      from: 'coordinator',
-      to: 'coordinator',
-      kind: 'route',
-      status: 'completed',
-      lane: latestTurn.result?.lane || 'lane-4-structural',
-      edgeType: 'artifact',
-      summary: latestTurn.text?.slice(0, 80) || 'Turn completed',
-      reusedArtifacts: [],
-      tokens: latestTurn.result?.trialWork?.knownTokens ?? null,
-      ms: null,
-    },
-  ]
+  // Do not synthesize a completed fallback step when neither ledger nor run nodes exist.
+  return []
 }
 
 function edgePath(fromNode, toNode) {
@@ -226,6 +208,16 @@ export function KernelSwarmCanvas({ run, turns, isLive = false, t }) {
     if (steps.length <= 1) return
     if (cursor >= steps.length - 1) setCursor(0)
     setPlaying(true)
+  }
+
+  if (!steps.length && !isLive) {
+    return (
+      <div className="ks-wrap ks-wrap-empty" data-testid="swarm-empty-state">
+        <p className="ks-empty">
+          {t('尚未记录实际执行节点或依赖，暂不展示协作拓扑，避免产生已运行的误解。', 'No recorded execution nodes or dependencies yet; topology is omitted to avoid implying completed work.')}
+        </p>
+      </div>
+    )
   }
 
   return (

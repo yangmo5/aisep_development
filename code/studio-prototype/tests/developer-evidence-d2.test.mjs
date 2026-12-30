@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deliveryFacts, deliveryTaskReason, executionFacts, findAvailableRelease, observedDeliveryTasks } from '../src/kernel-developer-evidence.mjs'
+import {
+  buildDecisionTrace, deliveryFacts, deliveryTaskReason, executionFacts,
+  findAvailableRelease, incompleteDeliveryTasks, observedDeliveryTasks,
+} from '../src/kernel-developer-evidence.mjs'
 import { overlappingTasks } from '../src/kernel-collaboration.mjs'
 
 test('only observed dispatches can establish delivery-task execution intervals', () => {
@@ -51,4 +54,72 @@ test('header identifies an intact exact package even when checks were not run, n
   assert.equal(findAvailableRelease([exact], revision, { number: 1 }, { hash: 'contract' }), exact)
   assert.equal(findAvailableRelease([otherPage], revision, { number: 1 }, { hash: 'contract' }), null)
   assert.equal(findAvailableRelease([{ ...exact, integrity: 'changed' }], revision, { number: 1 }, { hash: 'contract' }), null)
+})
+
+test('missing-artifact delivery tasks are surfaced as incomplete rather than silently completed', () => {
+  const evidence = {
+    acceptance: { status: 'passed', basis: 'traceable_expectations', executions: 1 },
+    tasks: [
+      { taskId: 'TASK-REQ-001', status: 'completed', artifacts: [{ path: 'handoff/spec.json', sha256: 'a'.repeat(64), bytes: 10 }] },
+      { taskId: 'TASK-BE-001', status: 'completed', acceptanceStatus: 'missing', reason: { code: 'TASK_ARTIFACT_MISSING', outputs: ['app.mjs'] } },
+      { taskId: 'TASK-ASM-001', status: 'blocked', missingArtifacts: ['dist/app.mjs'] },
+    ],
+  }
+  const incomplete = incompleteDeliveryTasks(evidence)
+  assert.deepEqual(incomplete.map(item => item.taskId), ['TASK-BE-001', 'TASK-ASM-001'])
+  assert.deepEqual(incomplete[0].missingArtifacts, ['app.mjs'])
+  assert.deepEqual(incomplete[1].missingArtifacts, ['dist/app.mjs'])
+  assert.deepEqual(incompleteDeliveryTasks(null), [])
+})
+
+test('decision traceability links a concrete rule across spec, prototype, execution and delivery while exposing unknown provenance honestly', () => {
+  const spec = {
+    number: 2,
+    request: 'req-2',
+    contract: {
+      sources: [{ id: 's1', text: '只允许修改头像，不允许本人改名' }],
+      entities: [{ id: 'profile', fields: [{ id: 'avatar', type: 'text' }] }],
+      commands: [{ id: 'updateAvatar', roles: ['member'], sources: ['s1'] }],
+      queries: [{ id: 'profiles', roles: ['member'], entity: 'profile', sources: ['s1'] }],
+    },
+    presentation: {
+      views: [{
+        id: 'view_profile',
+        root: {
+          id: 'root', type: 'stack', children: [
+            { id: 'form_avatar', type: 'form', label: '修改头像', command: 'updateAvatar' },
+            { id: 'tbl_profiles', type: 'table', label: '成员列表', query: 'profiles' },
+          ],
+        },
+      }],
+    },
+  }
+  const traced = buildDecisionTrace({
+    decision: { id: 'avatar-only', label: '只允许改头像', summary: '保留改头像命令', ruleRefs: ['commands.updateAvatar', 'commands.missingRule'] },
+    spec,
+    runs: [{ id: 'run-1', requestId: 'req-2', status: 'completed', deliveryEvidence: { tasks: [{ taskId: 'TASK-BE', status: 'completed', acceptanceStatus: 'missing' }] } }],
+    releases: [{ id: 'rel-1', number: 2, integrity: 'verified', checks: { acceptance: { passed: true } } }],
+    turns: [{ requestId: 'req-2', text: '只允许修改头像，不允许本人改名' }],
+  })
+  assert.equal(traced.provenance.status, 'traced')
+  assert.ok(traced.provenance.quotes.includes('只允许修改头像，不允许本人改名'))
+  assert.deepEqual(traced.specRefs.map(r => [r.ref, r.present]), [['commands.updateAvatar', true], ['commands.missingRule', false]])
+  assert.deepEqual(traced.prototypeBindings.map(b => b.nodeId), ['form_avatar'])
+  assert.equal(traced.execution.status, 'incomplete')
+  assert.equal(traced.execution.incompleteCount, 1)
+  assert.equal(traced.delivery.status, 'exported')
+
+  // Reverse case: historical unlinked decision with unknown attribution shows provenance.status === 'unknown' and zero fabricated bindings/runs
+  const unlinked = buildDecisionTrace({
+    decision: { id: 'legacy-unknown', label: '旧版未关联项', attribution: 'unknown', ruleRefs: ['commands.ghost'] },
+    spec: { number: 1, contract: { sources: [], entities: [], commands: [], queries: [] } },
+    runs: [],
+    releases: [],
+    turns: [],
+  })
+  assert.equal(unlinked.provenance.status, 'unknown')
+  assert.deepEqual(unlinked.provenance.quotes, [])
+  assert.deepEqual(unlinked.prototypeBindings, [])
+  assert.equal(unlinked.execution.status, 'unrecorded')
+  assert.equal(unlinked.delivery.status, 'not_exported')
 })

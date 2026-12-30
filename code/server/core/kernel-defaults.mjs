@@ -91,7 +91,9 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
       const scope = (entry.scope && typeof entry.scope === 'object' && !Array.isArray(entry.scope))
         ? entry.scope
         : prior?.scope;
-      const sourceRef = text(entry.sourceRef) || (attribution === 'recorded' && sourceTurnId ? `${sourceTurnId}/turn` : prior?.sourceRef);
+      const effectiveAttribution = entry.attribution === 'unknown' ? 'unknown' : attribution;
+      const sourceRef = effectiveAttribution === 'unknown' ? undefined
+        : (text(entry.sourceRef) || (effectiveAttribution === 'recorded' && sourceTurnId ? `${sourceTurnId}/turn` : prior?.sourceRef));
       const item = {
         id,
         label: incomingLabel,
@@ -103,7 +105,7 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
         reversible: entry.reversible !== false,
         active,
         decisionStatus,
-        attribution,
+        attribution: effectiveAttribution,
         applicability: 'unknown',
         verification: 'unverified',
       };
@@ -143,7 +145,8 @@ export function projectAiDefaults({ spec, versions = [], turns = [], previewStep
     const owner = snapshot.request ? byTurn.get(snapshot.request) : snapshot.number === 1 ? first : undefined;
     if (owner) linkedTurn(owner);
     else if (!Array.isArray(snapshot.aiDefaults)) missingLink = true;
-    ingest(snapshot.aiDefaults, 'recorded', owner?.requestId ?? snapshot.request ?? null);
+    const snapshotAttribution = snapshot.request && !owner ? 'unknown' : 'recorded';
+    ingest(snapshot.aiDefaults, snapshotAttribution, owner?.requestId ?? (snapshotAttribution === 'recorded' ? snapshot.request : null));
   }
   // A net appearance-only preview uses the adopted business snapshot, even
   // when intermediate drafts in the chain temporarily changed business rules,

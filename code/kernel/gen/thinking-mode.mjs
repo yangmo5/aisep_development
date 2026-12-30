@@ -33,7 +33,8 @@ const STYLE_CUE = new RegExp(
   `(?:颜色|配色|主题|字体|字号|字重|行高|行距|字距|加粗|粗体|细体|斜体|居中|左对齐|右对齐|对齐|间距|留白|边距|圆角|阴影|背景|外观|样式|排版|紧凑|宽松|视觉|按钮样式|卡片样式|边框|高亮|暗色|亮色|浅色|深色|暗黑模式|深色模式|浅色模式|夜间模式|换个色|改色|文案|${COLOR_TERM_ZH}|(?:字|文字|字体|字号|标题|按钮|图标|卡片)[^，。；！？,.!?;]{0,4}(?:大一点|小一点|调大|调小|变大|变小|放大|缩小|加粗|变粗|变细|居中|调宽|调窄|宽一点|窄一点|拉宽|变宽|变窄)|#[0-9a-f]{3,8}\\b|\\b(?:color|colour|theme|font|bold|italic|weight|line-?height|letter-?spacing|spacing|padding|margin|radius|shadow|background|style|styling|layout|visual|css|align(?:ment)?|center(?:ed)?|border|compact|appearance|palette|dark\\s+mode|light\\s+mode|rgb|rgba|hsl|hsla)\\b)`,
   'iu',
 );
-const RULE_CHANGE_CUE = /(?:权限|角色|可见|不可见|隐藏|私有|公开|共享|共用|审批|审核|流程|状态|流转|驳回|通过|撤销|重开|终态|限额|上限|下限|数量|校验|字段|必填|唯一|默认值|实体|关联|迁移|追溯|旧记录|历史记录|在途|存量|规则|条件|限制|并发|冲突|重复|作者|仅本人|本人|只有.{0,8}才|只让|不让|仅限|禁止|不允许|不能(?:删|改|提交|操作|查看|点|超过|重叠)|不可(?:删|改|操作)|最少|至少|最多|至多|不低于|不小于|大于|小于|非空|不能为空|分批|超收|不重复|(?<![-\w])(?:role|permission|access|visibility|visible|hidden|private|public|shared|approval|workflow|status|state|transition|reject|approve|revoke|reopen|limit|quota|cap|quantity|max(?:imum)?|min(?:imum)?|field|required|unique|default\s+value|entity|schema|relation|migration|rule|constraint|guard|conflict|duplicate|author|owner\s+only|only\s+\w+\s+can|at\s+least|at\s+most|cannot\s+(?:delete|edit|submit))(?!\w))/iu;
+const RULE_CHANGE_CUE = /(?:权限|角色|可见|不可见|隐藏|私有|公开|共享|共用|审批|审核|流程|状态|流转|驳回|通过|撤销|重开|终态|限额|上限|下限|数量|校验|字段|必填|唯一|默认值|实体|关联|迁移|追溯|旧记录|历史记录|在途|存量|规则|条件|限制|并发|冲突|重复|(?<![-\w])(?:role|permission|access|visibility|visible|hidden|private|public|shared|approval|workflow|status|state|transition|reject|approve|revoke|reopen|limit|quota|cap|quantity|max(?:imum)?|min(?:imum)?|field|required|unique|default\s+value|entity|schema|relation|migration|rule|constraint|guard|conflict|duplicate)(?![-\w]))/iu;
+const PICKED_BUSINESS_CUE = /(?:作者|仅本人|只有.{0,8}才|只让|不让|不能(?:删|改|提交|操作|查看|点|超过|重叠)|不可(?:删|改|操作)|最少.{0,8}(?:才|提交|输入)|至少.{0,8}(?:才|提交|输入)|非空|不能为空|分批|超收|不重复|(?<![-\w])(?:author|owner\s+only|only\s+\w+\s+can|cannot\s+(?:delete|edit|submit))(?![-\w]))/iu;
 const STRUCTURAL_STYLE_MUTATION = /(?:新增|增加|添加|删除|移除|改为|改成).{0,6}(?:角色|字段|功能|状态|审批|流程|规则|权限|实体|记录)/u;
 const STRUCTURAL_CUE = /(?:(?:新增|增加|引入|加入|拆分|合并).{0,10}(?:实体|表|模块|角色|流程|审批|审核|状态机|阶段|子表|明细)|(?:多模块|多个模块|多角色|状态机|状态流转|审批流|二级审批|会签|权限隔离|迁移|重构|改结构|结构调整|新流程)|\b(?:new\s+entity|new\s+role|new\s+module|new\s+workflow|approval\s+flow|state\s+machine|multi[- ]module|multi[- ]role|refactor|migrate|schema\s+change|split\s+entity|permission\s+isolation)\b)/iu;
 const MULTI_ROLE_TEXT_CUE = /(?:审批|审核|复核|签字|主管|经理|管理员|审核员|提交人|发起人|处理人|经办人|访客|成员|非成员|不同角色|多角色|互不可见|分权|隔离|\b(?:approver|reviewer|manager|admin|operator|owner|member|guest|viewer|non[- ]member|multi[- ]role|role\s+isolation|approval|workflow)\b)/iu;
@@ -117,6 +118,7 @@ export function assessTurnStrategy(context = {}) {
   const isVague = VAGUE_TEXT_CUE.test(rawText);
   const complexityHits = countComplexityHits(scopeText);
 
+  const hasPickedBusinessCue = !isRevokeDefault && PICKED_BUSINESS_CUE.test(changeText);
   const isPureQuestion = hasQuestion && !hasDirectiveMutation && !hasStyle;
   const isPickedStyleFastLane = Boolean(
     !isRevokeDefault
@@ -129,11 +131,12 @@ export function assessTurnStrategy(context = {}) {
     && hasStyle
     && !isPureQuestion
     && !hasRuleChange
+    && !hasPickedBusinessCue
     && !hasStructural
     && !STRUCTURAL_STYLE_MUTATION.test(changeText),
   );
   const isQuestionLike = !isRevokeDefault && !isPickedStyleFastLane && hasPreviousContract && rawText.length > 0 && isPureQuestion;
-  const isStyleLike = isPickedStyleFastLane || (!isRevokeDefault && hasPreviousContract && rawText.length > 0 && !isQuestionLike && hasStyle && !hasRuleChange && !hasStructural && !STRUCTURAL_STYLE_MUTATION.test(changeText));
+  const isStyleLike = isPickedStyleFastLane || (!isRevokeDefault && hasPreviousContract && rawText.length > 0 && !isQuestionLike && hasStyle && !hasRuleChange && !hasPickedBusinessCue && !hasStructural && !STRUCTURAL_STYLE_MUTATION.test(changeText));
 
   const isAmbiguous = !isRevokeDefault && !isQuestionLike && !isStyleLike && !answeredOrProceed && !hasApprovedPlan && rawText.length > 0 && (
     (isInitial && !hasExplicitScope && isVague)

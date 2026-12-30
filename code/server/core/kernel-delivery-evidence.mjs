@@ -267,12 +267,15 @@ export function sanitizeDeliveryEvidence(raw) {
       ...(reason.dependencies && { dependencies: reason.dependencies.filter(id => taskReferences.has(id)) }),
       ...(reason.taskId && !taskReferences.has(reason.taskId) && { taskId: undefined }) };
   };
+  const safePaths = values => list(values).filter(value => typeof value === 'string' &&
+    /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$/u.test(value) && !value.includes('..')).slice(0, 16);
   const tasks = list(raw.tasks).slice(0, 100).map(task => ({ taskId: safeId(task.taskId),
     status: ['completed', 'failed', 'blocked', 'waiting', 'running'].includes(task.status) ? task.status : 'waiting',
     ...(safeDeliveryReason(task.reason) && { reason: deliveryReason(task.reason) }),
     ...(['completed', 'failed', 'not_started'].includes(task.executionStatus) && { executionStatus: task.executionStatus }),
     ...(['passed', 'failed', 'not_checked', 'missing', 'not_required'].includes(task.acceptanceStatus) && { acceptanceStatus: task.acceptanceStatus }),
     ...(list(task.artifacts).length && { artifacts: list(task.artifacts).map(safeArtifact).filter(Boolean) }),
+    ...(safePaths(task.missingArtifacts).length && { missingArtifacts: safePaths(task.missingArtifacts) }),
     ...(list(task.checks).length && { checks: list(task.checks).map(check => ({ passed: check?.passed === true,
       ...(safeArtifact(check?.evidence) && { evidence: safeArtifact(check.evidence) }) })) }),
     ...(list(task.waitReasons).length && { waitReasons: list(task.waitReasons).map(deliveryReason).filter(Boolean) }),

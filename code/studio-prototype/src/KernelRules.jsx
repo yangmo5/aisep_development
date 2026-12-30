@@ -29,7 +29,7 @@ const fieldTitle = (spec, entity, field, t) =>
 export function KernelDsl(props) { return <RuleWorkspace {...props} view="dsl" /> }
 export function KernelChanges(props) { return <RuleWorkspace {...props} view="changes" /> }
 
-function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
+function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view, onTraceDecision }) {
   const changes = view === 'changes'
   const revisions = revisionChoices(model.kernel, model.turns, changes)
   const revision = revisionFor(revisions, focus.requestId)
@@ -39,7 +39,7 @@ function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
     focus.baseRevision === workingNumber && !!focus.baseHash && focus.baseHash === model.kernel?.working?.hash
   const title = changes ? t('变更对照', 'Compare changes') : t('本轮规格与依据', 'Specification and evidence')
   const turn = revision?.turn ?? model.turns?.find((item) => item.requestId === revision?.requestId)
-  const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel, model,
+  const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel, model, onTraceDecision,
     stamp: model.kernel?.session, ready: !model.loading }
   return (
     <section className="kernel-rules" aria-label={title} lang={t('zh-CN', 'en')}>
@@ -157,7 +157,7 @@ function DslWorkspace({ context }) {
 }
 
 function RequestContext({ context }) {
-  const { t, revision, model, navigate } = context
+  const { t, revision, model, navigate, onTraceDecision } = context
   const requestId = revision.requestId ?? revision.key
   const data = inspectKernel({ kernel: model.kernel, turns: model.turns, steps: [], actor: model.actor, requestId }, t)
   const journey = data.missingRequest ? null : data.journey
@@ -175,7 +175,7 @@ function RequestContext({ context }) {
       <button type="button" onClick={() => link('collaboration')}>{t('查看执行', 'View execution')} <ArrowRight aria-hidden="true" /></button></div>
     <ol className="kr-journey">
     <li><div className="kr-journey-step"><span>01</span><strong>{t('用户提出与实答', 'Request and answers')}</strong></div><div>
-    {text ? <blockquote>{text}</blockquote> : <p>{t('此版本没有可关联的原话记录。', 'No original request is linked to this version.')}</p>}
+    {text ? <blockquote>{text}</blockquote> : <p data-testid="developer-unknown-provenance">{t('来源未知：此版本没有可关联的原话记录。', 'Source unknown: no original request is linked to this version.')}</p>}
     {questions.length ? <dl>
       {questions.map((question, index) => <div key={index}>
         <dt>{question.text || t('问题未记录', 'Question unavailable')}</dt>
@@ -191,11 +191,17 @@ function RequestContext({ context }) {
       {!!revision?.spec?.aiDefaults?.length && <details className="kr-details" data-testid="developer-provisional-defaults">
         <summary>{t(`本版暂定建议 ${revision.spec.aiDefaults.length} 项`, `${revision.spec.aiDefaults.length} provisional suggestions`)}</summary>
         {revision.spec.aiDefaults.map(item => <p key={item.id}><b>{item.label}</b>{item.summary && ` · ${item.summary}`}
-          {' · '}{item.attribution === 'unknown' ? t('来源待核对', 'Source uncertain') : item.revocationRequested
+          {' · '}{item.attribution === 'unknown' ? t('来源未知', 'Source unknown') : item.revocationRequested
             ? t('关闭请求是否落实待核对', 'Close request implementation unconfirmed')
             : item.active === false ? t('记录标为关闭，是否落实待核对', 'Recorded as closed; implementation unconfirmed')
             : t('是否落实待核对', 'Implementation unconfirmed')}
           {' · '}{t('建议未单独核验', 'Suggestion not separately verified')}
+          {onTraceDecision && <> {' '}
+            <button type="button" className="kr-link" data-testid={`trace-decision-${item.id}`}
+              onClick={() => onTraceDecision({ ...item, kind: 'default', requestId })}>
+              {t('追踪决定', 'Trace decision')}
+            </button>
+          </>}
           {(item.previousSuggestions ?? []).map((prior, index) => <span key={index}> · {t('之前的建议', 'Earlier suggestion')} {prior.label}{prior.summary && ` · ${prior.summary}`}{prior.revocationRequested && ` · ${t('曾请求关闭，落实待核对', 'Close requested; implementation unconfirmed')}`}</span>)}
         </p>)}
       </details>}

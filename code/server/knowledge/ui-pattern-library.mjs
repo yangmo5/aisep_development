@@ -284,12 +284,15 @@ export function selectUiPattern({ text = '', contract = null, design = null } = 
       ? 'flat'
       : 'fk-tier';
 
-  const liveConsoleMatched = metrics.entities === 1 && !metrics.hasReviewWorkflow && (
+  const isMultiRoleOperationalConsole = metrics.roles >= 2 && metrics.operationalConsoleCue && metrics.enumFields >= 1;
+  const liveConsoleMatched = metrics.entities === 1 && !metrics.hasReviewWorkflow && !isMultiRoleOperationalConsole && (
     (
       metrics.source === 'contract' &&
       metrics.integerFields >= 2 &&
       metrics.commands >= 2 &&
-      (metrics.zeroExtraInputCommands >= 2 || (metrics.enumFields >= 1 && metrics.liveConsoleTextCue))
+      ((metrics.roles <= 1 && metrics.zeroExtraInputCommands >= 2) ||
+        metrics.zeroExtraInputCommands >= 3 ||
+        (metrics.enumFields >= 1 && metrics.liveConsoleTextCue))
     ) ||
     (metrics.source === 'text-estimate' && metrics.liveConsoleTextCue === true)
   );

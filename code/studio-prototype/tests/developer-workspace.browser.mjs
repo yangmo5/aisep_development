@@ -308,3 +308,133 @@ test('developer follows a request through specification, actual recorded executi
   t.diagnostic(JSON.stringify({ chrome: browser.version(), port: new URL(origin).port, modelCalls,
     mockModel: true, policyFile: policyPath, writes, screenshots }))
 })
+
+test('reverse verification: unlinked archive shows unknown, missing-artifact receipt shows incomplete, decision trace crosses tabs and clears on project switch', { timeout: 120_000 }, async (t) => {
+  using temp = mkdtempDisposableSync(join(tmpdir(), 'aisep-developer-reverse-'))
+  const [{ studioKernel }, { seedLibrary, postJson, journal }, { beginKernelRun }, { DatabaseSync }] = await Promise.all([
+    import('../local/kernel-service.mjs'), import('../../kernel/test/kernel-library-fixture.mjs'),
+    import('../../server/core/kernel-orchestration.mjs'), import('node:sqlite'),
+  ])
+  const live = studioKernel({ options: { dataRoot: temp.path, engine: 'v2', newTrialBackend: 'kernel',
+    loadEnv: false, env: {}, orchestration: true }, orchestration: true,
+    modelClient: { async chat() { throw Error('unexpected model call') } } })
+  const { outputFiles } = await build({ absWorkingDir: studio, entryPoints: ['src/main.jsx'], bundle: true,
+    outdir: 'assets', platform: 'browser', write: false, loader: { '.woff2': 'dataurl' } })
+  const assets = new Map(outputFiles.map(({ path, contents }) => ['/assets/' + basename(path), contents]))
+  const doc = readFileSync(join(studio, 'index.html'), 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
+    .replace('/src/main.jsx', '/assets/main.js')
+  const server = createServer((req, res) => live.handler(req, res, () => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(doc)
+    if (assets.has(path)) return res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }).end(assets.get(path))
+    res.writeHead(path === '/favicon.ico' ? 204 : 404).end()
+  }))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => { await live.close(); await new Promise((done) => server.close(done)) })
+  const origin = `http://127.0.0.1:${server.address().port}`
+
+  // Project A: deliberately unlinked archive (no turns matching version) + provisional item with unknown attribution + missing-artifact execution receipt
+  const { project: projA } = await postJson(origin + '/api/projects', { title: '反向验证-旧档缺产物' }).then((r) => r.json())
+  const fixA = seedLibrary(join(temp.path, 'projects', projA.id))
+  // Strip originating turns so V1 has no linked original request, and inject a provisional item with unknown attribution
+  fixA.turns = []
+  journal(fixA)
+  {
+    using db = new DatabaseSync(fixA.database)
+    const spec = JSON.parse(db.prepare('SELECT spec FROM _versions WHERE number=1').get().spec)
+    spec.request = 'orphan-legacy-request'
+    spec.aiDefaults = [
+      { id: 'only-avatar', label: '只允许改头像', summary: '不开放本人改名', attribution: 'unknown', ruleRefs: ['commands.register'] },
+    ]
+    db.prepare('UPDATE _versions SET spec=? WHERE number=1').run(JSON.stringify(spec))
+  }
+  // Record an execution receipt whose task is missing required artifacts
+  const incRun = beginKernelRun(fixA.directory, { requestId: 'missing-artifact-delivery', kind: 'delivery', mode: 'simulated' })
+  incRun.api.setDeliveryEvidence({
+    acceptance: { status: 'not_checked', basis: 'unknown', executions: 0 },
+    tasks: [
+      { taskId: 'TASK-BE-001', status: 'completed', acceptanceStatus: 'missing', reason: { code: 'TASK_ARTIFACT_MISSING', outputs: ['dist/app.mjs'] } },
+    ],
+  })
+  incRun.finish('completed')
+
+  // Project B: clean separate project to verify zero cross-project residue
+  const { project: projB } = await postJson(origin + '/api/projects', { title: '反向验证-对照项目B' }).then((r) => r.json())
+  seedLibrary(join(temp.path, 'projects', projB.id))
+
+  const browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block' })
+  await context.route('**/*', (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  const page = await context.newPage()
+  page.setDefaultTimeout(12_000)
+  const errors = []
+  page.on('pageerror', (err) => errors.push(err.message))
+
+  const tab = (name) => page.getByRole('tab', { name, exact: true })
+  const switchRole = async (role) => {
+    await page.getByTestId('open-profile-settings').click()
+    await page.locator(`[data-role-choice="${role}"]`).click()
+    await page.getByRole('button', { name: '关闭设置' }).click()
+  }
+
+  // Open Project A in User mode first, enter a draft in chat & prototype, then switch to Developer mode
+  await page.goto(`${origin}/?qa&project=${projA.id}`)
+  const frame = page.frameLocator('iframe[data-kernel-frame]')
+  await frame.getByRole('heading', { name: '用品登记' }).waitFor()
+  await frame.getByRole('spinbutton').fill('4')
+  await page.locator('.composer textarea').fill('用户草稿保持原地')
+
+  await switchRole('developer')
+  await tab('规格').click()
+  // Reverse check 1: unlinked legacy version MUST explicitly show 来源未知
+  await page.getByTestId('developer-unknown-provenance').getByText(/来源未知/u).waitFor()
+  const defaultsBox = page.getByTestId('developer-provisional-defaults')
+  await defaultsBox.locator('summary').click()
+  await defaultsBox.getByText('来源未知').waitFor()
+
+  // Trace the concrete business decision across Spec -> Execution -> Delivery -> Prototype
+  await page.getByTestId('trace-decision-only-avatar').click()
+  const traceStrip = page.getByTestId('developer-decision-trace')
+  await traceStrip.getByText('只允许改头像').waitFor()
+  await traceStrip.getByText('来源未知').waitFor()
+
+  // Follow into Execution -> missing-artifact delivery run MUST show 未完成
+  await tab('执行').click()
+  await traceStrip.getByText('只允许改头像').waitFor()
+  await page.getByTestId('developer-delivery-evidence').getByText(/未完成/u).first().waitFor()
+  await page.getByTestId('delivery-incomplete-notice').getByText(/TASK-BE-001/u).waitFor()
+  await page.getByTestId('delivery-incomplete-notice').getByText(/dist\/app\.mjs/u).waitFor()
+  // No fabricated swarm canvas
+  assert.equal(await page.getByTestId('swarm-animation-canvas').count(), 0)
+
+  // Follow into Delivery and back to Prototype -> trace stays intact
+  await tab('交付').click()
+  await traceStrip.getByText('只允许改头像').waitFor()
+  await tab('原型').click()
+  await traceStrip.getByText('只允许改头像').waitFor()
+  assert.equal(await frame.getByRole('spinbutton').inputValue(), '4')
+
+  // Switch back to User mode -> stays right in prototype with exact drafts intact and trace bar hidden
+  await switchRole('user')
+  assert.equal(await page.getByTestId('developer-decision-trace').count(), 0)
+  assert.equal(await frame.getByRole('spinbutton').inputValue(), '4')
+  assert.equal(await page.locator('.composer textarea').inputValue(), '用户草稿保持原地')
+
+  // Switch back to Developer mode, trace again, then switch to Project B -> ZERO cross-project residue!
+  await switchRole('developer')
+  await tab('规格').click()
+  await page.getByTestId('trace-decision-only-avatar').click()
+  await traceStrip.getByText('只允许改头像').waitFor()
+  await page.goto(`${origin}/?qa&project=${projB.id}`)
+  await frame.getByRole('heading', { name: '用品登记' }).waitFor()
+  assert.equal(await page.getByTestId('developer-decision-trace').count(), 0)
+  await tab('规格').click()
+  assert.equal(await page.getByText('只允许改头像').count(), 0)
+  assert.equal(await page.getByTestId('delivery-incomplete-notice').count(), 0)
+
+  assert.deepEqual(errors, [])
+})

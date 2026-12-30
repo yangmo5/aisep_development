@@ -7,6 +7,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformSync } from 'esbuild'
 import { resolveVisualModel } from '../src/kernel-visual-model.mjs'
+import { resolveTurnUnderstandingEntries } from '../src/project-understanding-model.mjs'
 import { buildVisualModel } from '../../server/core/kernel-visual-model.mjs'
 import { buildSwimlane, normalizeBlackboard } from '../src/kernel-swimlane.mjs'
 import { diffPerspectives, fetchPerspective } from '../src/kernel-perspective.mjs'
@@ -379,21 +380,23 @@ test('User Mode removes manual mode chips, shows optional strategy hint, and Pla
   assert.doesNotMatch(pausedPlanHtml, /已停止本地等待/)
 
   // In User Mode, AI defaults fold into the collapsed understanding-pill capsule and internal strategy hints stay out of user chat.
+  const idleTurns = [{
+    requestId: 't1',
+    status: 'note',
+    text: '修改一下规则',
+    result: {
+      message: '已完成。',
+      strategyDecision: { shape: 'dynamic-dag', activeStrategies: ['boost'], reasons: ['涉及多角色规则'] },
+    },
+  }]
   const idleUser = renderToStaticMarkup(React.createElement(KernelConversation, {
     ...baseProps,
     p: { id: 'p1', drafts: {} },
     model: {
       ...baseProps.model,
-      turns: [{
-        requestId: 't1',
-        status: 'note',
-        text: '修改一下规则',
-        result: {
-          message: '已完成。',
-          strategyDecision: { shape: 'dynamic-dag', activeStrategies: ['boost'], reasons: ['涉及多角色规则'] },
-        },
-      }],
+      turns: idleTurns,
     },
+    understandingEntries: resolveTurnUnderstandingEntries({ kernel: baseProps.model.kernel, turns: idleTurns }),
     settings: { showStrategyHintInChat: true },
     developer: false,
   }))

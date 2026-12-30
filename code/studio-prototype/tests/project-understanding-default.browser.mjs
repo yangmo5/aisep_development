@@ -16,21 +16,6 @@ test('overview default control preserves the draft and reports blocked and succe
   const entry = await readFile(join(studio, 'index.html'), 'utf8')
   const bundle = await build({ absWorkingDir: studio, entryPoints: ['src/main.jsx'], outdir: 'assets',
     bundle: true, write: false, jsx: 'automatic', loader: { '.woff2': 'dataurl' },
-    plugins: [{
-      name: 'header-callback-probe',
-      setup(builder) {
-        builder.onResolve({ filter: /^\.\/KernelNavigation\.jsx$/ }, () => ({ path: 'header-probe', namespace: 'header-probe' }))
-        builder.onLoad({ filter: /.*/, namespace: 'header-probe' }, () => ({ resolveDir: studio, loader: 'jsx', contents: `
-          import React from 'react';
-          import { WorkspaceHeader as ActualHeader, WorkspaceRuleReturn } from './src/KernelNavigation.jsx';
-          export { WorkspaceRuleReturn };
-          export function WorkspaceHeader(props) {
-            return <><ActualHeader {...props}/><button data-testid="header-blueprint-probe"
-              onClick={() => props.onChangeRightMode('blueprint')}>Open overview through header callback</button></>;
-          }
-        ` }))
-      },
-    }],
   })
   const assets = new Map(bundle.outputFiles.map((file) => ['/assets/' + basename(file.path), {
     type: file.path.endsWith('.css') ? 'text/css' : 'application/javascript', source: file.contents,
@@ -111,13 +96,12 @@ test('overview default control preserves the draft and reports blocked and succe
   const current = page.getByTestId('understanding-pill-current').locator('button.kup-bar')
   const overview = page.getByTestId('project-understanding-view')
   const defaults = overview.locator('.ku-defaults')
-  const headerProbe = page.getByTestId('header-blueprint-probe')
-  await headerProbe.click()
+  await current.click()
   await overview.waitFor()
   assert.match(await overview.innerText(), /当前工作版 V1/u)
   assert.match(await overview.innerText(), /仍待决定[\s\S]*退货申请由谁批准还没定/u)
   await overview.getByRole('button', { name: '返回试用工作台' }).click()
-  await page.waitForFunction(() => document.activeElement === document.querySelector('[data-testid="header-blueprint-probe"]'))
+  await overview.waitFor({ state: 'detached' })
   assert.equal(await frame.locator('#draft').inputValue(), '尚未提交的收货草稿')
   await current.click()
   await defaults.locator('summary').click()

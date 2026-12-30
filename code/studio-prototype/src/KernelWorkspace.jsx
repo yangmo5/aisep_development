@@ -10,6 +10,7 @@ import { trialPeople } from './trial-people.mjs'
 import { KernelConversation } from './KernelConversation.jsx'
 import { resolveTurnUnderstandingEntries, selectTrialObservations } from './project-understanding-model.mjs'
 import { WorkspaceHeader, WorkspaceRuleReturn } from './KernelNavigation.jsx'
+import { buildDecisionTrace } from './kernel-developer-evidence.mjs'
 
 // Code-split Developer Mode panels so User Mode stays lean and fast.
 const KernelInspector = lazy(() => import('./KernelInspector.jsx').then((m) => ({ default: m.KernelInspector })))
@@ -153,6 +154,7 @@ export function KernelWorkspace({
   const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
   const [liveApp, setLiveApp] = useState(null)
+  const [tracedDecision, setTracedDecision] = useState(null)
   const [understandingTarget, setUnderstandingTarget] = useState(null)
   const [trialObservations, setTrialObservations] = useState([])
   const [locating, setLocating] = useState(null)
@@ -724,6 +726,9 @@ export function KernelWorkspace({
     }[reason])
   }, [showTrial, locating])
   useEffect(() => {
+    setTracedDecision(null)
+  }, [p.remoteId])
+  useEffect(() => {
     setLiveApp(null)
     if (!p.remoteId) return
     let cancelled = false
@@ -786,6 +791,7 @@ export function KernelWorkspace({
       <Suspense fallback={fallback}>
         {Panel ? (
           <Panel key={name === 'knowledge' ? knowledgeVisit : name} {...{ model, t, projectId: p.remoteId, focus, navigate, notify }}
+            {...(name === 'dsl' && { onTraceDecision: setTracedDecision, tracedDecision })}
             {...(name === 'collaboration' && {
               initialRunId,
               notify,
@@ -907,6 +913,48 @@ export function KernelWorkspace({
                 }, t },
             }}
           />
+          {developer && tracedDecision && (() => {
+            const trace = buildDecisionTrace({ decision: tracedDecision, spec: kernel?.preview ?? kernel?.current, turns })
+            if (!trace) return null
+            const firstRef = trace.specRefs.find((item) => item.present && ['commands', 'queries'].includes(item.group))
+            const reqId = trace.decision.requestId || activeRequestId(kernel)
+            return (
+              <div className="kw-decision-trace" data-testid="developer-decision-trace" role="region" aria-label={t('决定追踪', 'Decision trace')}>
+                <div className="kw-decision-trace-meta">
+                  <strong>{trace.decision.label}</strong>
+                  <span className="kw-trace-pill" data-status={trace.provenance.status}>
+                    {trace.provenance.status === 'unknown' ? t('来源未知', 'Source unknown') : t('来源已追溯', 'Source traced')}
+                  </span>
+                  <span className="kw-trace-info">
+                    {trace.specRefs.length
+                      ? trace.specRefs.map((r) => r.present ? r.ref : `${r.ref} (${t('缺失', 'missing')})`).join(', ')
+                      : t('无规则关联', 'No rule refs')}
+                    {' · '}
+                    {trace.prototypeBindings.length
+                      ? t(`原型绑定 ${trace.prototypeBindings.length} 处`, `${trace.prototypeBindings.length} prototype bindings`)
+                      : t('无原型绑定', 'No prototype bindings')}
+                  </span>
+                </div>
+                <div className="kw-decision-trace-actions">
+                  <button type="button" onClick={() => navigate('dsl', { requestId: reqId, kind: firstRef?.group, id: firstRef?.id, path: undefined, file: undefined })}>
+                    {t('规格', 'Spec')}
+                  </button>
+                  <button type="button" onClick={() => firstRef ? locate({ group: firstRef.group, id: firstRef.id }) : choose('prototype')}>
+                    {t('原型定位', 'Prototype')}
+                  </button>
+                  <button type="button" onClick={() => navigate('collaboration', { requestId: reqId })}>
+                    {t('执行', 'Execution')}
+                  </button>
+                  <button type="button" onClick={() => navigate('delivery', { requestId: reqId })}>
+                    {t('交付', 'Delivery')}
+                  </button>
+                  <button type="button" className="kw-trace-clear" onClick={() => setTracedDecision(null)} aria-label={t('清除决定追踪', 'Clear decision trace')}>
+                    ×
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
           <div className={'k-panes' + (kernel?.preview ? ' preview' : '')}>
             <div className="k-trial" hidden={!showTrial}
               id={`${panelId}-panel-prototype`} role={developer ? 'tabpanel' : undefined}

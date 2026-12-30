@@ -143,3 +143,8 @@ node 'tmp/astra-integration/board-next/start.mjs' --sha=90cac835a5dcd0c58b04807d
 
 - 两个 Studio 进程及本任务 Chrome 已关闭；Studio 退出码均为 0，分别记于 `v7-run-2129/shutdown.json` 和 `fresh-fallback-2139/shutdown.json`。停服后克隆 `seeds/studio-v7-blocked-20261230-2145`（767 文件、13 数据库）与 `seeds/studio-fresh-fallback-20261230-2145`（31 文件、2 数据库），复制前后源稳定、逐文件相同、完整性均通过。只读核查前者 `#6/#7` 为 `pending`，`#2/#4` 为 `approved`，旧计分器项目仍存在；fresh 副本包含 `#1/#2`。这些是接力副本，不是已验收的 V7 和独立包。
 - 可复制命令和身份、缺口写在本机 `tmp/astra-integration/board-next/HANDOFF-V7-2145.md`；先克隆再启动，禁止直接启动种子。关键动态见 `v7-status.md`。修复须明确提交后重新归档固定版本，核对祖先关系；真实改口在客观修复后最多再尝试一次。没有修生产代码、推送、修改他人进程、覆盖旧种子或冒充真人确认。
+
+### 21:49—21:52 补充诊断与审阅项核查
+
+- 在固定 SHA 的隔离内存 Kernel 中，针对未采用的候选契约直接调用 `setupProfile`：旧场景提供 `{name,avatar}` 返回 `invalid/TYPE`；只提供头像且 actor 缺少 `attrs.name` 返回 `error/EXPRESSION`；`attrs.name` 为“张三”时成功并保存该姓名；属性为空时返回 `denied/GUARD`。各失败例前后 `listProfiles` 均为空；这是候选的直接诊断，不是 UI 或已采用版本的验收。最初测试脚本误用不开放的 `stateDigest`，错误单独保留，改为前后查询后得上述结果。参数、结果和脚本在 `v7-run-2129/candidate-name-diagnostic.json`、`name-diagnostic.mjs`；不证明正常 Studio 身份一定缺该属性，但证明该候选没有实现无名账号回退。
+- 另将停服 fresh 验证副本克隆到 `fresh-verification-2151/studio`，同 SHA、独立 Chrome、随机端口 `54696`，没有修改种子。模拟登录用户在 UI 提交纯空格得到 `denied/GUARD`、输入保留，查询仍只返回 `#1/#2`；随后提交首尾带空格的有效内容，UI 追加 `#3`，刷新查询原始内容仍保留空格，重开表单为空。DOM 与样式观察未看到新留言短暂高亮，不能确认审阅中相关建议。截图 `01-05`、记录 `results.json` 与 `reopen.json`。此普通试用新增模型调用 0；进程 `82208` 于 21:51:58 正常退出（`shutdown.json`）。该补测不改变上述审阅未确认、无独立包的结论。

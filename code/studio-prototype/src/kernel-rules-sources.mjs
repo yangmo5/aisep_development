@@ -89,6 +89,43 @@ export function pageBinding(html, entry) {
   const template = document.createElement('template')
   template.innerHTML = html
   const found = [...template.content.querySelectorAll(`[${attribute}]`)]
-    .some((node) => node.getAttribute(attribute) === entry.id)
-  return found ? `${attribute}="${entry.id}"` : null
+    .some((node) => !node.closest('script, style, template') && node.getAttribute(attribute) === entry.id)
+  if (found) return `${attribute}="${entry.id}"`
+
+  // Native pages carry an inert JSON payload. Only inspect the P tree and
+  // renderer-supported node slots; contract/scenario text is not a binding.
+  const scripts = template.content.querySelectorAll('script#aisep-native-spec')
+  if (scripts.length !== 1 || scripts[0].getAttribute('type')?.toLowerCase() !== 'application/json') return null
+  let presentation
+  try { presentation = JSON.parse(scripts[0].textContent)?.presentation } catch { return null }
+  if (presentation?.version !== 'aisep-p/1' || !Array.isArray(presentation.views)) return null
+  const nodes = [], counts = new Map()
+  const property = entry.kind === 'commands' ? 'command' : 'query'
+  const types = entry.kind === 'commands' ? ['button', 'form', 'checkbox']
+    : ['table', 'repeat', 'tree', 'metric', 'chart', 'workflow', 'progress', 'text', 'badge']
+  const visit = (node, path, view) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node) || typeof node.id !== 'string' || !node.id.trim()) return
+    counts.set(node.id, (counts.get(node.id) || 0) + 1)
+    if (types.includes(node.type) && node[property] === entry.id &&
+      (!['text', 'badge'].includes(node.type) || typeof node.field === 'string' && node.field)) {
+      nodes.push({ viewId: view.id, viewTitle: view.title || '', id: node.id, type: node.type, path, property, value: entry.id })
+    }
+    const children = (key) => {
+      if (Array.isArray(node[key])) node[key].forEach((child, index) => visit(child, `${path}/${key}/${index}`, view))
+    }
+    if (['stack', 'grid', 'card'].includes(node.type)) children('children')
+    if (node.type === 'card') children('headerActions')
+    if (node.type === 'table') children('rowActions')
+    if (node.type === 'repeat') visit(node.item, `${path}/item`, view)
+    if (['modal', 'drawer'].includes(node.type)) visit(node.content, `${path}/content`, view)
+    for (const [type, slot] of [['tabs', 'items'], ['stepper', 'steps']]) {
+      if (node.type === type && Array.isArray(node[slot])) node[slot].forEach((item, index) =>
+        visit(item?.content, `${path}/${slot}/${index}/content`, view))
+    }
+  }
+  presentation.views.forEach((view, index) => {
+    if (view && typeof view.id === 'string' && view.id.trim()) visit(view.root, `/presentation/views/${index}/root`, view)
+  })
+  const unambiguous = nodes.filter((node) => counts.get(node.id) === 1)
+  return unambiguous.length ? { kind: 'presentation', nodes: unambiguous } : null
 }

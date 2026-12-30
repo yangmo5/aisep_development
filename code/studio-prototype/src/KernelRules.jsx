@@ -560,7 +560,7 @@ function RuleLinks({ context, entry }) {
         {binding && <button type="button" className="kr-link" onClick={() => navigate('delivery', ruleFocus(revision, entry, entry.path, pageFile))}>
           <FileCode aria-hidden="true" />{pageFile}
         </button>}
-        {binding && live && <button type="button" className="kr-link" onClick={() => navigate('prototype', ruleFocus(revision, entry))}>
+        {typeof binding === 'string' && live && <button type="button" className="kr-link" onClick={() => navigate('prototype', ruleFocus(revision, entry))}>
           <ArrowRight aria-hidden="true" />{t('在原型定位', 'Locate in prototype')}
         </button>}
         {external && manifest.value?.files.some((file) => file.path === external) && (
@@ -569,7 +569,14 @@ function RuleLinks({ context, entry }) {
           </button>
         )}
       </div>
-      {expanded && ['commands', 'queries'].includes(entry.kind) && (binding ? <Value>{binding}</Value>
+      {expanded && ['commands', 'queries'].includes(entry.kind) && (binding ? typeof binding === 'string' ? <Value>{binding}</Value>
+        : <div className="kr-note">
+          <p>{t('P 声明的页面节点（仅表示绑定声明，不代表已点击或独立行为验证）。', 'Page nodes declared in P (a binding declaration, not a click or independent behavior verification).')}</p>
+          {binding.nodes.map((node) => <p key={node.path}>
+            <strong>{node.viewTitle || node.viewId}</strong> · <Value>{node.id}</Value> · <Value>{node.type}</Value>
+            {' · '}<Value>{`${node.property}="${node.value}"`}</Value><br /><Value>{node.path}</Value>
+          </p>)}
+        </div>
         : <p className="kr-note" role="status">{page.status === 'loading' ? t('正在核对页面绑定…', 'Looking up page bindings…')
           : page.status === 'ready' ? t('源码中未找到这条规则的页面标记。', 'This rule has no matching markup marker in the page source.')
           : t('该版页面源码不可用，无法核对绑定。', 'Page source is unavailable for this version.')}</p>)}

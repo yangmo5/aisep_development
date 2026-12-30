@@ -33,11 +33,11 @@ Studio 与 Kernel 浏览器首跑在 22:12 因上述隔离错误主动中止，�
 | --- | --- | --- |
 | `cd code; npm test`，包括 Studio 构建 | 22:23:00–22:26:28；核心 1797/1797、Studio 单测 192/192，构建成功，退出码 0 | 两组均失败 0、跳过 0 |
 | Studio 全部浏览器测试 | 22:26:45–22:34:32；73 项中通过 69、失败 1、跳过 3 | 失败为旧英文标题定位，见下；三项可选归档未配置 |
-| Kernel 重点浏览器测试 | 改在包含现场接线的 `9b6c46dd` 执行，见下 | 不把结果记到本 SHA |
+| Kernel 重点浏览器测试 | 改在包含候选接线的 `9b6c46dd` 执行，见下 | 不把结果记到本 SHA |
 
 Studio 唯一失败在 `confirmation-u3.browser.mjs:182`，等待旧标题 `Review these provisional decisions` 超时；`ed391473` 已把标题改为 `Review the prototype and provisional decisions`。`9ad037c0` 只更新相应英文定位及回执，业务确认、拒绝和交付断言未删。三项跳过分别要求额外的记分板链路归档、大型在线运行图归档、旧绿按钮预览归档；运行时未配置这些可选来源。
 
-修正英文标题后，在包含现场 `ca9f3663` 的固定 SHA `9b6c46dd7403ff12bb5396ad98c59ba6d5171aa1` 归档上复跑该真实浏览器用例：1/1 通过，失败和跳过均为 0，见 `tmp/2026-12-30-sprint-regression-9b6c46dd/studio/english.log`。完整 Studio 套件仍以 `00746e2e` 为准；`ca9f3663` 与之后的输入授权改动需结合下列增量结果判断，不能将旧 SHA 的全套结果直接改写为最终 SHA。
+修正英文标题后，在包含 4339 候选代码 `ca9f3663` 的固定 SHA `9b6c46dd7403ff12bb5396ad98c59ba6d5171aa1` 归档上复跑该真实浏览器用例：1/1 通过，失败和跳过均为 0，见 `tmp/2026-12-30-sprint-regression-9b6c46dd/studio/english.log`。完整 Studio 套件仍以 `00746e2e` 为准；`ca9f3663` 与之后的输入授权改动需结合下列增量结果判断，不能将旧 SHA 的全套结果直接改写为最终 SHA。
 
 同一 `9b6c46dd` 的 Kernel 重点浏览器从 22:37:18 至 22:45:36，12 个测试文件共 81 项：通过 79、失败 2、跳过 0。覆盖角色身份、教师导出读回、授权拒绝、查询范围、时间输入、刷新与升级。两处失败分别是 `g5-native-guard.browser.mjs:131` 等待提交响应 5 秒超时，以及 `g9-readback.browser.mjs:198` 等待结果未知提示 5 秒超时；随后相同 SHA、相同隔离快照单独串行复跑两项均通过（2/2，跳过 0）。日志及准确文件列表见 `tmp/2026-12-30-sprint-regression-9b6c46dd/kernel/{focused,failures-retest}.log` 和 `focused.meta`。首跑失败保留为未复现的间歇问题，复跑通过不能证明根因或修复。
 

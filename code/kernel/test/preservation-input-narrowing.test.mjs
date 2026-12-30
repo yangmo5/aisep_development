@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adaptPreservationInputs } from '../../server/core/kernel-preservation-inputs.mjs';
@@ -222,7 +222,7 @@ test('production preservation rejects changed input authority without an indepen
     { originals: f.originals }), error => error.code === 'BUSINESS_REGRESSION');
 });
 
-test('a focused independent source review enables the existing full preservation gate', async () => {
+test('a focused independent source review enables the existing full preservation gate', async t => {
   const f = actorIdFixture();
   const previous = { contract:f.before }, candidate = { contract:f.after, verification:f.verification };
   let calls = 0;
@@ -238,8 +238,9 @@ test('a focused independent source review enables the existing full preservation
   };
   const preserve = (next, _location, _checkpoints, authorizeInputAuthority) => preserveBusiness(previous, next,
     { originals:f.originals, authorizeInputAuthority });
-  const run = createInputAuthorityPreserver({previous, originals:f.originals, ask, preserve,
-    dir:mkdtempSync(join(tmpdir(),'aisep-input-review-')), mayReview:()=>true});
+  const dir = mkdtempSync(join(tmpdir(),'aisep-input-review-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const run = createInputAuthorityPreserver({previous, originals:f.originals, ask, preserve, dir, mayReview:()=>true});
   const result = await run(candidate);
   assert.equal(calls, 1);
   assert.equal(result.preservation.adaptedCalls.length, 2);
@@ -249,6 +250,8 @@ test('a focused independent source review enables the existing full preservation
   assert.deepEqual(savedReview.reviews, inputs[0].items.map(item => ({id:item.id, decision:'identity',
     source:'current', quote:words})));
   assert.equal(savedReview.input.sources.find(source => source.id === 'current').text, words);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'preservation-input-review-request.json'),'utf8')), inputs[0]);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'preservation-input-review-response.json'),'utf8')).reviews, savedReview.reviews);
   assert.equal(inputs[0].items[0].operation, 'create');
   assert.deepEqual(inputs[0].items[0].identitySource, ['actor.id']);
   await run(candidate);

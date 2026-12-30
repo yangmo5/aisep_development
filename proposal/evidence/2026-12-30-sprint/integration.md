@@ -148,3 +148,8 @@ node 'tmp/astra-integration/board-next/start.mjs' --sha=90cac835a5dcd0c58b04807d
 
 - 在固定 SHA 的隔离内存 Kernel 中，针对未采用的候选契约直接调用 `setupProfile`：旧场景提供 `{name,avatar}` 返回 `invalid/TYPE`；只提供头像且 actor 缺少 `attrs.name` 返回 `error/EXPRESSION`；`attrs.name` 为“张三”时成功并保存该姓名；属性为空时返回 `denied/GUARD`。各失败例前后 `listProfiles` 均为空；这是候选的直接诊断，不是 UI 或已采用版本的验收。最初测试脚本误用不开放的 `stateDigest`，错误单独保留，改为前后查询后得上述结果。参数、结果和脚本在 `v7-run-2129/candidate-name-diagnostic.json`、`name-diagnostic.mjs`；不证明正常 Studio 身份一定缺该属性，但证明该候选没有实现无名账号回退。
 - 另将停服 fresh 验证副本克隆到 `fresh-verification-2151/studio`，同 SHA、独立 Chrome、随机端口 `54696`，没有修改种子。模拟登录用户在 UI 提交纯空格得到 `denied/GUARD`、输入保留，查询仍只返回 `#1/#2`；随后提交首尾带空格的有效内容，UI 追加 `#3`，刷新查询原始内容仍保留空格，重开表单为空。DOM 与样式观察未看到新留言短暂高亮，不能确认审阅中相关建议。截图 `01-05`、记录 `results.json` 与 `reopen.json`。此普通试用新增模型调用 0；进程 `82208` 于 21:51:58 正常退出（`shutdown.json`）。该补测不改变上述审阅未确认、无独立包的结论。
+
+### 21:54 V6 独立审批对照及 fresh 交付风险
+
+- 从停服 `seeds/studio-v7-blocked-20261230-2145` 另克隆 `approval-v6-only-2154/studio`，固定 SHA、独立 Chrome、随机端口 `60665`。学生乙审批前页面和 `listMessages` 均有 `#1/#2/#4`、没有 `#6/#7`；教师通过 UI 仅模拟通过 `#7`，待审列表只剩 `#6`；学生乙切回并刷新后，同一 `#7` 出现在页面及查询，旧 `#2/#4` 保留。截图 `approval-v6-only-2154/01-04` 与 `events.json`。模拟审批不是真人批准，该副本已消费 `#7`，不能当演示种子；服务进程 `93524` 于 21:54:58 正常退出。再次只读核对停服展示副本，`#6/#7` 仍为 `pending`。这是 V6 对照，不是 V7 验收。
+- 固定 SHA 的 `kernel/export/server.mjs` 第 47—55 行对无 session 请求首页显示登录，除登录外的 API 返回 `SESSION_REQUIRED`；这与 fresh 实答“所有访客可直接浏览”可能冲突。本轮尚未生成独立包，此项是代码审阅风险而非实测包结果；后续应在真实包用未登录浏览器核对，不以已登录 visitor 账号替代匿名访问。

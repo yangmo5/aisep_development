@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { openKernel } from '../runtime/runtime.mjs';
 import { previewChange, rollbackToVersion, startTrial, version } from '../gen/change.mjs';
 import { tempFile } from './database.mjs';
@@ -245,6 +246,39 @@ test('history deduplicates only identical scenarios with identical source record
   assert.equal(commandCheckpointHistory(previous).length, before.scenarios.length);
   previous.verification.preservationHistory[0].sources = [{ id: 'different', text: 'different evidence' }];
   assert.equal(commandCheckpointHistory(previous).length, before.scenarios.length + 1);
+});
+
+test('a later correction exposes only the changed checkpoints on their original full snapshots', async () => {
+  const { before, after, verification, priorVerification } = data();
+  const previous = { number: 1, request: null, contract: before, verification: priorVerification };
+  const first = await recoverCommandCheckpoints({ previous, candidate: { contract: after, verification }, originals: [change],
+    trustedVersion: number => number === 1 ? previous : undefined, trustedOriginals: () => [],
+    ask: async (_stage, _prompt, input) => JSON.stringify({ answers: input.probes.map(({ id }) =>
+      ({ id, outcome: 'deny', source: 's8', quote: '每次预约固定30分钟' })) }) });
+  // A synthetic later decision, never a user answer or an adopted receipt.
+  const later = structuredClone(after);
+  later.commands.find(command => command.id === 'createBooking').guard[2][2][2] = 3_600_000;
+  let compared = 0, changed = 0;
+  for (const { receipt, sources } of first.verification.preservationCommandCheckpoints) {
+    const params = { before, scenario: receipt.scenario, sources, now: verification.now };
+    const baseline = prepareCommandCheckpoints({ ...params, after: before });
+    const next = prepareCommandCheckpoints({ ...params, after: later });
+    for (let index = 0; index < receipt.checkpoints.length; index++) {
+      const saved = receipt.checkpoints[index], current = next.checkpoints[index];
+      assert.deepEqual(current.initial, saved.initial);
+      compared++;
+      if (isDeepStrictEqual(saved.expected, current.expected) && isDeepStrictEqual(saved.after, current.after)) continue;
+      changed++;
+      assert.equal(saved.expected.status, 'denied');
+      assert.equal(current.expected.status, 'ok');
+      assert.deepEqual(current.expected, baseline.checkpoints[index].expected);
+      assert.deepEqual(current.after, baseline.checkpoints[index].after);
+      const input = receipt.scenario.steps[index].input;
+      assert.equal(Date.parse(input.end) - Date.parse(input.start), 60 * 60_000);
+    }
+  }
+  assert.equal(compared, 48);
+  assert.equal(changed, 7);
 });
 
 test('a version resolver reads a simulated adopted SQLite chain and refuses a rolled-back origin', async t => {

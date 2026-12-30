@@ -77,7 +77,7 @@ node 'tmp/astra-integration/terra-20261230/start-pinned.mjs' --port=0 '--data-di
 - 2026-12-30，Asia/Shanghai。启动命令头核对：`codex.exe exec --model gpt-6.1-terra --effort max`。这是开发执行模型，Studio 的产品模型按实际用量记录。
 - 启动前独立预期见 `freeze.md`。原始种子 `terra-20261230/studio-pinned-seed` 只读；第一阶段回执的旧结果仅作线索。
 - 初查 HEAD `440ffd90b852a677a337d8c27cdca7072abd629a`，分支 `refactor/aisep-20261230`，同时存在他人代码修改；首阶段回执已提交 `4a7dd26d`。隔离启动时另记实际 SHA 和并发状态。
-- 本草稿等待写入真实观察；模拟操作不是负责人批准。未验证事项均未通过。
+- 本轮模拟操作不是负责人批准；未验证事项不计为通过。
 
 ## 本轮预检与空项目
 

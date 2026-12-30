@@ -19,3 +19,7 @@ fresh V1 的“署名仅作展示”等建议没有可核实的实现依据，�
 ## 限制
 
 角色权限历史冲突目前只识别可确定的角色移除或明确为 `false` 的条件；复杂过滤、自然语言同义词或无可追溯来源不会自动判为过时。规则引用只证明结构关联，不证明完整建议已实现。未核实建议仍需用户参照原型检查；本批没有做在线模型判断或新一轮正式应用独立验收。
+
+## 英文审阅回归断言同步
+
+`confirmation-u3.browser.mjs` 原先等待英文标题“Review these provisional decisions”。本批交付审阅将标题改为“Review the prototype and provisional decisions”，以对应对当前原型及暂定事项的核对；旧测试仍等待原文。现仅按标题角色更新这一定位，原有业务、确认、拒绝及身份检查保留。`node --check code/studio-prototype/tests/confirmation-u3.browser.mjs` 与 `git diff --check` 通过。当前已有集成浏览器套件串行运行，本次没有并行启动浏览器；旧失败的具体堆栈及修订后的完整浏览器结果仍待集成复跑，不把静态检查当作浏览器通过。

@@ -179,7 +179,7 @@ test('isolated Chrome reviews version-bound defaults and generates a usable loca
   await settings.getByRole('button', { name: 'Close settings' }).click()
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('button', { name: 'Generate app', exact: true }).click()
-  await dialog.getByText('Review these provisional decisions', { exact: true }).waitFor()
+  await dialog.getByRole('heading', { name: 'Review the prototype and provisional decisions', exact: true }).waitFor()
   assert.equal(await consent.isChecked(), false)
   await dialogFits(page)
   await shot(page, '02-review-english-dark-1280.png')
